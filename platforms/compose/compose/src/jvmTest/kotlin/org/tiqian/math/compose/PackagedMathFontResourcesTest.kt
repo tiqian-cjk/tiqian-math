@@ -4,7 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import org.tiqian.math.core.MathFontClass
 import org.tiqian.math.core.MathFontWeight
-import org.tiqian.math.font.opentype.LeteSansMath
+import org.tiqian.math.font.skia.LeteSansMath
 import org.tiqian.math.font.opentype.PackagedMathFontManifestName
 import org.tiqian.math.font.opentype.PackagedOpenTypeMathFaceManifest
 import org.tiqian.math.font.opentype.PackagedOpenTypeMathFamilyManifest

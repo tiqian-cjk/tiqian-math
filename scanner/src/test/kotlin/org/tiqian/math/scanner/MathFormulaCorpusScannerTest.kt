@@ -6,7 +6,7 @@ import kotlin.io.path.readText
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import org.tiqian.math.font.opentype.LeteSansMath
+import org.tiqian.math.font.skia.LeteSansMath
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith

@@ -9,7 +9,6 @@ import org.tiqian.math.core.DiagnosticCode
 import org.tiqian.math.core.MathLayoutDecision
 import org.tiqian.math.core.MathMode
 import org.tiqian.math.core.MathStyle
-import org.tiqian.math.font.opentype.LeteSansMath
 import org.tiqian.math.font.stix.StixTwoMath
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.MathLayoutOptions

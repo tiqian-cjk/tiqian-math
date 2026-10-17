@@ -1,7 +1,6 @@
 package org.tiqian.math.font.skia
 
 import org.tiqian.math.core.*
-import org.tiqian.math.font.opentype.LeteSansMath
 import org.tiqian.math.font.stix.StixTwoMath
 import org.tiqian.math.layout.*
 import kotlin.test.Test

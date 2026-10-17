@@ -1,7 +1,6 @@
 package org.tiqian.math.font.skia
 
 import org.tiqian.math.core.*
-import org.tiqian.math.font.opentype.LeteSansMath
 import org.tiqian.math.font.opentype.MathConstructionKind
 import org.tiqian.math.font.opentype.OpenTypeMathConstants
 import org.tiqian.math.font.opentype.OpenTypeMathFont

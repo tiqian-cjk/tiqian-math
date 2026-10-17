@@ -19,7 +19,7 @@ class FancyUsageOracleTest {
         SkiaMathFontFamily.loadBundledLete().use { math ->
             TestHostTextProvider(
                 SkiaMathFontFace(
-                    org.tiqian.math.font.opentype.LeteSansMath.load(),
+                    org.tiqian.math.font.skia.LeteSansMath.load(),
                     MathFaceId("fancy-oracle-host"),
                 ),
             ).use { provider ->

@@ -70,13 +70,13 @@ class MathFontFamilyFallbackTest {
     @Test
     fun negationFallsBackBaseAndOverlayTogetherWhenRequestedFaceLacksOverlay() {
         val regularFace = SkiaMathFontFace(
-            org.tiqian.math.font.opentype.LeteSansMath.load(),
+            org.tiqian.math.font.skia.LeteSansMath.load(),
             MathFaceId("fixture-regular-with-not-overlay"),
             MathFontClass.SansSerif,
             MathFontWeight.Regular,
             MathFontWeight.Regular,
         )
-        val boldWithoutOverlay = org.tiqian.math.font.opentype.LeteSansMath.loadBold().let { font ->
+        val boldWithoutOverlay = org.tiqian.math.font.skia.LeteSansMath.loadBold().let { font ->
             font.copy(characterGlyphs = font.characterGlyphs - 0x0338)
         }
         val requestedFace = SkiaMathFontFace(
@@ -127,7 +127,7 @@ class MathFontFamilyFallbackTest {
             val bold = regular.selectWeight(MathFontWeight.Bold) as SkiaMathFontFamily
             listOf(regular to MathFontWeight.Regular, bold to MathFontWeight.Bold).forEach { (face, weight) ->
                 val providerFace = SkiaMathFontFace(
-                    org.tiqian.math.font.opentype.LeteSansMath.load(),
+                    org.tiqian.math.font.skia.LeteSansMath.load(),
                     MathFaceId("test-host-text-${weight.name.lowercase()}"),
                     resolvedWeight = weight,
                     requestedWeight = weight,
@@ -183,7 +183,7 @@ class MathFontFamilyFallbackTest {
             val hostFaceId = MathFaceId("test-host-clause-separator")
             TestHostTextProvider(
                 SkiaMathFontFace(
-                    org.tiqian.math.font.opentype.LeteSansMath.load(),
+                    org.tiqian.math.font.skia.LeteSansMath.load(),
                     hostFaceId,
                 ),
             ).use { provider ->
@@ -221,7 +221,7 @@ class MathFontFamilyFallbackTest {
             val hostFaceId = MathFaceId("test-host-cjk-punctuation")
             TestHostTextProvider(
                 SkiaMathFontFace(
-                    org.tiqian.math.font.opentype.LeteSansMath.load(),
+                    org.tiqian.math.font.skia.LeteSansMath.load(),
                     hostFaceId,
                 ),
             ).use { provider ->
@@ -288,7 +288,7 @@ class MathFontFamilyFallbackTest {
 
     @Test
     fun familySpecRejectsSilentSerifSansCrossingAndLegacyFaceRemainsSerif() {
-        val lete = org.tiqian.math.font.opentype.LeteSansMath.loadBytes()
+        val lete = org.tiqian.math.font.skia.LeteSansMath.loadBytes()
         assertFailsWith<IllegalArgumentException> {
             MathFontFamilySpec(
                 "invalid",
@@ -306,7 +306,7 @@ class MathFontFamilyFallbackTest {
     fun hostTextFaceIdCollisionIsRejectedBeforeReplay() {
         SkiaMathFontFamily.loadBundledLete().use { math ->
             val collidingHostFace = SkiaMathFontFace(
-                org.tiqian.math.font.opentype.LeteSansMath.load(),
+                org.tiqian.math.font.skia.LeteSansMath.load(),
                 MathFaceId("lete-sans-math-regular"),
             )
             FixtureMultiFaceHostProvider(listOf(collidingHostFace)).use { provider ->
@@ -335,11 +335,11 @@ class MathFontFamilyFallbackTest {
     fun multiFaceHostRunPreservesClustersReplayOwnersAndStructuredDecisions() {
         SkiaMathFontFamily.loadBundledLete().use { math ->
             val primary = SkiaMathFontFace(
-                org.tiqian.math.font.opentype.LeteSansMath.load(),
+                org.tiqian.math.font.skia.LeteSansMath.load(),
                 MathFaceId("fixture-misans-primary"),
             )
             val extension = SkiaMathFontFace(
-                org.tiqian.math.font.opentype.LeteSansMath.load(),
+                org.tiqian.math.font.skia.LeteSansMath.load(),
                 MathFaceId("fixture-misans-l3"),
             )
             FixtureMultiFaceHostProvider(listOf(primary, extension)).use { provider ->
@@ -371,7 +371,7 @@ class MathFontFamilyFallbackTest {
         SkiaMathFontFamily.loadBundledLete().use { math ->
             SkiaMathTextRunProvider.fromBytes(
                 MathFaceId("restricted-standalone"),
-                org.tiqian.math.font.opentype.LeteSansMath.loadBytes(),
+                org.tiqian.math.font.skia.LeteSansMath.loadBytes(),
             ).use { standalone ->
                 val rtl = assertIs<MathFormulaCapabilityResult.FallbackRequired>(
                     math.formulaCapabilityEngine(standalone).evaluate("\\text{abc אבג}"),
@@ -403,7 +403,7 @@ class MathFontFamilyFallbackTest {
     fun preflightRejectsCatalogOwnedButInvalidGlyphIds() {
         SkiaMathFontFamily.loadBundledLete().use { math ->
             val hostFace = SkiaMathFontFace(
-                org.tiqian.math.font.opentype.LeteSansMath.load(),
+                org.tiqian.math.font.skia.LeteSansMath.load(),
                 MathFaceId("fixture-invalid-glyph-host"),
             )
             FixtureMultiFaceHostProvider(listOf(hostFace), glyphBase = 0xffff).use { provider ->

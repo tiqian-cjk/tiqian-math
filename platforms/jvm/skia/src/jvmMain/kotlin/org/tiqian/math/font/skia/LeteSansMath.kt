@@ -1,5 +1,14 @@
-package org.tiqian.math.font.opentype
+package org.tiqian.math.font.skia
 
+import org.tiqian.math.font.opentype.LeteSansMathPrebakedData
+import org.tiqian.math.font.opentype.OpenTypeMathFont
+import org.tiqian.math.font.opentype.VerifiedOpenTypeMathSnapshot
+import org.tiqian.math.font.opentype.VerifiedOpenTypeMathSnapshotLoader
+
+/**
+ * JVM loader for the product-default Lete Sans Math faces bundled as classpath resources. Android
+ * bundles the same faces as assets in `platforms/android/font`; the engine itself ships no font.
+ */
 object LeteSansMath {
     const val ResourcePath: String = "/org/tiqian/math/fonts/${LeteSansMathPrebakedData.RegularFileStem}.otf"
     const val BoldResourcePath: String = "/org/tiqian/math/fonts/${LeteSansMathPrebakedData.BoldFileStem}.otf"

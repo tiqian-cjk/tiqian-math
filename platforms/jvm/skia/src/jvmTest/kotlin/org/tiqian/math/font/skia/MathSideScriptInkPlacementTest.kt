@@ -8,7 +8,6 @@ import org.tiqian.math.core.MathLayoutDecision
 import org.tiqian.math.core.MathMode
 import org.tiqian.math.core.MathStyle
 import org.tiqian.math.core.SourceRange
-import org.tiqian.math.font.opentype.LeteSansMath
 import org.tiqian.math.font.opentype.OpenTypeMathFont
 import org.tiqian.math.font.stix.StixTwoMath
 import org.tiqian.math.font.MathFontFace

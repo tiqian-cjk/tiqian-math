@@ -1,5 +1,11 @@
-package org.tiqian.math.font.opentype
+package org.tiqian.math.font.skia
 
+import org.tiqian.math.font.opentype.OpenTypeLineMetrics
+import org.tiqian.math.font.opentype.OpenTypeMathConstants
+import org.tiqian.math.font.opentype.OpenTypeMathException
+import org.tiqian.math.font.opentype.OpenTypeMathFont
+import org.tiqian.math.font.opentype.OpenTypeMathReader
+import org.tiqian.math.font.opentype.VerifiedOpenTypeMathSnapshotLoader
 import org.tiqian.math.core.DiagnosticCode
 import kotlin.test.Test
 import kotlin.test.assertEquals
