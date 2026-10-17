@@ -19,10 +19,11 @@ ADR 0002 把四个内核模块合并为 `engine`，并把宿主后端移到 `pla
 ## Decision
 
 1. **平台接口独立成包 `org.tiqian.math.font`**（仍在 `engine` 模块内）。`MathFontFace`、测量结果
-   类型、语义字形请求与 `MathTextRunProvider` 从 `org.tiqian.math.layout` 移入。平台实现已经位于
+   类型、语义字形请求、`MathTextRunProvider` 与渲染预检 `MathFormulaRenderPreflight` 从
+   `org.tiqian.math.layout` 移入，平台需要实现的接口因此都在这一个包里。平台实现已经位于
    `org.tiqian.math.font.{skia,android}`，OpenType 模型位于 `org.tiqian.math.font.opentype`，接口放在
    它们的父包。`MathComposeFontFace` 更名为 `MathReplayableFontFace`，旧名不保留。
-   `MathFormulaRenderPreflight` 与能力判定引擎一起留在 `layout`。
+   调用预检的能力判定引擎 `MathFormulaCapabilityEngine` 留在 `layout`。
 
 2. **断行留在 `layout` 包内，按职责拆文件。** 布局阶段的方程标签与展示行需要调用响应式断行，
    断行又依赖布局的片段提取与内部度量，独立成包只会产生包之间的双向依赖。`MathLineBreaker.kt`
@@ -31,18 +32,21 @@ ADR 0002 把四个内核模块合并为 `engine`，并把宿主后端移到 `pla
    渲染计划。全部为纯移动或“成员函数原样搬出为同包 internal 扩展函数”。
 
 3. **`engine` 不放字体与平台加载器，平台源集只放标准库缺失能力的 actual。**
-   - 快照校验的摘要改为 `internal expect fun sha256Hex`：JVM 与 Android 用 `MessageDigest`，
-     其他 target 用 common 中的 FIPS 180-4 实现。`VerifiedOpenTypeMathSnapshot` 合并为一份放进
+   - 快照校验的摘要改为 `internal expect fun sha256Hex`：JVM 与 Android 共用 `jvmAndAndroidMain`
+     中的一个 `MessageDigest` actual，其他 target 用 common 中的 FIPS 180-4 实现。`VerifiedOpenTypeMathSnapshot` 合并为一份放进
      commonMain，所有 target 可用。commonTest 在每个 target 上交叉校验两种实现输出一致。
-   - JVM 的 Lete 字体与加载器移到 `platforms/jvm/skia`：`org.tiqian.math.font.opentype.LeteSansMath`
-     更名为 `org.tiqian.math.font.skia.LeteSansMath`，classpath 资源路径不变。Android 继续在
+   - Lete 源字体与快照移到数据目录 `font/lete/resources/`。根构建据
+     `-PtiqianCompiledMathResources` 决定源字体还是编译后的运行时字体，以 `leteJvmResources` 交给
+     `platforms/jvm/skia`（classpath 资源）与 engine jvmTest（字体 fixture）。两者因此总是看到同一份
+     将要发布的字体，engine 的构建也不再引用平台模块路径。
+   - JVM 加载器 `org.tiqian.math.font.opentype.LeteSansMath` 移到 jvm-skia 并更名为
+     `org.tiqian.math.font.skia.LeteSansMath`，classpath 资源路径不变。Android 继续在
      `platforms/android/font` 打包同一份 assets。字体身份 `LeteSansMathPrebakedData` 仍在 engine。
-   - engine 的 jvmTest 只把 jvm-skia 的字体目录当作测试 fixture 文件读取，不依赖平台加载器。
 
 4. **新增不发布的 `:conformance` 模块**，承载需要字体文件与后端的内核行为测试，当前以
    `platforms/jvm/skia` 为参考后端。判定标准：测试调用 Skia API（`org.jetbrains.skia.*`）或 Skia 适配器
    的内部状态（轮廓缓存、测量缓存、字体族 fallback、渲染预检）时留在 jvm-skia，其余迁入。两边都要用的
-   两个小测试 fixture各保留一份，并在注释中写明对方位置。
+   测试 fixture 放在 `platforms/jvm/skia/src/sharedTest/`，两个测试源集各自编译这一份源码。
 
 ## Consequences
 
@@ -50,9 +54,9 @@ ADR 0002 把四个内核模块合并为 `engine`，并把宿主后端移到 `pla
   `math-jvm-skia` 获得同一份字体，Compose 用户不受影响。只依赖 `math-engine` 并直接调用
   `LeteSansMath` 的 JVM 代码需要改为依赖 `math-jvm-skia` 并更新 import。
 - tiqian-markdown 的 import 随包移动同步更新（pre-release，无兼容转发）。
-- 发布工作流对编译版字体的校验从 `:engine:allTests` 中的 `LeteSansMathTest` 改为
-  `:platforms:jvm:skia:jvmTest --tests 'org.tiqian.math.font.skia.LeteSansMathTest'`。
-  `MathAssemblyAndKernTest` 现在始终读取源字体，不再在编译版字体上运行。
+- 发布工作流在编译版字体上仍运行 `:engine:allTests`（`MathAssemblyAndKernTest`、
+  `OpenTypeGlyphReplayFontTest` 读取 `leteJvmResources`），另加
+  `:platforms:jvm:skia:jvmTest --tests 'org.tiqian.math.font.skia.LeteSansMathTest'` 覆盖移走的加载器测试。
 - 结构 golden 移到 `conformance/src/test/resources/goldens/`，更新命令改为 `:conformance:test`。
 - 行为不变的证据：`./gradlew build` 通过，Android instrumented / device test 源码均能编译，
   golden 零 diff，迁移前后 `@Test` 数量一致（226）。

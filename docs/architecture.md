@@ -10,16 +10,16 @@ engine（平台无关内核）
   core            源码范围、AST、数学样式、资源上限、布局结果模型
   parser          TeX 子集：tokenizer、宏展开、命令与环境
   font.opentype   OpenType MATH 表读取、预生成快照、字形重放 cmap
-  font            平台接口：MathFontFace、测量结果类型、MathTextRunProvider
+  font            平台接口：MathFontFace、测量结果类型、MathTextRunProvider、渲染预检
   layout          noad 布局、断行、能力判定、调试 dump
 
 platforms（平台层，实现 font 接口并负责绘制）
-  jvm/skia        Skia / Skiko 字体后端、轮廓重放、JVM 内置 Lete 字体
+  jvm/skia        Skia / Skiko 字体后端、轮廓重放、把 Lete 打包为 classpath 资源
   android/font    Android Typeface / Paint 字体后端、Canvas 绘制、内置 Lete assets
   compose/compose Compose 呈现：按 target 选择上面两个后端之一
 
 conformance       内核行为测试：TeX oracle、结构 golden、语料扫描（以 jvm/skia 为参考后端）
-font/*            字体工具：MATH 元数据预生成、Gradle 插件、可选 STIX 字体
+font/*            字体工具：MATH 元数据预生成、Gradle 插件、可选 STIX 字体；font/lete 是 Lete 源字体目录
 scanner, preview  语料扫描 CLI 与桌面预览工具
 ```
 
@@ -55,18 +55,24 @@ TeX 源码
 | `MathLayoutPass.kt` | 单次布局的可变状态、资源计数、测量缓存与 noad 分派 |
 | `MathLayoutGeometryExtents.kt` | 盒子几何范围与 TeX clean box 度量 |
 | `MathLayout{Lists,Scripts,Fractions,Radicals,Delimiters,Accents,Operators,Limits,Tables,EquationTags,Boxes,TextSymbols}.kt` | 各类 noad 与构件 |
+| `SideScript{Horizontal,Vertical}Placement.kt`、`RadicalDegreeHorizontalPlacement.kt` | 上下标与根指数的纯几何放置规则 |
+| `TeXMathSpacing.kt` | XeTeX noad 间距矩阵 |
+| `MathResolvedDimensions.kt` | TeX 尺寸单位换算后的校验 |
+| `MathLayoutSupport.kt` | 布局各文件共用的小工具与常量 |
 | `MathLayoutInlineFragments.kt` | 从布局结果提取可断行的行内片段 |
 | `MathLineBreaker.kt` | 行内断行入口与行几何 |
 | `MathResponsiveDisplayBreak.kt` | 展示公式的响应式断行、续行缩进与代价 |
-| `MathFormulaCapability.kt` | 能力判定、`MathFormulaRenderPreflight` |
+| `MathFormulaCapability.kt` | 能力判定：分类诊断并调用平台的渲染预检 |
+| `MathConstructionOwnership.kt` | 构件绘制分组的归属校验 |
 | `MathAuthorColorAdaptation.kt` | 作者颜色在宿主主题下的适配 |
+| `MathLayoutDebugDump.kt` | 布局结果的结构化 dump |
 
 断行与布局双向调用（方程标签与展示行在布局阶段就需要断行结果），因此留在 `layout` 包内按文件
 拆分，没有独立成包。
 
 ## 平台接口
 
-新平台需要实现的接口都在 `org.tiqian.math.font`，外加 `layout` 中的渲染预检：
+新平台需要实现的接口都在 `org.tiqian.math.font`：
 
 1. **`MathFontFace`**：对已选定的 OpenType MATH 字体做 shaping、单字形测量、轮廓边界与构件
    基字形查询。返回的 `MeasuredMathRun` 必须能被同一后端按 glyph id 重放。
@@ -84,11 +90,15 @@ TeX 源码
 
 ## 内置字体
 
-默认数学字体 Lete Sans Math 不在 `engine` 中。各平台模块各自打包：
+默认数学字体 Lete Sans Math 不在 `engine` 中。已审查的源字体与 MATH 快照放在数据目录
+`font/lete/resources/`（不是 Gradle 模块），由根构建以 `leteJvmResources` 交给 JVM 端使用：
 
-- `platforms/jvm/skia`：classpath 资源 `/org/tiqian/math/fonts/`，由
+- `platforms/jvm/skia` 把它打包为 classpath 资源 `/org/tiqian/math/fonts/`，由
   `org.tiqian.math.font.skia.LeteSansMath` 加载；
-- `platforms/android/font`：同路径的 Android assets，由 `AndroidMathFontFamily` 加载。
+- `engine` 的 jvmTest 把它当作字体 fixture 读取，不依赖任何平台模块；
+- 发布构建带 `-PtiqianCompiledMathResources=true` 时，根构建的 `prepareLeteRuntimeResources`
+  换成编译后的运行时字体，上面两处同时改用这份字体，因此测试与发布物一致；
+- `platforms/android/font` 在 Android assets 中保留同名副本，由 `AndroidMathFontFamily` 加载。
 
 两份文件的身份（文件名与源 SHA-256）统一记录在 engine 的 `LeteSansMathPrebakedData`，
 `font/metadata-generator` 用它校验两处副本。预生成快照在附着字体字节前用 `sha256Hex` 校验
@@ -101,6 +111,7 @@ TeX 源码
 | `engine` commonTest / jvmTest | 解析、宏、资源上限、断行代价、OpenType 读取；不依赖平台后端 |
 | `conformance` | 需要字体文件与后端的内核行为：TeX oracle、结构 golden、语料扫描 |
 | `platforms/jvm/skia` jvmTest | Skia 适配器本身：轮廓、缓存、字体族 fallback、渲染预检 |
+| `platforms/jvm/skia/src/sharedTest` | 上面两者共用的测试 fixture，两个测试源集各自编译同一目录 |
 | `platforms/compose/compose` jvmTest | Compose 测量与绘制 |
 | `platforms/android/font` androidTest | Android 后端（真机） |
 
@@ -115,10 +126,11 @@ TIQIAN_UPDATE_GOLDEN=1 ./gradlew :conformance:test --tests 'org.tiqian.math.conf
 ## 接入新平台
 
 1. 新建 `platforms/<host>/<backend>` 模块，依赖 `:engine`。
-2. 实现 `MathReplayableFontFace` 与 `MathFormulaRenderPreflight`；需要宿主文字时实现
+2. 实现 `org.tiqian.math.font` 中的 `MathReplayableFontFace` 与 `MathFormulaRenderPreflight`；需要宿主文字时实现
    `MathTextRunProvider` 及对应重放目录。
 3. 按 `MathLayoutResult` 重放字形、规则与构件路径，不读取 AST、不重新计算位置。
-4. 打包内置 Lete 字体，路径与 SHA-256 以 `LeteSansMathPrebakedData` 为准，并把新副本加入
-   `font/metadata-generator` 的校验列表。
+4. 从 `font/lete/resources` 打包内置 Lete 字体（JVM 系平台可直接用 `leteJvmResources`），
+   身份以 `LeteSansMathPrebakedData` 为准；若需要另存副本，把它加入 `font/metadata-generator` 的
+   校验列表。
 5. 用 `conformance` 中的用例验证新后端。目前这些用例直接构造 Skia face；新后端接入前需要
    把构造点收拢为可替换的后端 fixture，这一步尚未完成。
