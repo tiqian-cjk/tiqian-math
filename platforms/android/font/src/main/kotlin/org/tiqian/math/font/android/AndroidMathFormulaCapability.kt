@@ -7,7 +7,7 @@ import org.tiqian.math.core.MathLayoutResult
 import org.tiqian.math.core.MathFaceId
 import org.tiqian.math.core.MathReplayFaceOwnership
 import org.tiqian.math.layout.MathFormulaCapabilityEngine
-import org.tiqian.math.layout.MathFormulaRenderPreflight
+import org.tiqian.math.font.MathFormulaRenderPreflight
 import org.tiqian.math.font.MathReplayableFontFace
 import org.tiqian.math.font.MathTextRunProvider
 import org.tiqian.math.font.MathHostTextBoxReplayCatalog
