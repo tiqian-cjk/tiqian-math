@@ -1,6 +1,7 @@
 import com.android.build.api.dsl.LibraryExtension
 import org.gradle.api.publish.PublishingExtension
 import org.gradle.api.publish.maven.MavenPublication
+import org.gradle.api.tasks.Sync
 import org.gradle.jvm.tasks.Jar
 import org.gradle.plugins.signing.SigningExtension
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
@@ -20,6 +21,64 @@ group = "org.tiqian"
 version = providers.gradleProperty("tiqianVersion")
     .orElse(providers.environmentVariable("TIQIAN_VERSION"))
     .getOrElse("0.1.0-SNAPSHOT")
+
+// Lete Sans Math, the product-default math face. `font/lete/resources` holds the reviewed source
+// faces and their MATH snapshots. With -PtiqianCompiledMathResources=true the release build swaps in
+// the compiled runtime faces. Every JVM consumer (jvm-skia's classpath resources, engine test
+// fixtures) reads `leteJvmResources`, so tests always see the faces that ship.
+val leteSourceResources = layout.projectDirectory.dir("font/lete/resources")
+val leteRegularRuntimeFont = providers.gradleProperty("tiqianLeteRegularRuntimeFont")
+    .orElse(providers.environmentVariable("TIQIAN_LETE_REGULAR_RUNTIME_FONT"))
+val leteBoldRuntimeFont = providers.gradleProperty("tiqianLeteBoldRuntimeFont")
+    .orElse(providers.environmentVariable("TIQIAN_LETE_BOLD_RUNTIME_FONT"))
+val compiledLeteInputs = listOf(
+    providers.gradleProperty("tiqianLeteRegularLayoutFont")
+        .orElse(providers.environmentVariable("TIQIAN_LETE_REGULAR_LAYOUT_FONT")),
+    leteRegularRuntimeFont,
+    providers.gradleProperty("tiqianLeteBoldLayoutFont")
+        .orElse(providers.environmentVariable("TIQIAN_LETE_BOLD_LAYOUT_FONT")),
+    leteBoldRuntimeFont,
+)
+val compiledMathResourcesEnabled = providers.gradleProperty("tiqianCompiledMathResources")
+    .map(String::toBoolean)
+    .getOrElse(false)
+require(!compiledMathResourcesEnabled || compiledLeteInputs.all { it.isPresent }) {
+    "Compiled Lete packaging requires both layout and runtime faces."
+}
+val preparedLeteResources = if (compiledMathResourcesEnabled) {
+    val metadataDirectory = layout.buildDirectory.dir("generated/leteRuntimeMetadata")
+    tasks.register<Sync>("prepareLeteRuntimeResources") {
+        inputs.dir(metadataDirectory)
+        from(leteSourceResources) {
+            exclude("org/tiqian/math/fonts/*.otf")
+            exclude("org/tiqian/math/fonts/*.tqmath")
+        }
+        from(leteRegularRuntimeFont) {
+            into("org/tiqian/math/fonts")
+            rename { "LeteSansMath-Regular.otf" }
+        }
+        from(leteBoldRuntimeFont) {
+            into("org/tiqian/math/fonts")
+            rename { "LeteSansMath-Bold.otf" }
+        }
+        from(metadataDirectory) {
+            into("org/tiqian/math/fonts")
+        }
+        into(layout.buildDirectory.dir("generated/leteRuntimeResources"))
+        doFirst {
+            listOf("LeteSansMath-Regular.tqmath", "LeteSansMath-Bold.tqmath").forEach { name ->
+                require(metadataDirectory.get().file(name).asFile.isFile) {
+                    "Missing compiled Lete metadata $name; run :font:metadata-generator:bakeLeteRuntimeMetadata first."
+                }
+            }
+        }
+    }
+} else {
+    null
+}
+extra["leteJvmResources"] = preparedLeteResources?.map { it.destinationDir } ?: leteSourceResources.asFile
+extra["leteSourceRegularFont"] =
+    leteSourceResources.file("org/tiqian/math/fonts/LeteSansMath-Regular.otf").asFile.absolutePath
 
 data class PublishedModule(
     val artifactId: String,

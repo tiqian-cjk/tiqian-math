@@ -62,8 +62,6 @@ tasks.matching { it.name == "copyAndroidDeviceTestComposeResourcesToAndroidAsset
 tasks.named<Test>("jvmTest") {
     systemProperty(
         "tiqianLeteSourceRegularFont",
-        rootProject.layout.projectDirectory.file(
-            "platforms/jvm/skia/src/jvmMain/resources/org/tiqian/math/fonts/LeteSansMath-Regular.otf",
-        ).asFile.absolutePath,
+        rootProject.extra["leteSourceRegularFont"] as String,
     )
 }

@@ -2,8 +2,8 @@
 
 ## Lete Sans Math
 
-`LeteSansMath-Regular.otf` and `LeteSansMath-Bold.otf`, bundled for the JVM in
-`platforms/jvm/skia/src/jvmMain/resources/org/tiqian/math/fonts/` and for Android in
+`LeteSansMath-Regular.otf` and `LeteSansMath-Bold.otf`, kept in
+`font/lete/resources/org/tiqian/math/fonts/` (bundled by the JVM backend) and in
 `platforms/android/font/src/main/assets/org/tiqian/math/fonts/`, are Lete Sans
 Math v0.61, copyright its upstream contributors and distributed under the SIL
 Open Font License 1.1.
@@ -12,7 +12,7 @@ Open Font License 1.1.
 - Upstream revision: `9b4e62d8ad0a8cb9fe4c84f97b0589bf972620c4` (`v0.61`)
 - Regular SHA-256: `ead643895be03f42f6fa201fb1176323f60dd330d4109387bac90bdf980fcf3e`
 - Bold SHA-256: `a521f128db0821a9943e4f703103204d8982aeb39c933e12344c43e9d3b0907a`
-- Complete license: `platforms/jvm/skia/src/jvmMain/resources/org/tiqian/math/fonts/OFL.txt`
+- Complete license: `font/lete/resources/org/tiqian/math/fonts/OFL.txt`
 
 No parser, AST, layout, or renderer source code is copied from the migration
 backends used for comparison.
