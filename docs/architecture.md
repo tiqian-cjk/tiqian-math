@@ -54,6 +54,7 @@ TeX 源码
 | `MathLayoutEngine.kt` | 公共入口：`MathLayoutOptions`、`MathLayoutEngine`、`MathFormulaProductionPipeline` |
 | `MathLayoutPass.kt` | 单次布局的可变状态、资源计数、测量缓存与 noad 分派 |
 | `MathLayoutGeometryExtents.kt` | 盒子几何范围与 TeX clean box 度量 |
+| `MathLayoutConstants.kt` | TeX、LaTeX 与 amsmath 的排版常量 |
 | `MathLayout{Lists,Scripts,Fractions,Radicals,Delimiters,Accents,Operators,Limits,Tables,EquationTags,Boxes,TextSymbols}.kt` | 各类 noad 与构件 |
 | `SideScript{Horizontal,Vertical}Placement.kt`、`RadicalDegreeHorizontalPlacement.kt` | 上下标与根指数的纯几何放置规则 |
 | `TeXMathSpacing.kt` | XeTeX noad 间距矩阵 |
@@ -62,6 +63,7 @@ TeX 源码
 | `MathLayoutInlineFragments.kt` | 从布局结果提取可断行的行内片段 |
 | `MathLineBreaker.kt` | 行内断行入口与行几何 |
 | `MathResponsiveDisplayBreak.kt` | 展示公式的响应式断行、续行缩进与代价 |
+| `MathTaggedDisplayReplayState.kt` | 带标签展示公式的重放状态：等待完成、固定在视口内的子句、末行基线 |
 | `MathFormulaCapability.kt` | 能力判定：分类诊断并调用平台的渲染预检 |
 | `MathConstructionOwnership.kt` | 构件绘制分组的归属校验 |
 | `MathAuthorColorAdaptation.kt` | 作者颜色在宿主主题下的适配 |
