@@ -1,8 +1,6 @@
 package org.tiqian.math.layout
 
 import org.tiqian.math.core.*
-import org.tiqian.math.layout.MathLayoutPass.Companion.binaryLeftCanceller
-import org.tiqian.math.layout.MathLayoutPass.Companion.binaryRightCanceller
 import org.tiqian.math.layout.MathLayoutPass.HorizontalItem
 import org.tiqian.math.layout.MathLayoutPass.HorizontalLayout
 import org.tiqian.math.layout.MathLayoutPass.LaidNode

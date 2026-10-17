@@ -12,7 +12,6 @@ import org.tiqian.math.font.opentype.MathVerticalAssemblyPolicy
 import org.tiqian.math.font.opentype.MathVerticalConstruction
 import org.tiqian.math.font.opentype.MathVerticalConstructionRequest
 import org.tiqian.math.font.opentype.OpenTypeMathException
-import org.tiqian.math.layout.MathLayoutPass.Companion.GEOMETRY_EPSILON_PX
 import org.tiqian.math.layout.MathLayoutPass.LaidNode
 import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
 import org.tiqian.math.layout.MathLayoutPass.PlacedVerticalConstruction

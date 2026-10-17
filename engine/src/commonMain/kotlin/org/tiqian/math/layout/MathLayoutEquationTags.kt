@@ -1,11 +1,6 @@
 package org.tiqian.math.layout
 
 import org.tiqian.math.core.*
-import org.tiqian.math.layout.MathLayoutPass.Companion.BIG_POINT_TO_PX
-import org.tiqian.math.layout.MathLayoutPass.Companion.CENTIMETERS_PER_INCH
-import org.tiqian.math.layout.MathLayoutPass.Companion.CSS_PIXELS_PER_INCH
-import org.tiqian.math.layout.MathLayoutPass.Companion.MILLIMETERS_PER_INCH
-import org.tiqian.math.layout.MathLayoutPass.Companion.TEX_POINT_TO_PX
 import org.tiqian.math.layout.MathLayoutPass.DelimiterTargetEvidence
 import org.tiqian.math.layout.MathLayoutPass.LaidNode
 

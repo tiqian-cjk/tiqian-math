@@ -1,15 +1,6 @@
 package org.tiqian.math.layout
 
 import org.tiqian.math.core.*
-import org.tiqian.math.layout.MathLayoutPass.Companion.TEX_ALIGNED_ROW_GAP_EM
-import org.tiqian.math.layout.MathLayoutPass.Companion.TEX_ALIGNED_PAIR_GAP_EM
-import org.tiqian.math.layout.MathLayoutPass.Companion.TEX_ARRAY_COLUMN_SEPARATION_EM
-import org.tiqian.math.layout.MathLayoutPass.Companion.TEX_ARRAY_INTERCOLUMN_EM
-import org.tiqian.math.layout.MathLayoutPass.Companion.TEX_ARRAY_STRUT_ASCENT_EM
-import org.tiqian.math.layout.MathLayoutPass.Companion.TEX_ARRAY_STRUT_DESCENT_EM
-import org.tiqian.math.layout.MathLayoutPass.Companion.TEX_CASES_STRUT_ASCENT_EM
-import org.tiqian.math.layout.MathLayoutPass.Companion.TEX_CASES_STRUT_DESCENT_EM
-import org.tiqian.math.layout.MathLayoutPass.Companion.TEX_SMALL_MATRIX_LINE_SKIP_EM
 import org.tiqian.math.layout.MathLayoutPass.LaidNode
 import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
 

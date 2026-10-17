@@ -4,7 +4,6 @@ import org.tiqian.math.core.*
 import org.tiqian.math.font.MathConstructionOutlineCapability
 import org.tiqian.math.font.MeasuredMathGlyph
 import org.tiqian.math.layout.MathLayoutPass.AmsmathArrowFaceEvidence
-import org.tiqian.math.layout.MathLayoutPass.Companion.TEX_MU_PER_EM
 import org.tiqian.math.layout.MathLayoutPass.LaidNode
 import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
 import org.tiqian.math.layout.MathLayoutPass.MeasurementLayoutNode
