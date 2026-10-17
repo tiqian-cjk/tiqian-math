@@ -6,7 +6,7 @@
 ## 分层
 
 ```text
-engine（平台无关内核，只有 commonMain）
+engine（平台无关内核）
   core            源码范围、AST、数学样式、资源上限、布局结果模型
   parser          TeX 子集：tokenizer、宏展开、命令与环境
   font.opentype   OpenType MATH 表读取、预生成快照、字形重放 cmap
@@ -24,8 +24,9 @@ scanner, preview  语料扫描 CLI 与桌面预览工具
 ```
 
 依赖只向下：`parser` 与 `font.opentype` 依赖 `core`；`font` 依赖 `core` 与 `font.opentype`；
-`layout` 依赖以上全部。`engine` 不依赖任何平台模块，也不包含字体文件或平台源集。四个包在同一个
-Gradle 模块内，方向不由编译器强制，靠 review 维持（见 ADR 0002）。
+`layout` 依赖以上全部。`engine` 不依赖任何平台模块，也不包含字体文件；平台源集只放标准库
+缺失能力的 actual（目前只有 `sha256Hex`）。四个包在同一个 Gradle 模块内，方向不由编译器强制，
+靠 review 维持（见 ADR 0002）。
 
 ## Pipeline
 
@@ -90,8 +91,8 @@ TeX 源码
 - `platforms/android/font`：同路径的 Android assets，由 `AndroidMathFontFamily` 加载。
 
 两份文件的身份（文件名与源 SHA-256）统一记录在 engine 的 `LeteSansMathPrebakedData`，
-`font/metadata-generator` 用它校验两处副本。预生成快照在附着字体字节前用 common 代码中的
-SHA-256 校验身份，因此任何 target 都可以使用同一套校验。
+`font/metadata-generator` 用它校验两处副本。预生成快照在附着字体字节前用 `sha256Hex` 校验
+身份：JVM 与 Android 用 `MessageDigest`，其他 target 用 common 中的实现，校验逻辑本身只有一份。
 
 ## 测试归属
 

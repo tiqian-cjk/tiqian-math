@@ -30,9 +30,10 @@ ADR 0002 把四个内核模块合并为 `engine`，并把宿主后端移到 `pla
    公共入口、`MathLayoutPass` 与几何范围扩展函数；`TiqianMath.kt` 拆为公共入口、能力边界与
    渲染计划。全部为纯移动或“成员函数原样搬出为同包 internal 扩展函数”。
 
-3. **`engine` 只保留 commonMain。**
-   - 快照校验改用 common 代码中的 FIPS 180-4 SHA-256，`VerifiedOpenTypeMathSnapshot` 合并为一份，
-     所有 target 可用。
+3. **`engine` 不放字体与平台加载器，平台源集只放标准库缺失能力的 actual。**
+   - 快照校验的摘要改为 `internal expect fun sha256Hex`：JVM 与 Android 用 `MessageDigest`，
+     其他 target 用 common 中的 FIPS 180-4 实现。`VerifiedOpenTypeMathSnapshot` 合并为一份放进
+     commonMain，所有 target 可用。commonTest 在每个 target 上交叉校验两种实现输出一致。
    - JVM 的 Lete 字体与加载器移到 `platforms/jvm/skia`：`org.tiqian.math.font.opentype.LeteSansMath`
      更名为 `org.tiqian.math.font.skia.LeteSansMath`，classpath 资源路径不变。Android 继续在
      `platforms/android/font` 打包同一份 assets。字体身份 `LeteSansMathPrebakedData` 仍在 engine。
@@ -64,5 +65,8 @@ ADR 0002 把四个内核模块合并为 `engine`，并把宿主后端移到 `pla
   “engine 模块里的 engine 包”无法与 `layout` 区分；`backend` 是新造的词，而平台实现已经在
   `font.*` 之下。
 - **断行独立为 `org.tiqian.math.linebreak`。** 见 Decision 2，会形成双向包依赖。
+- **所有 target 只用 common SHA-256。** 桌面 JVM 实测（Lete Regular 470 KB、STIX 820 KB）
+  稳态比 `MessageDigest` 慢 6 到 8 倍，每份字体冷启动多 4 到 8 ms；Android 未测。摘要只在加载
+  字体时算一次，但它在启动路径上，平台摘要的 actual 只有几行，因此保留。
 - **新建 `font/lete` 发布模块。** 与 `font/stix` 对称，但会新增 publication，与 ADR 0002 压缩
   Central 文件配额的目标相反；内置字体本来就由各平台模块按宿主格式打包。

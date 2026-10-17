@@ -21,6 +21,18 @@ class Sha256Test {
     }
 
     @Test
+    fun platformDigestAgreesWithCommonImplementation() {
+        var seed = 0x2545F491
+        val inputs = listOf(0, 1, 55, 56, 63, 64, 65, 1000, 70_001).map { size ->
+            ByteArray(size) {
+                seed = seed * 1_103_515_245 + 12_345
+                (seed ushr 16).toByte()
+            }
+        }
+        inputs.forEach { input -> assertEquals(Sha256.hex(input), sha256Hex(input), "size ${input.size}") }
+    }
+
+    @Test
     fun handlesPaddingThatSpillsIntoASecondBlock() {
         // 56..63 bytes leave no room for the 64-bit length in the first block.
         assertEquals(

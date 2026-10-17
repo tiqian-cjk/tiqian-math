@@ -10,7 +10,7 @@ class VerifiedOpenTypeMathSnapshot internal constructor(
     val fontSha256: String get() = decoded.fontSha256
 
     fun attach(fontBytes: ByteArray): OpenTypeMathFont {
-        val actualSha256 = Sha256.hex(fontBytes)
+        val actualSha256 = sha256Hex(fontBytes)
         check(actualSha256 == decoded.fontSha256) {
             "Bundled font SHA-256 mismatch: expected ${decoded.fontSha256}, found $actualSha256"
         }
