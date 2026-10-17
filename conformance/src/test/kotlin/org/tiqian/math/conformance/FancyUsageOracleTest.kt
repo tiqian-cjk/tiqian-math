@@ -1,17 +1,17 @@
 package org.tiqian.math.conformance
 
+import org.tiqian.math.core.MathFaceId
+import org.tiqian.math.core.MathLayoutResult
+import org.tiqian.math.core.MathMode
+import org.tiqian.math.font.skia.SkiaMathFontFace
+import org.tiqian.math.font.skia.SkiaMathFontFamily
+import org.tiqian.math.font.skia.testing.TestHostTextProvider
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import org.tiqian.math.core.MathFaceId
-import org.tiqian.math.core.MathLayoutResult
-import org.tiqian.math.core.MathMode
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
-import org.tiqian.math.font.skia.SkiaMathFontFace
-import org.tiqian.math.font.skia.SkiaMathFontFamily
-import org.tiqian.math.font.skia.testing.TestHostTextProvider
 
 /**
  * Zhihu fancy-usage support: LaTeX size declarations, the shared color grammar, MathJax aliases,

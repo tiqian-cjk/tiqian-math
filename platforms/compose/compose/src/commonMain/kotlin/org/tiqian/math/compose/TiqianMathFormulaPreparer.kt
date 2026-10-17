@@ -4,11 +4,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Density
 import org.tiqian.math.core.MathFontWeight
 import org.tiqian.math.core.MathMode
-import org.tiqian.math.layout.MathAuthorColorAdapter
 import org.tiqian.math.font.MathReplayableFontFace
+import org.tiqian.math.font.MathTextRunProvider
+import org.tiqian.math.layout.MathAuthorColorAdapter
 import org.tiqian.math.layout.MathFormulaCapabilityEngine
 import org.tiqian.math.layout.MathLayoutOptions
-import org.tiqian.math.font.MathTextRunProvider
 
 /**
  * Prepares replayable formulas outside composition.

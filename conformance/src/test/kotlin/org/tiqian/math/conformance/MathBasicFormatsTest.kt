@@ -1,13 +1,13 @@
 package org.tiqian.math.conformance
 
 import org.tiqian.math.core.*
+import org.tiqian.math.font.skia.LeteSansMath
+import org.tiqian.math.font.skia.SkiaMathFontFace
 import org.tiqian.math.font.stix.StixTwoMath
 import org.tiqian.math.layout.*
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
 
 /** End-to-end checks that the newly added math-alphabet and function-name commands resolve real glyphs. */
 class MathBasicFormatsTest {

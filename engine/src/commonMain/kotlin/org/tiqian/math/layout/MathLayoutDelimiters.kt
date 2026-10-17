@@ -1,6 +1,7 @@
 package org.tiqian.math.layout
 
 import org.tiqian.math.core.*
+import org.tiqian.math.font.MathConstructionOutlineCapability
 import org.tiqian.math.font.opentype.MathConstructionKind
 import org.tiqian.math.font.opentype.MathVerticalAssemblyPolicy
 import org.tiqian.math.layout.MathLayoutPass.Companion.AMSMATH_BIG_SIZE_SCALE
@@ -8,7 +9,6 @@ import org.tiqian.math.layout.MathLayoutPass.Companion.GEOMETRY_EPSILON_PX
 import org.tiqian.math.layout.MathLayoutPass.DelimiterTargetEvidence
 import org.tiqian.math.layout.MathLayoutPass.LaidNode
 import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
-import org.tiqian.math.font.MathConstructionOutlineCapability
 
 internal fun MathLayoutPass.layoutDelimited(
     node: MathDelimited,

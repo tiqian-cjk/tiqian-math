@@ -1,11 +1,11 @@
 package org.tiqian.math.layout
 
+import org.tiqian.math.core.DiagnosticCode
 import org.tiqian.math.core.MathAtomClass
 import org.tiqian.math.core.MathBreakKind
 import org.tiqian.math.core.MathBrokenLayout
 import org.tiqian.math.core.MathBrokenLine
 import org.tiqian.math.core.MathContinuationAlignment
-import org.tiqian.math.core.DiagnosticCode
 import org.tiqian.math.core.MathDiagnostic
 import org.tiqian.math.core.MathFormulaLineMetrics
 import org.tiqian.math.core.MathInlineFragment

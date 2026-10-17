@@ -1,13 +1,13 @@
 package org.tiqian.math.conformance
 
-import kotlin.test.Test
 import org.tiqian.math.core.MathFaceId
 import org.tiqian.math.core.MathMode
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
 import org.tiqian.math.font.skia.SkiaMathFontFace
 import org.tiqian.math.font.skia.SkiaMathFontFamily
 import org.tiqian.math.font.skia.testing.TestHostTextProvider
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
+import kotlin.test.Test
 
 /**
  * Corpus regression over the Zhihu fancy-usage answers (「回答字体怎样变大?」): every formula must

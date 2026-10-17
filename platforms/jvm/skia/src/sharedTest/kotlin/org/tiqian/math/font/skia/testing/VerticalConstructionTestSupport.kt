@@ -1,13 +1,13 @@
 package org.tiqian.math.font.skia.testing
 
-import org.tiqian.math.core.MathStyle
 import org.tiqian.math.core.MathResourceLimits
+import org.tiqian.math.core.MathStyle
 import org.tiqian.math.core.SourceRange
+import org.tiqian.math.font.MathFontFace
+import org.tiqian.math.font.opentype.MathVerticalAssemblyPolicy
 import org.tiqian.math.font.opentype.MathVerticalConstruction
 import org.tiqian.math.font.opentype.MathVerticalConstructionRequest
-import org.tiqian.math.font.opentype.MathVerticalAssemblyPolicy
 import org.tiqian.math.font.opentype.OpenTypeMathFont
-import org.tiqian.math.font.MathFontFace
 
 internal fun OpenTypeMathFont.verticalConstructionForTest(
     face: MathFontFace,

@@ -3,8 +3,8 @@ package org.tiqian.math.compose
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -12,10 +12,10 @@ import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import org.tiqian.math.core.MathLayoutResult
-import org.tiqian.math.layout.MathFormulaCapabilityResult
-import org.tiqian.math.layout.MathFormulaStrictException
 import org.tiqian.math.font.MathReplayableFontFace
 import org.tiqian.math.font.MathTextRunProvider
+import org.tiqian.math.layout.MathFormulaCapabilityResult
+import org.tiqian.math.layout.MathFormulaStrictException
 import org.tiqian.math.layout.breakResponsiveDisplayLines
 import kotlin.math.ceil
 import kotlin.math.floor

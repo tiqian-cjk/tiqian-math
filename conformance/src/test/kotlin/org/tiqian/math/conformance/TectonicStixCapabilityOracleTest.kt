@@ -1,19 +1,19 @@
 package org.tiqian.math.conformance
 
-import kotlin.math.abs
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 import org.tiqian.math.core.DiagnosticCode
 import org.tiqian.math.core.MathLayoutDecision
 import org.tiqian.math.core.MathMode
 import org.tiqian.math.core.SourceRange
 import org.tiqian.math.font.opentype.MathConstructionKind
+import org.tiqian.math.font.skia.SkiaMathFontFace
 import org.tiqian.math.font.stix.StixTwoMath
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.MathLayoutOptions
-import org.tiqian.math.font.skia.SkiaMathFontFace
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /**
  * Hard oracle from Tectonic 0.17.0/XeTeX `showbox` at 24bp (32 CSS px), loading the exact

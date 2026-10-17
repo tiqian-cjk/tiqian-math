@@ -1,17 +1,17 @@
 package org.tiqian.math.layout
 
 import org.tiqian.math.core.*
-import kotlin.math.floor
-import kotlin.math.max
-import org.tiqian.math.layout.MathLayoutPass.Companion.TEX_MU_PER_EM
+import org.tiqian.math.font.MathConstructionOutlineCapability
+import org.tiqian.math.font.MeasuredMathGlyph
 import org.tiqian.math.layout.MathLayoutPass.AmsmathArrowFaceEvidence
+import org.tiqian.math.layout.MathLayoutPass.Companion.TEX_MU_PER_EM
 import org.tiqian.math.layout.MathLayoutPass.LaidNode
 import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
 import org.tiqian.math.layout.MathLayoutPass.MeasurementLayoutNode
 import org.tiqian.math.layout.MathLayoutPass.OperatorLimitsSemantics
 import org.tiqian.math.layout.MathLayoutPass.StackedLimitsPlacement
-import org.tiqian.math.font.MathConstructionOutlineCapability
-import org.tiqian.math.font.MeasuredMathGlyph
+import kotlin.math.floor
+import kotlin.math.max
 
 internal fun MathLayoutPass.layoutOperatorScripts(
     node: MathScripts,

@@ -1,34 +1,23 @@
 package org.tiqian.math.font.skia
 
-import kotlin.math.abs
-import kotlin.math.ceil
-import kotlin.math.floor
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertIs
-import kotlin.test.assertTrue
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Color
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.Surface
+import org.tiqian.math.core.DiagnosticCode
 import org.tiqian.math.core.MathBox
 import org.tiqian.math.core.MathConstructionPaintGroup
 import org.tiqian.math.core.MathConstructionPaintKind
 import org.tiqian.math.core.MathConstructionShapeKind
-import org.tiqian.math.core.DiagnosticCode
 import org.tiqian.math.core.MathLayoutDecision
 import org.tiqian.math.core.MathLayoutResult
 import org.tiqian.math.core.MathMode
 import org.tiqian.math.core.MathRulePlacement
 import org.tiqian.math.core.MathStyle
 import org.tiqian.math.core.SourceRange
-import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
-import org.tiqian.math.font.MathFontFace
 import org.tiqian.math.font.MathConstructionOutlineEvidence
 import org.tiqian.math.font.MathConstructionOutlineUnavailableReason
+import org.tiqian.math.font.MathFontFace
 import org.tiqian.math.font.MathGlyphBoundsSource
 import org.tiqian.math.font.MathOperatorGlyphRequest
 import org.tiqian.math.font.MathSymbolGlyphRequest
@@ -37,6 +26,17 @@ import org.tiqian.math.font.MeasuredOutlineConstructionRun
 import org.tiqian.math.font.ResolvedMathOperator
 import org.tiqian.math.font.ResolvedMathSymbol
 import org.tiqian.math.font.ResolvedMathSymbolRun
+import org.tiqian.math.font.stix.StixTwoMath
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class MathRadicalSeamGeometryTest {
     @Test

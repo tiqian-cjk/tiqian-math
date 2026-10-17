@@ -1,10 +1,10 @@
 package org.tiqian.math.layout
 
 import org.tiqian.math.core.*
-import org.tiqian.math.parser.MathFormulaParser
-import org.tiqian.math.parser.MathParser
 import org.tiqian.math.font.MathFontFace
 import org.tiqian.math.font.MathTextRunProvider
+import org.tiqian.math.parser.MathFormulaParser
+import org.tiqian.math.parser.MathParser
 
 data class MathLayoutOptions(
     val mode: MathMode = MathMode.Inline,

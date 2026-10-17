@@ -11,10 +11,10 @@ import androidx.compose.ui.layout.SubcomposeLayout
 import org.tiqian.math.core.MathBrokenLayout
 import org.tiqian.math.core.MathLayoutResult
 import org.tiqian.math.font.MathReplayableFontFace
+import org.tiqian.math.font.MathTextRunProvider
 import org.tiqian.math.layout.MathFormulaCapabilityClassifier
 import org.tiqian.math.layout.MathFormulaCapabilityResult
 import org.tiqian.math.layout.MathFormulaStrictException
-import org.tiqian.math.font.MathTextRunProvider
 import org.tiqian.math.layout.breakIntoLines
 
 /** A Ready result can acquire blocking diagnostics when the host width becomes known. */

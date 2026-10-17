@@ -1,9 +1,6 @@
 package org.tiqian.math.layout
 
 import org.tiqian.math.core.*
-import kotlin.math.max
-import org.tiqian.math.layout.MathLayoutPass.LaidNode
-import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
 import org.tiqian.math.font.MathHostTextBox
 import org.tiqian.math.font.MathSymbolGlyphRequest
 import org.tiqian.math.font.MathTextRunProvider
@@ -11,6 +8,9 @@ import org.tiqian.math.font.MathTextRunProviderResult
 import org.tiqian.math.font.MathTextRunRequest
 import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.ResolvedMathSymbol
+import org.tiqian.math.layout.MathLayoutPass.LaidNode
+import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
+import kotlin.math.max
 
 internal fun MathLayoutPass.layoutAlphabetScopeNode(node: MathAlphabetScope, style: MathStyle): LaidNode {
     val override = MathAlphabetOverride(node.family, node.alphabet)

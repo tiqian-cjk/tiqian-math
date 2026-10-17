@@ -1,5 +1,19 @@
 package org.tiqian.math.conformance
 
+import org.tiqian.math.core.*
+import org.tiqian.math.font.MathFontFace
+import org.tiqian.math.font.MathSymbolGlyphRequest
+import org.tiqian.math.font.ResolvedMathSymbolWithRequiredGlyph
+import org.tiqian.math.font.skia.LeteSansMath
+import org.tiqian.math.font.skia.SkiaMathFontFace
+import org.tiqian.math.font.skia.SkiaMathFontFamily
+import org.tiqian.math.font.skia.SkiaMathTextRunProvider
+import org.tiqian.math.font.skia.formulaCapabilityEngine
+import org.tiqian.math.font.stix.StixTwoMath
+import org.tiqian.math.layout.MathFormulaCapabilityResult
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
+import org.tiqian.math.layout.constructionPaintOwnershipDiagnostics
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.test.Test
@@ -7,20 +21,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import org.tiqian.math.core.*
-import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.layout.MathFormulaCapabilityResult
-import org.tiqian.math.font.MathFontFace
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
-import org.tiqian.math.font.MathSymbolGlyphRequest
-import org.tiqian.math.font.ResolvedMathSymbolWithRequiredGlyph
-import org.tiqian.math.layout.constructionPaintOwnershipDiagnostics
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
-import org.tiqian.math.font.skia.SkiaMathFontFamily
-import org.tiqian.math.font.skia.SkiaMathTextRunProvider
-import org.tiqian.math.font.skia.formulaCapabilityEngine
 
 /** Reproducer: `preview/tectonic/remaining-command-oracle.tex`, Tectonic 0.17.0 at 24bp. */
 class TectonicRemainingCommandsOracleTest {

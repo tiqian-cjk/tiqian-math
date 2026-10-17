@@ -1,14 +1,14 @@
 package org.tiqian.math.conformance
 
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import org.tiqian.math.core.MathFaceId
 import org.tiqian.math.core.MathMode
 import org.tiqian.math.core.MathPaintColor
+import org.tiqian.math.font.skia.SkiaMathFontFamily
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.MathLayoutOptions
-import org.tiqian.math.font.skia.SkiaMathFontFamily
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * Geometry oracles for the Zhihu pixel-art trio: `\rule` boxes with px units carry the active

@@ -2,16 +2,16 @@ package org.tiqian.math.font.opentype
 
 import org.tiqian.math.core.DiagnosticCode
 import org.tiqian.math.core.MathResourceLimits
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 
 class MathAssemblyAndKernTest {
     @Test

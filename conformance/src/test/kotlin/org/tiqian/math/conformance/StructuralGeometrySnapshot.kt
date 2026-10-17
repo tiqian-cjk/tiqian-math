@@ -1,10 +1,10 @@
 package org.tiqian.math.conformance
 
+import org.tiqian.math.core.MathLayoutResult
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import org.tiqian.math.core.MathLayoutResult
 
 /** Shared layout truth only. Reported paint bounds and host safety padding are not golden data. */
 internal fun structuralGeometrySnapshot(result: MathLayoutResult): String = buildString {

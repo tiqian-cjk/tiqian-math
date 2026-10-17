@@ -1,9 +1,11 @@
 package org.tiqian.math.layout
 
 import org.tiqian.math.core.*
+import org.tiqian.math.font.MathConstructionOutlineCapability
+import org.tiqian.math.font.MeasuredMathRun
+import org.tiqian.math.font.MeasuredOutlineConstructionRun
 import org.tiqian.math.font.opentype.MathConstructionKind
 import org.tiqian.math.font.opentype.MathVerticalConstruction
-import kotlin.math.max
 import org.tiqian.math.layout.MathLayoutPass.Companion.GEOMETRY_EPSILON_PX
 import org.tiqian.math.layout.MathLayoutPass.Companion.LATEX_XETEX_GENFRAC_DISPLAY_DELIMITER_EM
 import org.tiqian.math.layout.MathLayoutPass.Companion.LATEX_XETEX_GENFRAC_SCRIPT_DELIMITER_EM
@@ -13,9 +15,7 @@ import org.tiqian.math.layout.MathLayoutPass.Companion.TEX_ARRAY_STRUT_ASCENT_EM
 import org.tiqian.math.layout.MathLayoutPass.Companion.TEX_ARRAY_STRUT_DESCENT_EM
 import org.tiqian.math.layout.MathLayoutPass.LaidNode
 import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
-import org.tiqian.math.font.MathConstructionOutlineCapability
-import org.tiqian.math.font.MeasuredMathRun
-import org.tiqian.math.font.MeasuredOutlineConstructionRun
+import kotlin.math.max
 
 internal fun MathLayoutPass.layoutFraction(node: MathFraction, style: MathStyle, alphabetOverride: MathAlphabetOverride?): LaidNode {
     val fractionStyle = node.styleOverride?.let(::styleForLevel) ?: style

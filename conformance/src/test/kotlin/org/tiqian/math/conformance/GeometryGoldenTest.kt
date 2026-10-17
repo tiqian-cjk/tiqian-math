@@ -3,14 +3,14 @@ package org.tiqian.math.conformance
 import org.tiqian.math.core.MathMode
 import org.tiqian.math.core.SourceRange
 import org.tiqian.math.font.opentype.OpenTypeMathFont
+import org.tiqian.math.font.skia.LeteSansMath
+import org.tiqian.math.font.skia.SkiaMathFontFace
 import org.tiqian.math.font.stix.StixTwoMath
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.MathLayoutOptions
 import java.io.File
 import java.util.Locale
 import kotlin.test.Test
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
 
 /**
  * One reviewed structural snapshot for every platform; reported paint bounds are excluded.

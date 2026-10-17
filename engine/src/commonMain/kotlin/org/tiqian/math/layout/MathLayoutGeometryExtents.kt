@@ -1,8 +1,8 @@
 package org.tiqian.math.layout
 
 import org.tiqian.math.core.*
-import kotlin.math.max
 import org.tiqian.math.font.MathGlyphBoundsSource
+import kotlin.math.max
 
 internal fun MathLayoutPass.formulaLineMetrics(box: MathBox, style: MathStyle): MathFormulaLineMetrics {
     val size = fontSize(style)

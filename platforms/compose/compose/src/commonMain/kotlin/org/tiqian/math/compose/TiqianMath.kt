@@ -12,13 +12,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.tiqian.math.core.MathFontFamilySpec
 import org.tiqian.math.core.MathLayoutResult
 import org.tiqian.math.core.MathMode
-import org.tiqian.math.core.MathFontFamilySpec
-import org.tiqian.math.layout.MathAuthorColorAdapter
 import org.tiqian.math.font.MathReplayableFontFace
-import org.tiqian.math.layout.MathFormulaCapabilityResult
 import org.tiqian.math.font.MathTextRunProvider
+import org.tiqian.math.layout.MathAuthorColorAdapter
+import org.tiqian.math.layout.MathFormulaCapabilityResult
 
 /** Loads Tiqian's platform-native product-default Lete face and owns its native lifetime. */
 @Composable
