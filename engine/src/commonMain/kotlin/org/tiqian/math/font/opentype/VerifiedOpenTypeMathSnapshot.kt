@@ -1,7 +1,5 @@
 package org.tiqian.math.font.opentype
 
-import java.security.MessageDigest
-
 /**
  * A decoded MATH snapshot that cannot be attached to font bytes without verifying their SHA-256.
  * The attached byte array becomes the font face's immutable ownership unit.
@@ -12,7 +10,7 @@ class VerifiedOpenTypeMathSnapshot internal constructor(
     val fontSha256: String get() = decoded.fontSha256
 
     fun attach(fontBytes: ByteArray): OpenTypeMathFont {
-        val actualSha256 = fontBytes.sha256Hex()
+        val actualSha256 = Sha256.hex(fontBytes)
         check(actualSha256 == decoded.fontSha256) {
             "Bundled font SHA-256 mismatch: expected ${decoded.fontSha256}, found $actualSha256"
         }
@@ -50,8 +48,3 @@ private fun requireValidSha256(value: String) {
         "expectedSha256 must be a lowercase SHA-256 hex digest"
     }
 }
-
-private fun ByteArray.sha256Hex(): String =
-    MessageDigest.getInstance("SHA-256").digest(this).joinToString("") { byte ->
-        (byte.toInt() and 0xff).toString(16).padStart(2, '0')
-    }
