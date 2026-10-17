@@ -7,69 +7,78 @@ package org.tiqian.math.font.opentype
  */
 internal expect fun sha256Hex(input: ByteArray): String
 
+internal fun ByteArray.toLowerHex(): String = joinToString("") { byte ->
+    (byte.toInt() and 0xff).toString(16).padStart(2, '0')
+}
+
 /** FIPS 180-4 SHA-256 for targets without a platform digest. */
 internal object Sha256 {
-    fun hex(input: ByteArray): String = digest(input).joinToString("") { byte ->
-        (byte.toInt() and 0xff).toString(16).padStart(2, '0')
-    }
+    fun hex(input: ByteArray): String = digest(input).toLowerHex()
 
     fun digest(input: ByteArray): ByteArray {
         val h = InitialHash.copyOf()
-        val bitLength = input.size.toLong() * 8
-        val paddedLength = ((input.size + 9 + 63) / 64) * 64
-        val message = input.copyOf(paddedLength)
-        message[input.size] = 0x80.toByte()
-        for (i in 0 until 8) {
-            message[paddedLength - 1 - i] = (bitLength ushr (8 * i)).toByte()
-        }
         val w = IntArray(64)
-        for (block in 0 until paddedLength step 64) {
-            for (t in 0 until 16) {
-                val o = block + t * 4
-                w[t] = (message[o].toInt() and 0xff shl 24) or
-                    (message[o + 1].toInt() and 0xff shl 16) or
-                    (message[o + 2].toInt() and 0xff shl 8) or
-                    (message[o + 3].toInt() and 0xff)
-            }
-            for (t in 16 until 64) {
-                val s0 = w[t - 15].rotateRight(7) xor w[t - 15].rotateRight(18) xor (w[t - 15] ushr 3)
-                val s1 = w[t - 2].rotateRight(17) xor w[t - 2].rotateRight(19) xor (w[t - 2] ushr 10)
-                w[t] = w[t - 16] + s0 + w[t - 7] + s1
-            }
-            var a = h[0]
-            var b = h[1]
-            var c = h[2]
-            var d = h[3]
-            var e = h[4]
-            var f = h[5]
-            var g = h[6]
-            var hh = h[7]
-            for (t in 0 until 64) {
-                val s1 = e.rotateRight(6) xor e.rotateRight(11) xor e.rotateRight(25)
-                val ch = (e and f) xor (e.inv() and g)
-                val temp1 = hh + s1 + ch + RoundConstants[t] + w[t]
-                val s0 = a.rotateRight(2) xor a.rotateRight(13) xor a.rotateRight(22)
-                val maj = (a and b) xor (a and c) xor (b and c)
-                val temp2 = s0 + maj
-                hh = g
-                g = f
-                f = e
-                e = d + temp1
-                d = c
-                c = b
-                b = a
-                a = temp1 + temp2
-            }
-            h[0] += a
-            h[1] += b
-            h[2] += c
-            h[3] += d
-            h[4] += e
-            h[5] += f
-            h[6] += g
-            h[7] += hh
+        val fullBlocksEnd = input.size - input.size % 64
+        for (offset in 0 until fullBlocksEnd step 64) compress(input, offset, h, w)
+
+        // Only the trailing partial block and the length field need a padded copy.
+        val remaining = input.size - fullBlocksEnd
+        val tail = ByteArray(if (remaining < 56) 64 else 128)
+        input.copyInto(tail, startIndex = fullBlocksEnd)
+        tail[remaining] = 0x80.toByte()
+        val bitLength = input.size.toLong() * 8
+        for (i in 0 until 8) {
+            tail[tail.size - 1 - i] = (bitLength ushr (8 * i)).toByte()
         }
+        for (offset in tail.indices step 64) compress(tail, offset, h, w)
         return ByteArray(32) { i -> (h[i / 4] ushr (24 - 8 * (i % 4))).toByte() }
+    }
+
+    private fun compress(message: ByteArray, block: Int, h: IntArray, w: IntArray) {
+        for (t in 0 until 16) {
+            val o = block + t * 4
+            w[t] = (message[o].toInt() and 0xff shl 24) or
+                (message[o + 1].toInt() and 0xff shl 16) or
+                (message[o + 2].toInt() and 0xff shl 8) or
+                (message[o + 3].toInt() and 0xff)
+        }
+        for (t in 16 until 64) {
+            val s0 = w[t - 15].rotateRight(7) xor w[t - 15].rotateRight(18) xor (w[t - 15] ushr 3)
+            val s1 = w[t - 2].rotateRight(17) xor w[t - 2].rotateRight(19) xor (w[t - 2] ushr 10)
+            w[t] = w[t - 16] + s0 + w[t - 7] + s1
+        }
+        var a = h[0]
+        var b = h[1]
+        var c = h[2]
+        var d = h[3]
+        var e = h[4]
+        var f = h[5]
+        var g = h[6]
+        var hh = h[7]
+        for (t in 0 until 64) {
+            val s1 = e.rotateRight(6) xor e.rotateRight(11) xor e.rotateRight(25)
+            val ch = (e and f) xor (e.inv() and g)
+            val temp1 = hh + s1 + ch + RoundConstants[t] + w[t]
+            val s0 = a.rotateRight(2) xor a.rotateRight(13) xor a.rotateRight(22)
+            val maj = (a and b) xor (a and c) xor (b and c)
+            val temp2 = s0 + maj
+            hh = g
+            g = f
+            f = e
+            e = d + temp1
+            d = c
+            c = b
+            b = a
+            a = temp1 + temp2
+        }
+        h[0] += a
+        h[1] += b
+        h[2] += c
+        h[3] += d
+        h[4] += e
+        h[5] += f
+        h[6] += g
+        h[7] += hh
     }
 
     private val InitialHash = intArrayOf(

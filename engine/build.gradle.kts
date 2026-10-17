@@ -1,9 +1,20 @@
+import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
+
 plugins {
     kotlin("multiplatform")
     id("com.android.kotlin.multiplatform.library")
 }
 
 kotlin {
+    // jvmAndAndroidMain holds actuals that both JVM-based targets get from java.* (SHA-256 today).
+    applyDefaultHierarchyTemplate {
+        common {
+            group("jvmAndAndroid") {
+                withJvm()
+                withCompilations { it.target.platformType == KotlinPlatformType.androidJvm }
+            }
+        }
+    }
     jvm()
     android {
         namespace = "org.tiqian.math.engine"
