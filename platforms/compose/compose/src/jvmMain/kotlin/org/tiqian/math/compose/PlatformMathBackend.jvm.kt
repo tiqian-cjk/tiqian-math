@@ -23,7 +23,7 @@ import org.tiqian.math.core.MathPaintColor
 import org.tiqian.math.core.MathPaintLayer
 import org.tiqian.math.core.MathRulePaintRole
 import org.tiqian.math.core.MathReplayFaceOwnership
-import org.tiqian.math.font.opentype.LeteSansMath
+import org.tiqian.math.font.skia.LeteSansMath
 import org.tiqian.math.font.skia.MathConstructionOutlineResult
 import org.tiqian.math.font.skia.MathConstructionOutlineUnavailableException
 import org.tiqian.math.font.skia.SkiaMathFontFamily

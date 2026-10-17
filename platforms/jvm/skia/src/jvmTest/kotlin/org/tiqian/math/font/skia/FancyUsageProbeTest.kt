@@ -20,7 +20,7 @@ class FancyUsageProbeTest {
         SkiaMathFontFamily.loadBundledLete().use { math ->
             TestHostTextProvider(
                 SkiaMathFontFace(
-                    org.tiqian.math.font.opentype.LeteSansMath.load(),
+                    org.tiqian.math.font.skia.LeteSansMath.load(),
                     MathFaceId("fancy-host"),
                 ),
             ).use { provider ->

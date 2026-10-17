@@ -18,7 +18,7 @@ import org.tiqian.math.core.DiagnosticCode
 import org.tiqian.math.core.MathLayoutResult
 import org.tiqian.math.core.MathMode
 import org.tiqian.math.core.SourceRange
-import org.tiqian.math.font.opentype.LeteSansMath
+import org.tiqian.math.font.skia.LeteSansMath
 import org.tiqian.math.font.skia.SkiaMathFontFace
 import org.tiqian.math.font.skia.SkiaMathFormulaRenderPreflight
 import org.tiqian.math.layout.MathFormulaCapabilityCategory

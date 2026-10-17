@@ -2,7 +2,6 @@ package org.tiqian.math.font.skia
 
 import org.tiqian.math.core.MathMode
 import org.tiqian.math.core.SourceRange
-import org.tiqian.math.font.opentype.LeteSansMath
 import org.tiqian.math.font.opentype.OpenTypeMathFont
 import org.tiqian.math.font.stix.StixTwoMath
 import org.tiqian.math.layout.MathLayoutEngine

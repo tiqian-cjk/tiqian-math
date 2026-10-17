@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit
 class MathAssemblyAndKernTest {
     @Test
     fun extenderLimitIsCheckedBeforeAssemblyMaterialization() {
-        val font = LeteSansMath.load().copy(
+        val font = LeteFontFixture.loadRegular().copy(
             verticalConstructions = mapOf(TEST_GLYPH to construction(withExtender = true)),
         )
         val limits = MathResourceLimits.Default.copy(maximumExtenderCount = 1)
@@ -69,7 +69,7 @@ class MathAssemblyAndKernTest {
 
     @Test
     fun nonMaterializingAvailabilityCheckUsesTheRequestBudget() {
-        val font = LeteSansMath.load().copy(
+        val font = LeteFontFixture.loadRegular().copy(
             verticalConstructions = mapOf(TEST_GLYPH to construction(withExtender = true)),
         )
         val request = MathVerticalConstructionRequest(
@@ -95,7 +95,7 @@ class MathAssemblyAndKernTest {
 
     @Test
     fun xetexRepetitionLimitIsResolvedBeforeQuadraticSearchOrMaterialization() {
-        val font = LeteSansMath.load().copy(
+        val font = LeteFontFixture.loadRegular().copy(
             verticalConstructions = mapOf(TEST_GLYPH to construction(withExtender = true)),
         )
         val limits = MathResourceLimits.Default.copy(
@@ -128,7 +128,7 @@ class MathAssemblyAndKernTest {
 
     @Test
     fun assemblyStartsWithoutExtendersThenAddsEqualGrowthRounds() {
-        val font = LeteSansMath.load().copy(
+        val font = LeteFontFixture.loadRegular().copy(
             verticalConstructions = mapOf(TEST_GLYPH to construction(withExtender = true)),
         )
         val noExtender = font.testVerticalConstruction(170f)!!
@@ -152,7 +152,7 @@ class MathAssemblyAndKernTest {
 
     @Test
     fun assemblyWithoutExtendersIsInvalidAndCannotBeSelected() {
-        val font = LeteSansMath.load().copy(
+        val font = LeteFontFixture.loadRegular().copy(
             verticalConstructions = mapOf(TEST_GLYPH to construction(withExtender = false)),
         )
         val validation = assertNotNull(font.verticalAssemblyValidation(TEST_GLYPH))
@@ -185,7 +185,7 @@ class MathAssemblyAndKernTest {
             ),
         )
         invalidFixtures.forEach { (reason, assembly) ->
-            val font = LeteSansMath.load().copy(
+            val font = LeteFontFixture.loadRegular().copy(
                 verticalConstructions = mapOf(
                     TEST_GLYPH to MathGlyphConstruction(
                         variants = listOf(MathGlyphVariant(FALLBACK_GLYPH, 120)),
@@ -215,7 +215,7 @@ class MathAssemblyAndKernTest {
             ),
             minimumConnectorOverlap = 10,
         )
-        val font = LeteSansMath.load().copy(
+        val font = LeteFontFixture.loadRegular().copy(
             verticalConstructions = mapOf(
                 TEST_GLYPH to MathGlyphConstruction(emptyList(), assembly),
             ),
@@ -242,7 +242,7 @@ class MathAssemblyAndKernTest {
             ),
             minimumConnectorOverlap = 10,
         )
-        val font = LeteSansMath.load().copy(
+        val font = LeteFontFixture.loadRegular().copy(
             verticalConstructions = mapOf(
                 TEST_GLYPH to MathGlyphConstruction(emptyList(), assembly),
             ),
@@ -259,7 +259,7 @@ class MathAssemblyAndKernTest {
 
     @Test
     fun xetexAssemblyUsesExactGlyphBoxesAndStretchesEachConnectorFromItsMaximum() {
-        val font = LeteSansMath.load().copy(
+        val font = LeteFontFixture.loadRegular().copy(
             verticalConstructions = mapOf(TEST_GLYPH to construction(withExtender = true)),
         )
         val selected = assertNotNull(
@@ -292,7 +292,7 @@ class MathAssemblyAndKernTest {
 
     @Test
     fun xetexAssemblyRepeatsExtendersBeforeSolvingStretchGlue() {
-        val font = LeteSansMath.load().copy(
+        val font = LeteFontFixture.loadRegular().copy(
             verticalConstructions = mapOf(TEST_GLYPH to construction(withExtender = true)),
         )
         val selected = assertNotNull(
@@ -323,7 +323,7 @@ class MathAssemblyAndKernTest {
 
     @Test
     fun normalGlyphPrecedesLargerVariantAndDoesNotRequireAConstructionTable() {
-        val noTable = LeteSansMath.load().copy(verticalConstructions = emptyMap())
+        val noTable = LeteFontFixture.loadRegular().copy(verticalConstructions = emptyMap())
         val normal = assertNotNull(
             noTable.testVerticalConstruction(
                 target = 80f,
@@ -359,7 +359,7 @@ class MathAssemblyAndKernTest {
     @Test
     fun assemblyOrthogonalWidthUsesEveryPartRecordEvenWhenWidestExtenderIsSkipped() {
         val widestExtender = 11.toUShort()
-        val font = LeteSansMath.load().copy(
+        val font = LeteFontFixture.loadRegular().copy(
             verticalConstructions = mapOf(TEST_GLYPH to construction(withExtender = true)),
         )
         val selected = assertNotNull(

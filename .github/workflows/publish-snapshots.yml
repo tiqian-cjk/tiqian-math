@@ -62,11 +62,11 @@ jobs:
           stix_layout="$output/stix-regular-layout.otf"
           stix_runtime="$output/stix-regular-runtime.otf"
           python3 "$script" \
-            engine/src/jvmMain/resources/org/tiqian/math/fonts/LeteSansMath-Regular.otf \
+            platforms/jvm/skia/src/jvmMain/resources/org/tiqian/math/fonts/LeteSansMath-Regular.otf \
             "$lete_regular_layout" \
             "$lete_regular_runtime"
           python3 "$script" \
-            engine/src/jvmMain/resources/org/tiqian/math/fonts/LeteSansMath-Bold.otf \
+            platforms/jvm/skia/src/jvmMain/resources/org/tiqian/math/fonts/LeteSansMath-Bold.otf \
             "$lete_bold_layout" \
             "$lete_bold_runtime"
           python3 "$script" \
@@ -93,7 +93,10 @@ jobs:
             --no-daemon
 
       - name: Verify platform-independent tests
-        run: ./gradlew :engine:allTests -PtiqianCompiledMathResources=true --no-daemon
+        run: >-
+          ./gradlew :engine:allTests
+          :platforms:jvm:skia:jvmTest --tests 'org.tiqian.math.font.skia.LeteSansMathTest'
+          -PtiqianCompiledMathResources=true --no-daemon
 
       - name: Upload Tiqian Math snapshot modules
         run: ./gradlew publishMathToCentralSnapshots -PtiqianCompiledMathResources=true --no-daemon

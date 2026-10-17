@@ -2,7 +2,6 @@ package org.tiqian.math.font.skia
 
 import org.tiqian.math.core.MathStyle
 import org.tiqian.math.core.SourceRange
-import org.tiqian.math.font.opentype.LeteSansMath
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertSame

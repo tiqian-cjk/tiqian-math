@@ -63,7 +63,7 @@ tasks.named<Test>("jvmTest") {
     systemProperty(
         "tiqianLeteSourceRegularFont",
         rootProject.layout.projectDirectory.file(
-            "engine/src/jvmMain/resources/org/tiqian/math/fonts/LeteSansMath-Regular.otf",
+            "platforms/jvm/skia/src/jvmMain/resources/org/tiqian/math/fonts/LeteSansMath-Regular.otf",
         ).asFile.absolutePath,
     )
 }
