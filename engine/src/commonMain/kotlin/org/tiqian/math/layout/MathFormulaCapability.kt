@@ -4,6 +4,7 @@ import org.tiqian.math.core.DiagnosticCode
 import org.tiqian.math.core.DiagnosticSeverity
 import org.tiqian.math.core.MathDiagnostic
 import org.tiqian.math.core.MathLayoutResult
+import org.tiqian.math.font.MathFormulaRenderPreflight
 
 /** Formula-wide production decision. A formula is never partially accepted. */
 enum class MathFormulaCapabilityCategory {
@@ -53,11 +54,6 @@ class MathFormulaStrictException(
 ) : IllegalStateException(
     "Formula requires host fallback: " + fallback.reasons.joinToString { it.category.name },
 )
-
-/** Renderer-specific inspection that must complete before a result can be declared paintable. */
-fun interface MathFormulaRenderPreflight {
-    fun inspect(layoutResult: MathLayoutResult): List<MathDiagnostic>
-}
 
 /**
  * Parses and lays out exactly once, then closes formula-wide layout and paint capabilities.

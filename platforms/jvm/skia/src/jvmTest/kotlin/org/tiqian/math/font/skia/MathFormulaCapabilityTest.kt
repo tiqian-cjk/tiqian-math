@@ -20,7 +20,7 @@ import org.tiqian.math.layout.MathFormulaCapabilityCategory
 import org.tiqian.math.layout.MathFormulaCapabilityClassifier
 import org.tiqian.math.layout.MathFormulaCapabilityEngine
 import org.tiqian.math.layout.MathFormulaCapabilityResult
-import org.tiqian.math.layout.MathFormulaRenderPreflight
+import org.tiqian.math.font.MathFormulaRenderPreflight
 import org.tiqian.math.layout.MathFormulaStrictException
 import org.tiqian.math.font.MathOperatorGlyphRequest
 import org.tiqian.math.layout.MathLayoutEngine
