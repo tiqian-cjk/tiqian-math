@@ -8,7 +8,7 @@ import kotlin.test.assertTrue
 import org.tiqian.math.core.*
 import org.tiqian.math.font.opentype.LeteSansMath
 import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.layout.MathFontFace
+import org.tiqian.math.font.MathFontFace
 import org.tiqian.math.layout.MathFormulaCapabilityResult
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.MathLayoutOptions

@@ -3,30 +3,30 @@ package org.tiqian.math.compose
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import org.tiqian.math.layout.MathComposeFontFace
+import org.tiqian.math.font.MathReplayableFontFace
 import org.tiqian.math.layout.MathFormulaCapabilityEngine
-import org.tiqian.math.layout.MathTextRunProvider
+import org.tiqian.math.font.MathTextRunProvider
 import org.tiqian.math.core.MathFontFamilySpec
 
 @Composable
-internal expect fun rememberPlatformLeteMathFontFace(): MathComposeFontFace
+internal expect fun rememberPlatformLeteMathFontFace(): MathReplayableFontFace
 
 @Composable
-internal expect fun rememberPlatformPackagedMathFontFamily(familyId: String): MathComposeFontFace
+internal expect fun rememberPlatformPackagedMathFontFamily(familyId: String): MathReplayableFontFace
 
 @Composable
-internal expect fun rememberPlatformMathFontFace(fontBytes: ByteArray): MathComposeFontFace
+internal expect fun rememberPlatformMathFontFace(fontBytes: ByteArray): MathReplayableFontFace
 
 @Composable
-internal expect fun rememberPlatformMathFontFamily(spec: MathFontFamilySpec): MathComposeFontFace
+internal expect fun rememberPlatformMathFontFamily(spec: MathFontFamilySpec): MathReplayableFontFace
 
 internal expect fun platformFormulaCapabilityEngine(
-    face: MathComposeFontFace,
+    face: MathReplayableFontFace,
     textRunProvider: MathTextRunProvider?,
 ): MathFormulaCapabilityEngine
 
 internal expect fun DrawScope.drawPlatformMathPlan(
-    face: MathComposeFontFace,
+    face: MathReplayableFontFace,
     textRunProvider: MathTextRunProvider?,
     plan: RenderPlan,
     color: Color,

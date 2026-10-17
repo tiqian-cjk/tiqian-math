@@ -10,13 +10,13 @@ import org.tiqian.math.core.MathStyle
 import org.tiqian.math.core.SourceRange
 import org.tiqian.math.font.opentype.LeteSansMath
 import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.layout.MathFontFace
-import org.tiqian.math.layout.MathGlyphBoundsSource
+import org.tiqian.math.font.MathFontFace
+import org.tiqian.math.font.MathGlyphBoundsSource
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.MathLayoutOptions
-import org.tiqian.math.layout.MathOperatorGlyphRequest
-import org.tiqian.math.layout.MeasuredMathRun
-import org.tiqian.math.layout.ResolvedMathOperator
+import org.tiqian.math.font.MathOperatorGlyphRequest
+import org.tiqian.math.font.MeasuredMathRun
+import org.tiqian.math.font.ResolvedMathOperator
 
 class MathOperatorOutlineGeometryTest {
     @Test

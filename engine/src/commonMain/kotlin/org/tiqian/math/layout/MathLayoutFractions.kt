@@ -13,6 +13,9 @@ import org.tiqian.math.layout.MathLayoutPass.Companion.TEX_ARRAY_STRUT_ASCENT_EM
 import org.tiqian.math.layout.MathLayoutPass.Companion.TEX_ARRAY_STRUT_DESCENT_EM
 import org.tiqian.math.layout.MathLayoutPass.LaidNode
 import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
+import org.tiqian.math.font.MathConstructionOutlineCapability
+import org.tiqian.math.font.MeasuredMathRun
+import org.tiqian.math.font.MeasuredOutlineConstructionRun
 
 internal fun MathLayoutPass.layoutFraction(node: MathFraction, style: MathStyle, alphabetOverride: MathAlphabetOverride?): LaidNode {
     val fractionStyle = node.styleOverride?.let(::styleForLevel) ?: style

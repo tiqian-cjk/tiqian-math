@@ -19,12 +19,12 @@ import org.tiqian.math.core.MathFaceId
 import org.tiqian.math.core.MathFontClass
 import org.tiqian.math.core.MathFontFaceSpec
 import org.tiqian.math.core.MathFontWeight
-import org.tiqian.math.layout.MathComposeFontFace
+import org.tiqian.math.font.MathReplayableFontFace
 import org.tiqian.math.layout.MathFormulaCapabilityEngine
-import org.tiqian.math.layout.MathTextRunProvider
+import org.tiqian.math.font.MathTextRunProvider
 
 @Composable
-internal actual fun rememberPlatformLeteMathFontFace(): MathComposeFontFace {
+internal actual fun rememberPlatformLeteMathFontFace(): MathReplayableFontFace {
     val context = LocalContext.current.applicationContext
     val face = remember(context) { AndroidMathFontFamily.loadBundledLete(context) }
     DisposableEffect(face) { onDispose(face::close) }
@@ -32,7 +32,7 @@ internal actual fun rememberPlatformLeteMathFontFace(): MathComposeFontFace {
 }
 
 @Composable
-internal actual fun rememberPlatformPackagedMathFontFamily(familyId: String): MathComposeFontFace {
+internal actual fun rememberPlatformPackagedMathFontFamily(familyId: String): MathReplayableFontFace {
     val context = LocalContext.current.applicationContext
     val face = remember(context, familyId) {
         AndroidMathFontFamily.fromPrebakedSpec(
@@ -52,14 +52,14 @@ internal actual fun rememberPlatformPackagedMathFontFamily(familyId: String): Ma
 }
 
 @Composable
-internal actual fun rememberPlatformMathFontFamily(spec: MathFontFamilySpec): MathComposeFontFace {
+internal actual fun rememberPlatformMathFontFamily(spec: MathFontFamilySpec): MathReplayableFontFace {
     val face = remember(spec) { AndroidMathFontFamily.fromSpec(spec) }
     DisposableEffect(face) { onDispose(face::close) }
     return face
 }
 
 @Composable
-internal actual fun rememberPlatformMathFontFace(fontBytes: ByteArray): MathComposeFontFace {
+internal actual fun rememberPlatformMathFontFace(fontBytes: ByteArray): MathReplayableFontFace {
     val face = remember(fontBytes) {
         AndroidMathFontFamily.fromSpec(
             MathFontFamilySpec(
@@ -79,12 +79,12 @@ internal actual fun rememberPlatformMathFontFace(fontBytes: ByteArray): MathComp
 }
 
 internal actual fun platformFormulaCapabilityEngine(
-    face: MathComposeFontFace,
+    face: MathReplayableFontFace,
     textRunProvider: MathTextRunProvider?,
 ): MathFormulaCapabilityEngine = face.androidFormulaCapabilityEngine(textRunProvider)
 
 internal actual fun DrawScope.drawPlatformMathPlan(
-    face: MathComposeFontFace,
+    face: MathReplayableFontFace,
     textRunProvider: MathTextRunProvider?,
     plan: RenderPlan,
     color: Color,

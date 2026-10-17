@@ -2,16 +2,16 @@ package org.tiqian.math.font.skia
 
 import org.tiqian.math.core.*
 import org.tiqian.math.layout.MathFormulaCapabilityResult
-import org.tiqian.math.layout.MathSymbolGlyphRequest
+import org.tiqian.math.font.MathSymbolGlyphRequest
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.breakResponsiveDisplayLines
 import org.tiqian.math.layout.MathLayoutOptions
-import org.tiqian.math.layout.MathGlyphBoundsSource
-import org.tiqian.math.layout.MathTextRunProvider
-import org.tiqian.math.layout.MathTextRunProviderResult
-import org.tiqian.math.layout.MathTextRunRequest
-import org.tiqian.math.layout.MeasuredMathGlyph
-import org.tiqian.math.layout.MeasuredMathRun
+import org.tiqian.math.font.MathGlyphBoundsSource
+import org.tiqian.math.font.MathTextRunProvider
+import org.tiqian.math.font.MathTextRunProviderResult
+import org.tiqian.math.font.MathTextRunRequest
+import org.tiqian.math.font.MeasuredMathGlyph
+import org.tiqian.math.font.MeasuredMathRun
 import kotlin.test.*
 
 class MathFontFamilyFallbackTest {
@@ -163,7 +163,7 @@ class MathFontFamilyFallbackTest {
                 assertEquals(textRun.descent, textOnly.box.descent)
                 assertTrue(MathTeXCleanBoxEvidence.HostTextRunMetrics in textOnly.box.texCleanBoxMetrics.evidence)
                 assertIs<MathFormulaCapabilityResult.Ready>(face.formulaCapabilityEngine(provider).evaluate(source, MathLayoutOptions(fontSizePx = 40f)))
-                val providerWithoutReplayCatalog = org.tiqian.math.layout.MathTextRunProvider(provider::shapeTextAtom)
+                val providerWithoutReplayCatalog = org.tiqian.math.font.MathTextRunProvider(provider::shapeTextAtom)
                 val unreplayable = assertIs<MathFormulaCapabilityResult.FallbackRequired>(
                     face.formulaCapabilityEngine(providerWithoutReplayCatalog).evaluate("\\text{中文}"),
                 )
@@ -486,11 +486,11 @@ private class FixtureMultiFaceHostProvider(
 
 internal class TestHostTextProvider(
     private val face: SkiaMathFontFace,
-) : org.tiqian.math.layout.MathTextRunProvider, SkiaReplayCatalog, AutoCloseable {
-    val requests = mutableListOf<org.tiqian.math.layout.MathTextRunRequest>()
-    val runs = mutableListOf<org.tiqian.math.layout.MeasuredMathRun>()
+) : org.tiqian.math.font.MathTextRunProvider, SkiaReplayCatalog, AutoCloseable {
+    val requests = mutableListOf<org.tiqian.math.font.MathTextRunRequest>()
+    val runs = mutableListOf<org.tiqian.math.font.MeasuredMathRun>()
 
-    override fun shapeTextAtom(request: org.tiqian.math.layout.MathTextRunRequest): org.tiqian.math.layout.MathTextRunProviderResult {
+    override fun shapeTextAtom(request: org.tiqian.math.font.MathTextRunRequest): org.tiqian.math.font.MathTextRunProviderResult {
         requests += request
         val replacement = buildString { repeat(request.text.codePointCount(0, request.text.length)) { append('x') } }
         val run = face.shape(replacement, request.fontSizePx, MathStyle.Text, request.sourceRange)
@@ -520,7 +520,7 @@ internal class TestHostTextProvider(
                 ),
             ) },
         ).also(runs::add)
-        return org.tiqian.math.layout.MathTextRunProviderResult.Ready(measured)
+        return org.tiqian.math.font.MathTextRunProviderResult.Ready(measured)
     }
     override fun replayFace(faceId: MathFaceId): SkiaReplayFace? = face.takeIf { it.faceId == faceId }
     override fun constructionFace(faceId: MathFaceId): SkiaMathFontFace? = null

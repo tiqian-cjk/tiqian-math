@@ -12,6 +12,11 @@ import org.tiqian.math.layout.MathLayoutPass.Companion.GEOMETRY_EPSILON_PX
 import org.tiqian.math.layout.MathLayoutPass.LaidNode
 import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
 import org.tiqian.math.layout.MathLayoutPass.PlacedVerticalConstruction
+import org.tiqian.math.font.MathConstructionOutlineEvidence
+import org.tiqian.math.font.MathConstructionTopStroke
+import org.tiqian.math.font.MathGlyphBoundsSource
+import org.tiqian.math.font.MathOperatorGlyphRequest
+import org.tiqian.math.font.MeasuredMathRun
 
 internal fun MathLayoutPass.layoutOperatorName(
     node: MathOperatorName,

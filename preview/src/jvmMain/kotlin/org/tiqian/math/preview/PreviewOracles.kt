@@ -51,10 +51,10 @@ import org.tiqian.math.font.skia.radicalSeamGeometry
 import org.tiqian.math.font.stix.StixTwoMath
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.MathLayoutOptions
-import org.tiqian.math.layout.MathTextRunProvider
-import org.tiqian.math.layout.MathTextRunProviderResult
-import org.tiqian.math.layout.MathTextRunRequest
-import org.tiqian.math.layout.MeasuredMathRun
+import org.tiqian.math.font.MathTextRunProvider
+import org.tiqian.math.font.MathTextRunProviderResult
+import org.tiqian.math.font.MathTextRunRequest
+import org.tiqian.math.font.MeasuredMathRun
 import java.io.File
 import kotlin.system.exitProcess
 

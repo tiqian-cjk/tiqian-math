@@ -8,9 +8,9 @@ import org.tiqian.math.core.MathFaceId
 import org.tiqian.math.core.MathReplayFaceOwnership
 import org.tiqian.math.layout.MathFormulaCapabilityEngine
 import org.tiqian.math.layout.MathFormulaRenderPreflight
-import org.tiqian.math.layout.MathComposeFontFace
-import org.tiqian.math.layout.MathTextRunProvider
-import org.tiqian.math.layout.MathHostTextBoxReplayCatalog
+import org.tiqian.math.font.MathReplayableFontFace
+import org.tiqian.math.font.MathTextRunProvider
+import org.tiqian.math.font.MathHostTextBoxReplayCatalog
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.constructionPaintOwnershipDiagnostics
 
@@ -134,7 +134,7 @@ fun combineAndroidReplayCatalogs(
         mathCatalog.constructionFace(faceId)
 }
 
-fun MathComposeFontFace.androidFormulaCapabilityEngine(
+fun MathReplayableFontFace.androidFormulaCapabilityEngine(
     textRunProvider: MathTextRunProvider? = null,
 ): MathFormulaCapabilityEngine {
     val mathCatalog = this as? AndroidReplayCatalog

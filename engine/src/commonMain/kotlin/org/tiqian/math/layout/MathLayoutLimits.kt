@@ -10,6 +10,8 @@ import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
 import org.tiqian.math.layout.MathLayoutPass.MeasurementLayoutNode
 import org.tiqian.math.layout.MathLayoutPass.OperatorLimitsSemantics
 import org.tiqian.math.layout.MathLayoutPass.StackedLimitsPlacement
+import org.tiqian.math.font.MathConstructionOutlineCapability
+import org.tiqian.math.font.MeasuredMathGlyph
 
 internal fun MathLayoutPass.layoutOperatorScripts(
     node: MathScripts,

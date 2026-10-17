@@ -9,6 +9,13 @@ import org.tiqian.math.font.opentype.OpenTypeMathFont
 import org.tiqian.math.parser.MathFormulaParser
 import org.tiqian.math.parser.MathParser
 import kotlin.math.max
+import org.tiqian.math.font.MathConstructionOutlineEvidence
+import org.tiqian.math.font.MathConstructionOutlineUnavailableReason
+import org.tiqian.math.font.MathFontFace
+import org.tiqian.math.font.MathGlyphBoundsSource
+import org.tiqian.math.font.MathTextRunProvider
+import org.tiqian.math.font.MeasuredMathRun
+import org.tiqian.math.font.MeasuredOutlineConstructionRun
 
 data class MathLayoutOptions(
     val mode: MathMode = MathMode.Inline,

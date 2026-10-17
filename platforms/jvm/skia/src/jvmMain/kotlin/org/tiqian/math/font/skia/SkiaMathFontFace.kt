@@ -18,22 +18,22 @@ import org.jetbrains.skia.shaper.TrivialLanguageRunIterator
 import org.jetbrains.skia.shaper.TrivialScriptRunIterator
 import org.tiqian.math.core.*
 import org.tiqian.math.font.opentype.OpenTypeMathFont
-import org.tiqian.math.layout.MathFontFace
-import org.tiqian.math.layout.MathConstructionOutlineEvidence
-import org.tiqian.math.layout.MathComposeFontFace
-import org.tiqian.math.layout.MathConstructionOutlineCapability
-import org.tiqian.math.layout.MathConstructionOutlineUnavailableReason
-import org.tiqian.math.layout.MathConstructionTopStroke
-import org.tiqian.math.layout.MathGlyphBoundsSource
-import org.tiqian.math.layout.MathOperatorGlyphRequest
-import org.tiqian.math.layout.MathSymbolGlyphRequest
-import org.tiqian.math.layout.MeasuredMathGlyph
-import org.tiqian.math.layout.MeasuredMathRun
-import org.tiqian.math.layout.MeasuredOutlineConstructionRun
-import org.tiqian.math.layout.ResolvedMathSymbol
-import org.tiqian.math.layout.ResolvedMathSymbolRun
-import org.tiqian.math.layout.ResolvedMathOperator
-import org.tiqian.math.layout.resolveBackendScalar
+import org.tiqian.math.font.MathFontFace
+import org.tiqian.math.font.MathConstructionOutlineEvidence
+import org.tiqian.math.font.MathReplayableFontFace
+import org.tiqian.math.font.MathConstructionOutlineCapability
+import org.tiqian.math.font.MathConstructionOutlineUnavailableReason
+import org.tiqian.math.font.MathConstructionTopStroke
+import org.tiqian.math.font.MathGlyphBoundsSource
+import org.tiqian.math.font.MathOperatorGlyphRequest
+import org.tiqian.math.font.MathSymbolGlyphRequest
+import org.tiqian.math.font.MeasuredMathGlyph
+import org.tiqian.math.font.MeasuredMathRun
+import org.tiqian.math.font.MeasuredOutlineConstructionRun
+import org.tiqian.math.font.ResolvedMathSymbol
+import org.tiqian.math.font.ResolvedMathSymbolRun
+import org.tiqian.math.font.ResolvedMathOperator
+import org.tiqian.math.font.resolveBackendScalar
 import java.util.LinkedHashMap
 import kotlin.math.max
 
@@ -63,7 +63,7 @@ class SkiaMathFontFace(
     override val fontClass: MathFontClass = MathFontClass.Serif,
     override val resolvedWeight: MathFontWeight = MathFontWeight.Regular,
     override val requestedWeight: MathFontWeight = resolvedWeight,
-) : MathComposeFontFace, SkiaReplayFace, SkiaReplayCatalog, AutoCloseable {
+) : MathReplayableFontFace, SkiaReplayFace, SkiaReplayCatalog, AutoCloseable {
     val typeface: Typeface
     private val shaper = Shaper.makeShaperDrivenWrapper()
     private val constructionOutlineCache = MathConstructionOutlineCache(this)

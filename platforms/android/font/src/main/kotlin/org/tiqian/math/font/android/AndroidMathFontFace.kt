@@ -19,20 +19,20 @@ import org.tiqian.math.font.opentype.OpenTypeMathReader
 import org.tiqian.math.font.opentype.OpenTypeGlyphReplayFont
 import org.tiqian.math.font.opentype.VerifiedOpenTypeMathSnapshotLoader
 import org.tiqian.math.font.opentype.mathGlyphReplayScalar
-import org.tiqian.math.layout.MathConstructionOutlineCapability
-import org.tiqian.math.layout.MathConstructionOutlineEvidence
-import org.tiqian.math.layout.MathConstructionOutlineUnavailableReason
-import org.tiqian.math.layout.MathComposeFontFace
-import org.tiqian.math.layout.MathGlyphBoundsSource
-import org.tiqian.math.layout.MathOperatorGlyphRequest
-import org.tiqian.math.layout.MathSymbolGlyphRequest
-import org.tiqian.math.layout.MeasuredMathGlyph
-import org.tiqian.math.layout.MeasuredMathRun
-import org.tiqian.math.layout.MeasuredOutlineConstructionRun
-import org.tiqian.math.layout.ResolvedMathOperator
-import org.tiqian.math.layout.ResolvedMathSymbol
-import org.tiqian.math.layout.ResolvedMathSymbolRun
-import org.tiqian.math.layout.resolveBackendScalar
+import org.tiqian.math.font.MathConstructionOutlineCapability
+import org.tiqian.math.font.MathConstructionOutlineEvidence
+import org.tiqian.math.font.MathConstructionOutlineUnavailableReason
+import org.tiqian.math.font.MathReplayableFontFace
+import org.tiqian.math.font.MathGlyphBoundsSource
+import org.tiqian.math.font.MathOperatorGlyphRequest
+import org.tiqian.math.font.MathSymbolGlyphRequest
+import org.tiqian.math.font.MeasuredMathGlyph
+import org.tiqian.math.font.MeasuredMathRun
+import org.tiqian.math.font.MeasuredOutlineConstructionRun
+import org.tiqian.math.font.ResolvedMathOperator
+import org.tiqian.math.font.ResolvedMathSymbol
+import org.tiqian.math.font.ResolvedMathSymbolRun
+import org.tiqian.math.font.resolveBackendScalar
 import java.util.LinkedHashMap
 import java.io.File
 import kotlin.math.max
@@ -61,7 +61,7 @@ class AndroidMathFontFace private constructor(
     override val fontClass: MathFontClass,
     override val resolvedWeight: MathFontWeight,
     override val requestedWeight: MathFontWeight,
-) : MathComposeFontFace, AndroidReplayFace, AndroidReplayCatalog, AutoCloseable {
+) : MathReplayableFontFace, AndroidReplayFace, AndroidReplayCatalog, AutoCloseable {
     private val typeface = createReplayTypeface(OpenTypeGlyphReplayFont.attach(fontBytes))
     @Volatile private var closed = false
     private val glyphPathCache = NativeGlyphPathCache(maximumEntries = 512)

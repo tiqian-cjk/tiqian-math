@@ -10,11 +10,11 @@ import org.tiqian.math.core.*
 import org.tiqian.math.font.opentype.LeteSansMath
 import org.tiqian.math.font.stix.StixTwoMath
 import org.tiqian.math.layout.MathFormulaCapabilityResult
-import org.tiqian.math.layout.MathFontFace
+import org.tiqian.math.font.MathFontFace
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.MathLayoutOptions
-import org.tiqian.math.layout.MathTextRunProvider
-import org.tiqian.math.layout.MathTextRunProviderResult
+import org.tiqian.math.font.MathTextRunProvider
+import org.tiqian.math.font.MathTextRunProviderResult
 
 class MathTextAccentDecorationTest {
     @Test
@@ -77,7 +77,7 @@ class MathTextAccentDecorationTest {
                 assertTrue(result.box.glyphs.all { abs(it.baselineY - offsetPx) <= 0.001f })
                 val first = result.box.glyphs.first()
                 val raw = assertIs<MathTextRunProviderResult.Ready>(delegate.shapeTextAtom(
-                    org.tiqian.math.layout.MathTextRunRequest(
+                    org.tiqian.math.font.MathTextRunRequest(
                         text = "rank",
                         sourceRange = SourceRange(6, 10),
                         fontSizePx = 32f,

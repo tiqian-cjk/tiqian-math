@@ -11,11 +11,11 @@ import org.tiqian.math.core.*
 import org.tiqian.math.font.opentype.LeteSansMath
 import org.tiqian.math.font.stix.StixTwoMath
 import org.tiqian.math.layout.MathFormulaCapabilityResult
-import org.tiqian.math.layout.MathFontFace
+import org.tiqian.math.font.MathFontFace
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.MathLayoutOptions
-import org.tiqian.math.layout.MathSymbolGlyphRequest
-import org.tiqian.math.layout.ResolvedMathSymbolWithRequiredGlyph
+import org.tiqian.math.font.MathSymbolGlyphRequest
+import org.tiqian.math.font.ResolvedMathSymbolWithRequiredGlyph
 import org.tiqian.math.layout.constructionPaintOwnershipDiagnostics
 
 /** Reproducer: `preview/tectonic/remaining-command-oracle.tex`, Tectonic 0.17.0 at 24bp. */

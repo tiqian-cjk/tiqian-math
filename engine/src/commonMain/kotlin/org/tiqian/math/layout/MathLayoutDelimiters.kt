@@ -8,6 +8,7 @@ import org.tiqian.math.layout.MathLayoutPass.Companion.GEOMETRY_EPSILON_PX
 import org.tiqian.math.layout.MathLayoutPass.DelimiterTargetEvidence
 import org.tiqian.math.layout.MathLayoutPass.LaidNode
 import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
+import org.tiqian.math.font.MathConstructionOutlineCapability
 
 internal fun MathLayoutPass.layoutDelimited(
     node: MathDelimited,

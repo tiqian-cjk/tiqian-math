@@ -10,6 +10,12 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import org.tiqian.math.font.MathFontFace
+import org.tiqian.math.font.MathOperatorGlyphRequest
+import org.tiqian.math.font.MathSymbolGlyphRequest
+import org.tiqian.math.font.MeasuredMathRun
+import org.tiqian.math.font.ResolvedMathOperator
+import org.tiqian.math.font.ResolvedMathSymbolRun
 
 class SecondAuditGeometryTest {
     @Test
@@ -209,9 +215,9 @@ private class SecondAuditOverrideFace(
     override val mathFont: OpenTypeMathFont,
 ) : MathFontFace {
     override fun resolveSymbol(
-        request: org.tiqian.math.layout.MathSymbolGlyphRequest,
+        request: org.tiqian.math.font.MathSymbolGlyphRequest,
         fontSizePx: Float,
-    ): org.tiqian.math.layout.ResolvedMathSymbol = delegate.resolveSymbol(request, fontSizePx)
+    ): org.tiqian.math.font.ResolvedMathSymbol = delegate.resolveSymbol(request, fontSizePx)
 
     override fun resolveOperator(
         request: MathOperatorGlyphRequest,

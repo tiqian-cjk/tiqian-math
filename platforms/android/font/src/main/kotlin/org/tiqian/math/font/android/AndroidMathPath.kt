@@ -2,9 +2,9 @@ package org.tiqian.math.font.android
 
 import android.graphics.Path
 import android.graphics.RectF
-import org.tiqian.math.layout.MathConstructionOutlineEvidence
-import org.tiqian.math.layout.MathConstructionOutlineUnavailableReason
-import org.tiqian.math.layout.MathConstructionTopStroke
+import org.tiqian.math.font.MathConstructionOutlineEvidence
+import org.tiqian.math.font.MathConstructionOutlineUnavailableReason
+import org.tiqian.math.font.MathConstructionTopStroke
 
 internal fun Path.radicalTopStrokeEvidence(
     fontSizePx: Float,

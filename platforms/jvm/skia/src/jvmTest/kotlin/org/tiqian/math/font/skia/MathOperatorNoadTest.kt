@@ -20,15 +20,15 @@ import org.tiqian.math.font.opentype.MathGlyphVariant
 import org.tiqian.math.font.opentype.OpenTypeMathConstants
 import org.tiqian.math.font.opentype.OpenTypeMathFont
 import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.layout.MathFontFace
+import org.tiqian.math.font.MathFontFace
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.MathLayoutOptions
-import org.tiqian.math.layout.MathOperatorGlyphRequest
-import org.tiqian.math.layout.MathSymbolGlyphRequest
-import org.tiqian.math.layout.MeasuredMathRun
-import org.tiqian.math.layout.ResolvedMathOperator
-import org.tiqian.math.layout.ResolvedMathSymbol
-import org.tiqian.math.layout.ResolvedMathSymbolRun
+import org.tiqian.math.font.MathOperatorGlyphRequest
+import org.tiqian.math.font.MathSymbolGlyphRequest
+import org.tiqian.math.font.MeasuredMathRun
+import org.tiqian.math.font.ResolvedMathOperator
+import org.tiqian.math.font.ResolvedMathSymbol
+import org.tiqian.math.font.ResolvedMathSymbolRun
 
 class MathOperatorNoadTest {
     @Test

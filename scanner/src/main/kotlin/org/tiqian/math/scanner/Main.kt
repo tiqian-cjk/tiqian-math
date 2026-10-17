@@ -11,7 +11,7 @@ import org.tiqian.math.font.skia.SkiaMathFontFace
 import org.tiqian.math.font.skia.SkiaMathTextRunProvider
 import org.tiqian.math.font.skia.formulaCapabilityEngine
 import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.layout.MathComposeFontFace
+import org.tiqian.math.font.MathReplayableFontFace
 import org.tiqian.math.layout.MathLayoutOptions
 
 fun main(args: Array<String>) {
@@ -25,7 +25,7 @@ fun main(args: Array<String>) {
         )
     }
     val report = try {
-        fun scan(face: MathComposeFontFace) =
+        fun scan(face: MathReplayableFontFace) =
             MathFormulaCorpusScanner(
                 capabilityEngine = face.formulaCapabilityEngine(textProvider),
                 options = MathLayoutOptions(

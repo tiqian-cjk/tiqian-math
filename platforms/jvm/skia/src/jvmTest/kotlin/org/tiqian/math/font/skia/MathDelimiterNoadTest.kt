@@ -11,7 +11,7 @@ import org.tiqian.math.font.opentype.LeteSansMath
 import org.tiqian.math.font.stix.StixTwoMath
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.MathLayoutOptions
-import org.tiqian.math.layout.MathFontFace
+import org.tiqian.math.font.MathFontFace
 
 class MathDelimiterNoadTest {
     @Test

@@ -5,10 +5,10 @@ import androidx.compose.ui.unit.Density
 import org.tiqian.math.core.MathFontWeight
 import org.tiqian.math.core.MathMode
 import org.tiqian.math.layout.MathAuthorColorAdapter
-import org.tiqian.math.layout.MathComposeFontFace
+import org.tiqian.math.font.MathReplayableFontFace
 import org.tiqian.math.layout.MathFormulaCapabilityEngine
 import org.tiqian.math.layout.MathLayoutOptions
-import org.tiqian.math.layout.MathTextRunProvider
+import org.tiqian.math.font.MathTextRunProvider
 
 /**
  * Prepares replayable formulas outside composition.
@@ -19,10 +19,10 @@ import org.tiqian.math.layout.MathTextRunProvider
  * [TiqianMathFormulaCanvas] without parsing or measuring again.
  */
 class TiqianMathFormulaPreparer internal constructor(
-    private val familyFace: MathComposeFontFace,
+    private val familyFace: MathReplayableFontFace,
     private val textRunProvider: MathTextRunProvider?,
 ) {
-    private val faces = mutableMapOf<MathFontWeight, MathComposeFontFace>()
+    private val faces = mutableMapOf<MathFontWeight, MathReplayableFontFace>()
     private val engines = mutableMapOf<MathFontWeight, MathFormulaCapabilityEngine>()
 
     @Synchronized
@@ -50,7 +50,7 @@ class TiqianMathFormulaPreparer internal constructor(
         val absoluteDimensions = density.resolveLatexAbsoluteDimensions()
         val requestedWeight = MathFontWeight.nearest(fontWeight)
         val face = faces.getOrPut(requestedWeight) {
-            familyFace.selectWeight(requestedWeight) as? MathComposeFontFace
+            familyFace.selectWeight(requestedWeight) as? MathReplayableFontFace
                 ?: error("Selected math weight is not Compose-replayable")
         }
         val engine = engines.getOrPut(requestedWeight) {

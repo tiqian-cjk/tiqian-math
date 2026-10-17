@@ -15,11 +15,11 @@ import androidx.compose.ui.unit.TextUnit
 import org.tiqian.math.core.MathFontWeight
 import org.tiqian.math.core.MathHostTextRunId
 import org.tiqian.math.core.MathRect
-import org.tiqian.math.layout.MathHostTextBox
-import org.tiqian.math.layout.MathHostTextBoxReplayCatalog
-import org.tiqian.math.layout.MathTextRunProvider
-import org.tiqian.math.layout.MathTextRunProviderResult
-import org.tiqian.math.layout.MathTextRunRequest
+import org.tiqian.math.font.MathHostTextBox
+import org.tiqian.math.font.MathHostTextBoxReplayCatalog
+import org.tiqian.math.font.MathTextRunProvider
+import org.tiqian.math.font.MathTextRunProviderResult
+import org.tiqian.math.font.MathTextRunRequest
 
 /** Compose-owned replay catalog for opaque host text boxes. */
 internal interface ComposeMathTextReplayCatalog : MathHostTextBoxReplayCatalog {
