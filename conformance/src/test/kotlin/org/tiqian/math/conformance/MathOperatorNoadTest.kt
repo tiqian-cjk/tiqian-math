@@ -30,6 +30,7 @@ import org.tiqian.math.font.ResolvedMathSymbol
 import org.tiqian.math.font.ResolvedMathSymbolRun
 import org.tiqian.math.font.skia.LeteSansMath
 import org.tiqian.math.font.skia.SkiaMathFontFace
+import org.tiqian.math.font.skia.testing.verticalConstructionForTest
 
 class MathOperatorNoadTest {
     @Test

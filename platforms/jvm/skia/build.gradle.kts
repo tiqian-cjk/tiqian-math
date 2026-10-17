@@ -20,6 +20,8 @@ kotlin {
             implementation(kotlin("test"))
             implementation(project(":font:stix"))
         }
+        // Test fixtures shared with :conformance, which compiles the same directory.
+        jvmTest.get().kotlin.srcDir("src/sharedTest/kotlin")
     }
 }
 

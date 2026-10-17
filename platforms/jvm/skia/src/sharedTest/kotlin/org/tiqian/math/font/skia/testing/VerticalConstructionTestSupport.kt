@@ -1,4 +1,4 @@
-package org.tiqian.math.font.skia
+package org.tiqian.math.font.skia.testing
 
 import org.tiqian.math.core.MathStyle
 import org.tiqian.math.core.MathResourceLimits
@@ -9,7 +9,6 @@ import org.tiqian.math.font.opentype.MathVerticalAssemblyPolicy
 import org.tiqian.math.font.opentype.OpenTypeMathFont
 import org.tiqian.math.font.MathFontFace
 
-/** Test fixture; its twin lives in `conformance`. Keep the two copies identical. */
 internal fun OpenTypeMathFont.verticalConstructionForTest(
     face: MathFontFace,
     baseGlyphId: UShort,
