@@ -559,8 +559,7 @@ internal fun MathLayoutPass.layoutBoxed(
         broken != null &&
         (broken.lines.size > 1 || ordinaryContent.visualWidth > checkNotNull(responsiveWidth))
     ) {
-        taggedDisplayBodyLastBaselineY = maxOf(
-            taggedDisplayBodyLastBaselineY,
+        taggedDisplay.extendBodyLastBaseline(
             broken.lines.last().baselineFromTop - broken.lines.first().baselineFromTop,
         )
         replayResponsiveDisplayBody(
@@ -570,15 +569,11 @@ internal fun MathLayoutPass.layoutBoxed(
             range = checkNotNull(responsiveGroup).body.range,
             // Pin only when a tagged completion is in flight to drain the pinned clauses; an
             // untagged boxed field keeps its clause in the frame, which scrolls as one unit.
-            pinClausesToViewport = taggedDisplayReplayExpected,
+            pinClausesToViewport = taggedDisplay.completionExpected,
         ).also { wrapped ->
             // Pending pinned clauses were recorded in the frame-interior viewport; shift them by
             // the frame inset so they anchor in the outer display viewport.
-            if (taggedDisplayPendingPinnedClauses.isNotEmpty()) {
-                val shifted = taggedDisplayPendingPinnedClauses.map { it.copy(logicalX = it.logicalX + inset) }
-                taggedDisplayPendingPinnedClauses.clear()
-                taggedDisplayPendingPinnedClauses += shifted
-            }
+            taggedDisplay.shiftPendingClauses(inset)
             decision(
                 "BoxedResponsiveDisplayLineBreak",
                 node.range,

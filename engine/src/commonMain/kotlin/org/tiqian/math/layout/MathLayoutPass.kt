@@ -39,8 +39,7 @@ internal class MathLayoutPass(
     internal var formulaMode: MathMode = MathMode.Inline
     internal var displayWidthPx: Float? = null
     internal var softWrapDisplay: Boolean = false
-    internal var taggedDisplayReplay: MathTaggedDisplayReplay? = null
-    internal var taggedDisplayBodyLastBaselineY: Float = 0f
+    internal val taggedDisplay = MathTaggedDisplayReplayState()
 
     /**
      * LatexSizeDeclaration: absolute em multiplier active for the subtree being laid; every size
@@ -61,15 +60,6 @@ internal class MathLayoutPass(
     }
 
     /**
-     * Clause lines lifted out of a scrolled body, waiting for the tagged completion that anchors
-     * them. Producers may only run while [taggedDisplayReplayExpected] is set by the completion
-     * that will drain the list — a produced-but-undrained clause would silently vanish from
-     * paint. The pass is per-layout, so the list never crosses formulas.
-     */
-    internal val taggedDisplayPendingPinnedClauses = mutableListOf<MathPinnedClauseReplay>()
-    internal var taggedDisplayReplayExpected: Boolean = false
-
-    /**
      * Runs a measurement-only layout and rolls back ordinary explanation/replay side effects.
      * Resource consumption is intentionally monotonic across probes: candidate work was really
      * materialized, so it consumes the formula-wide safety budget and any resulting resource
@@ -79,9 +69,7 @@ internal class MathLayoutPass(
         val decisionMark = decisions.size
         val diagnosticMark = diagnostics.size
         val paintGroupMark = nextConstructionPaintGroupId
-        val lastBaselineMark = taggedDisplayBodyLastBaselineY
-        val replayMark = taggedDisplayReplay
-        val pinnedMark = taggedDisplayPendingPinnedClauses.size
+        val taggedDisplayMark = taggedDisplay.mark()
         try {
             return block()
         } finally {
@@ -93,9 +81,7 @@ internal class MathLayoutPass(
             diagnostics.subList(diagnosticMark, diagnostics.size).clear()
             diagnostics += resourceDiagnostics.filterNot(diagnostics::contains)
             nextConstructionPaintGroupId = paintGroupMark
-            taggedDisplayBodyLastBaselineY = lastBaselineMark
-            taggedDisplayReplay = replayMark
-            taggedDisplayPendingPinnedClauses.subList(pinnedMark, taggedDisplayPendingPinnedClauses.size).clear()
+            taggedDisplay.rollback(taggedDisplayMark)
         }
     }
     internal var nextConstructionPaintGroupId: Int = 1
@@ -365,7 +351,7 @@ internal class MathLayoutPass(
             lineMetrics = lineMetrics,
             decisions = resultDecisions,
             debugDumpRenderer = DefaultMathLayoutDebugDumpRenderer(dumpMetadata),
-            taggedDisplayReplay = taggedDisplayReplay,
+            taggedDisplayReplay = taggedDisplay.completed,
             fontSizePx = baseFontSizePx,
             resourceLimits = resourceLimits,
         )
