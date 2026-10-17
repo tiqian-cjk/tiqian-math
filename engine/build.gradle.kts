@@ -22,9 +22,7 @@ kotlin {
         jvmTest.dependencies {
             implementation(kotlin("test"))
         }
-        // Font fixtures only: the bundled faces belong to the JVM platform module.
-        jvmTest.get().resources.srcDir(
-            rootProject.layout.projectDirectory.dir("platforms/jvm/skia/src/jvmMain/resources"),
-        )
+        // Font fixtures only: the same Lete faces jvm-skia ships, compiled ones in release builds.
+        jvmTest.get().resources.srcDir(rootProject.extra["leteJvmResources"]!!)
     }
 }

@@ -19,7 +19,7 @@ fun main(args: Array<String>) {
     require(args.size in 1..2) { "Usage: metadata-generator <tiqian-math repository root> [--verify]" }
     val verifyOnly = args.getOrNull(1)?.also { require(it == "--verify") } != null
     val root = Path.of(args.first()).toAbsolutePath().normalize()
-    val jvmFonts = root.resolve("platforms/jvm/skia/src/jvmMain/resources/org/tiqian/math/fonts")
+    val leteSourceFonts = root.resolve("font/lete/resources/org/tiqian/math/fonts")
     val androidFonts = root.resolve("platforms/android/font/src/main/assets/org/tiqian/math/fonts")
     val faces = listOf(
         BundledFace(LeteSansMathPrebakedData.RegularFileStem, LeteSansMathPrebakedData.RegularSourceSha256),
@@ -27,7 +27,7 @@ fun main(args: Array<String>) {
     )
 
     faces.forEach { face ->
-        val otfPath = jvmFonts.resolve("${face.fileName}.otf")
+        val otfPath = leteSourceFonts.resolve("${face.fileName}.otf")
         val fontBytes = Files.readAllBytes(otfPath)
         val androidFontBytes = Files.readAllBytes(androidFonts.resolve("${face.fileName}.otf"))
         require(fontBytes.contentEquals(androidFontBytes)) {
@@ -40,7 +40,7 @@ fun main(args: Array<String>) {
         }
         val snapshot = baked.snapshotBytes
         val outputName = "${face.fileName}.tqmath"
-        listOf(jvmFonts.resolve(outputName), androidFonts.resolve(outputName)).forEach { output ->
+        listOf(leteSourceFonts.resolve(outputName), androidFonts.resolve(outputName)).forEach { output ->
             if (verifyOnly) {
                 require(Files.exists(output) && Files.readAllBytes(output).contentEquals(snapshot)) {
                     "$output is stale; run ./gradlew :font:metadata-generator:run"
