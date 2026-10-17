@@ -40,6 +40,7 @@ import org.tiqian.math.font.MeasuredOutlineConstructionRun
 import org.tiqian.math.font.ResolvedMathOperator
 import org.tiqian.math.font.ResolvedMathSymbol
 import org.tiqian.math.font.ResolvedMathSymbolRun
+import org.tiqian.math.font.skia.testing.verticalConstructionForTest
 
 class MathRadicalAssemblyTest {
     @Test

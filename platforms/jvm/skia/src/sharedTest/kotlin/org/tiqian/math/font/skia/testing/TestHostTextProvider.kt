@@ -1,4 +1,4 @@
-package org.tiqian.math.conformance
+package org.tiqian.math.font.skia.testing
 
 import org.tiqian.math.core.MathFaceId
 import org.tiqian.math.core.MathHostTextFaceDecision
@@ -8,7 +8,6 @@ import org.tiqian.math.font.skia.SkiaMathFontFace
 import org.tiqian.math.font.skia.SkiaReplayCatalog
 import org.tiqian.math.font.skia.SkiaReplayFace
 
-/** Test fixture; its twin lives in `platforms/jvm/skia jvmTest MathFontFamilyFallbackTest.kt`. Keep the two copies identical. */
 internal class TestHostTextProvider(
     private val face: SkiaMathFontFace,
 ) : org.tiqian.math.font.MathTextRunProvider, SkiaReplayCatalog, AutoCloseable {
