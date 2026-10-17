@@ -1,19 +1,35 @@
 # AGENTS.md
 
-tiqian-math 是提椠（Tiqian）套件的数学排版层：TeX 子集解析、OpenType MATH 表模型与布局
-合并进单一 `engine` 模块（artifactId `math-engine`），平台后端按宿主分组在
-`platforms/jvm/skia`（`math-jvm-skia`）、`platforms/android/font`（`math-android-font`），
-Compose 呈现在 `platforms/compose/compose`（`math-compose`）。字体工具与可选字体保留在
-`font/{tooling,gradle-plugin,metadata-generator,stix}`。合并与重组的取舍见
-[docs/adr/0002-engine-merge-and-platform-reorg.md](docs/adr/0002-engine-merge-and-platform-reorg.md)。
-套件级的事实来源与完整约束见主仓库 [tiqian/AGENTS.md](../tiqian/AGENTS.md)。
-布局结果必须可解释、可回放；golden/oracle 测试是行为基准，重构不得引起 diff。
+tiqian-math 是提椠（Tiqian）套件的数学排版层。套件级的事实来源与完整约束见主仓库
+[tiqian/AGENTS.md](../tiqian/AGENTS.md)。布局结果必须可解释、可回放；golden/oracle 测试是
+行为基准，重构不得引起 diff。
+
+## 事实来源
+
+- [docs/architecture.md](docs/architecture.md)：pipeline、包分层、平台接口、测试归属与新平台接入步骤。
+- [docs/adr/README.md](docs/adr/README.md)：ADR 索引。改变既有取舍前先读相关 ADR。
+
+## 模块边界
+
+- **内核**：`engine`（artifactId `math-engine`）只有 commonMain，按
+  `org.tiqian.math.{core,parser,font.opentype,font,layout}` 分包。`font` 是平台需要实现的接口
+  （`MathFontFace`、`MathTextRunProvider`）。内核不放字体文件，也不调用平台 API。
+- **平台层**：`platforms/jvm/skia`（`math-jvm-skia`）、`platforms/android/font`（`math-android-font`）
+  实现字体接口、绘制与渲染预检，并各自打包内置 Lete 字体；`platforms/compose/compose`
+  （`math-compose`）只做 Compose 呈现。平台层不决定 TeX 样式、间距、构件选择或断行，缺证据时
+  返回具名原因。
+- **测试**：需要字体文件与后端的内核行为测试放在 `conformance`（不发布）；平台模块只测适配器自身。
+- **工具**：`font/{tooling,gradle-plugin,metadata-generator,stix}`、`scanner`、`preview`、`readme-sample`。
 
 ## Build 与验证
 
 ```shell
 ./gradlew build
 ```
+
+结构 golden 位于 `conformance/src/test/resources/goldens/`。行为变化需要更新时，用
+`TIQIAN_UPDATE_GOLDEN=1 ./gradlew :conformance:test --tests 'org.tiqian.math.conformance.GeometryGoldenTest' --rerun-tasks`
+重新生成，逐项检查 diff 后不带该变量重跑。
 
 所有 Android Gradle 任务需要 `ANDROID_HOME`。本地联调经
 `../tiqian-markdown/scripts/enable-local-suite.sh` 发布 SNAPSHOT 到 mavenLocal；

@@ -1,0 +1,123 @@
+# 提椠 Math 当前架构
+
+本文说明提椠 Math 的 pipeline、模块与包边界，以及新平台接入时需要实现的接口。取舍及其演变见
+[ADR 索引](adr/README.md)。套件级约束见主仓库 [tiqian/AGENTS.md](../../tiqian/AGENTS.md)。
+
+## 分层
+
+```text
+engine（平台无关内核，只有 commonMain）
+  core            源码范围、AST、数学样式、资源上限、布局结果模型
+  parser          TeX 子集：tokenizer、宏展开、命令与环境
+  font.opentype   OpenType MATH 表读取、预生成快照、字形重放 cmap
+  font            平台接口：MathFontFace、测量结果类型、MathTextRunProvider
+  layout          noad 布局、断行、能力判定、调试 dump
+
+platforms（平台层，实现 font 接口并负责绘制）
+  jvm/skia        Skia / Skiko 字体后端、轮廓重放、JVM 内置 Lete 字体
+  android/font    Android Typeface / Paint 字体后端、Canvas 绘制、内置 Lete assets
+  compose/compose Compose 呈现：按 target 选择上面两个后端之一
+
+conformance       内核行为测试：TeX oracle、结构 golden、语料扫描（以 jvm/skia 为参考后端）
+font/*            字体工具：MATH 元数据预生成、Gradle 插件、可选 STIX 字体
+scanner, preview  语料扫描 CLI 与桌面预览工具
+```
+
+依赖只向下：`parser` 与 `font.opentype` 依赖 `core`；`font` 依赖 `core` 与 `font.opentype`；
+`layout` 依赖以上全部。`engine` 不依赖任何平台模块，也不包含字体文件或平台源集。四个包在同一个
+Gradle 模块内，方向不由编译器强制，靠 review 维持（见 ADR 0002）。
+
+## Pipeline
+
+```text
+TeX 源码
+  -> MathParser（tokenizer → 宏展开 → 命令 / 环境）
+  -> MathParseResult：AST + 诊断，节点携带 source range
+  -> MathLayoutEngine.prepare / layout
+       MathLayoutPass 按 noad 类型分派到 MathLayout*.kt
+       字形、度量与构件证据经 MathFontFace 取自平台后端
+       常量、变体与组装件取自 OpenTypeMathFont（MATH 表）
+  -> MathLayoutResult：盒子、字形与规则位置、结构化 decision、诊断
+  -> breakIntoLines / breakResponsiveDisplayLines：行内片段与展示公式断行
+  -> MathFormulaCapabilityEngine：分类诊断 + 渲染预检，得到 Ready 或 FallbackRequired
+  -> 平台前端重放 MathLayoutResult 绘制
+```
+
+`MathLayoutResult` 是唯一的几何真值。前端只重放其中的字形与规则，不重新排版、不补偏移。
+公式无法完整呈现时整体返回 `FallbackRequired`，不接受部分成功。
+
+## layout 包的文件组织
+
+| 文件 | 内容 |
+| --- | --- |
+| `MathLayoutEngine.kt` | 公共入口：`MathLayoutOptions`、`MathLayoutEngine`、`MathFormulaProductionPipeline` |
+| `MathLayoutPass.kt` | 单次布局的可变状态、资源计数、测量缓存与 noad 分派 |
+| `MathLayoutGeometryExtents.kt` | 盒子几何范围与 TeX clean box 度量 |
+| `MathLayout{Lists,Scripts,Fractions,Radicals,Delimiters,Accents,Operators,Limits,Tables,EquationTags,Boxes,TextSymbols}.kt` | 各类 noad 与构件 |
+| `MathLayoutInlineFragments.kt` | 从布局结果提取可断行的行内片段 |
+| `MathLineBreaker.kt` | 行内断行入口与行几何 |
+| `MathResponsiveDisplayBreak.kt` | 展示公式的响应式断行、续行缩进与代价 |
+| `MathFormulaCapability.kt` | 能力判定、`MathFormulaRenderPreflight` |
+| `MathAuthorColorAdaptation.kt` | 作者颜色在宿主主题下的适配 |
+
+断行与布局双向调用（方程标签与展示行在布局阶段就需要断行结果），因此留在 `layout` 包内按文件
+拆分，没有独立成包。
+
+## 平台接口
+
+新平台需要实现的接口都在 `org.tiqian.math.font`，外加 `layout` 中的渲染预检：
+
+1. **`MathFontFace`**：对已选定的 OpenType MATH 字体做 shaping、单字形测量、轮廓边界与构件
+   基字形查询。返回的 `MeasuredMathRun` 必须能被同一后端按 glyph id 重放。
+2. **`MathReplayableFontFace`**：声明该后端能预检并重放布局接受的全部字形放置。Compose 前端
+   只接受这一类 face。
+3. **`MathTextRunProvider`**（可选）：`\text{...}` 与 CJK 文字原子交给宿主文字系统排版，返回
+   逐字形的 `MeasuredMathRun` 或不透明的 `MathHostTextBox`。见
+   [公式中的宿主文字](host-text-run-provider.md)。
+4. **`MathFormulaRenderPreflight`**：在宣布 Ready 之前检查布局结果能否在本平台完整绘制，例如
+   轮廓是否可取、重放 face 归属是否唯一。
+
+平台层负责字体加载、shaping、字形度量、轮廓与绘制。TeX 样式、noad 间距、上下标位置、构件
+选择与断行属于内核；平台缺少某项证据时返回具名的 unavailable 原因，由内核转成诊断，平台不得
+自行补偿。
+
+## 内置字体
+
+默认数学字体 Lete Sans Math 不在 `engine` 中。各平台模块各自打包：
+
+- `platforms/jvm/skia`：classpath 资源 `/org/tiqian/math/fonts/`，由
+  `org.tiqian.math.font.skia.LeteSansMath` 加载；
+- `platforms/android/font`：同路径的 Android assets，由 `AndroidMathFontFamily` 加载。
+
+两份文件的身份（文件名与源 SHA-256）统一记录在 engine 的 `LeteSansMathPrebakedData`，
+`font/metadata-generator` 用它校验两处副本。预生成快照在附着字体字节前用 common 代码中的
+SHA-256 校验身份，因此任何 target 都可以使用同一套校验。
+
+## 测试归属
+
+| 位置 | 测什么 |
+| --- | --- |
+| `engine` commonTest / jvmTest | 解析、宏、资源上限、断行代价、OpenType 读取；不依赖平台后端 |
+| `conformance` | 需要字体文件与后端的内核行为：TeX oracle、结构 golden、语料扫描 |
+| `platforms/jvm/skia` jvmTest | Skia 适配器本身：轮廓、缓存、字体族 fallback、渲染预检 |
+| `platforms/compose/compose` jvmTest | Compose 测量与绘制 |
+| `platforms/android/font` androidTest | Android 后端（真机） |
+
+结构 golden 位于 `conformance/src/test/resources/goldens/`。行为变化需要更新时：
+
+```shell
+TIQIAN_UPDATE_GOLDEN=1 ./gradlew :conformance:test --tests 'org.tiqian.math.conformance.GeometryGoldenTest' --rerun-tasks
+```
+
+然后逐项检查 golden diff，再不带该变量重跑。
+
+## 接入新平台
+
+1. 新建 `platforms/<host>/<backend>` 模块，依赖 `:engine`。
+2. 实现 `MathReplayableFontFace` 与 `MathFormulaRenderPreflight`；需要宿主文字时实现
+   `MathTextRunProvider` 及对应重放目录。
+3. 按 `MathLayoutResult` 重放字形、规则与构件路径，不读取 AST、不重新计算位置。
+4. 打包内置 Lete 字体，路径与 SHA-256 以 `LeteSansMathPrebakedData` 为准，并把新副本加入
+   `font/metadata-generator` 的校验列表。
+5. 用 `conformance` 中的用例验证新后端。目前这些用例直接构造 Skia face；新后端接入前需要
+   把构造点收拢为可替换的后端 fixture，这一步尚未完成。

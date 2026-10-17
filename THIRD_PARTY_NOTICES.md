@@ -2,10 +2,11 @@
 
 ## Lete Sans Math
 
-`platforms/jvm/skia/src/jvmMain/resources/org/tiqian/math/fonts/LeteSansMath-Regular.otf` and
-`platforms/jvm/skia/src/jvmMain/resources/org/tiqian/math/fonts/LeteSansMath-Bold.otf`
-are Lete Sans Math v0.61, copyright its upstream contributors and distributed
-under the SIL Open Font License 1.1.
+`LeteSansMath-Regular.otf` and `LeteSansMath-Bold.otf`, bundled for the JVM in
+`platforms/jvm/skia/src/jvmMain/resources/org/tiqian/math/fonts/` and for Android in
+`platforms/android/font/src/main/assets/org/tiqian/math/fonts/`, are Lete Sans
+Math v0.61, copyright its upstream contributors and distributed under the SIL
+Open Font License 1.1.
 
 - Project: <https://github.com/abccsss/LeteSansMath>
 - Upstream revision: `9b4e62d8ad0a8cb9fe4c84f97b0589bf972620c4` (`v0.61`)
@@ -28,14 +29,14 @@ engine does not embed KaTeX's parser, AST, DOM tree, or renderer.
 
 ## STIX Two Math
 
-`font/stix/src/jvmMain/resources/org/tiqian/math/fonts/STIXTwoMath-Regular.otf`
+`font/stix/src/commonMain/resources/org/tiqian/math/host-fonts/stix/regular.otf`
 is STIX Two Math v2.12 b168, copyright the STIX Fonts Project Authors and
 distributed under the SIL Open Font License 1.1.
 
 - Project: <https://github.com/stipub/stixfonts>
 - Upstream revision: `02b4b9b6093e2c5d6379b935ea340ea40f7e863b` (`v2.12`)
 - SHA-256: `95bc2729e41faf93b0bcae9e96c4dc4da45855067fd0581e621e30734fe8d90b`
-- Complete license: `font/stix/src/jvmMain/resources/org/tiqian/math/fonts/STIX-OFL.txt`
+- Complete license: `font/stix/src/commonMain/resources/org/tiqian/math/host-fonts/stix/STIX-OFL.txt`
 
 STIX is an optional comparison and CI resource. The default Compose artifact
 does not depend on `font:stix`.
