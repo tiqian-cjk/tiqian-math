@@ -37,7 +37,7 @@ internal fun MathLayoutPass.layoutTable(
                     .laid.box.visualWidth > viewport + DISPLAY_GEOMETRY_EPSILON_PX
             }
             if (overwide) {
-                taggedDisplayReplayExpected = row.tag != null
+                taggedDisplay.expectCompletion(row.tag != null)
                 val horizontal = layoutList(joined, style, alphabetOverride)
                 val body = resolveSoftWrappedDisplayBody(
                     horizontal = horizontal,
@@ -608,7 +608,7 @@ internal fun MathLayoutPass.layoutDisplayRows(
         val cell = tableRow.cells.single()
         // The single tagged row is completed by completeTaggedEquationBox below, which drains
         // pinned clauses; only under that guarantee may nested producers pin.
-        taggedDisplayReplayExpected = rows.size == 1 && rows[rowIndex].tag != null
+        taggedDisplay.expectCompletion(rows.size == 1 && rows[rowIndex].tag != null)
         val horizontal = layoutList(cell.body, MathStyle.Display, alphabetOverride)
         val unbroken = horizontal.laid.box
         val viewportWidth = displayWidthPx
@@ -715,7 +715,7 @@ internal fun MathLayoutPass.layoutTaggedEquation(
 ): LaidNode {
     val style = MathStyle.Display
     val tagBox = layoutEquationTagBox(node.tag, style)
-    taggedDisplayReplayExpected = true
+    taggedDisplay.expectCompletion(true)
     val bodyLayout = layoutList(node.body, style, alphabetOverride)
     val body = resolveSoftWrappedDisplayBody(
         horizontal = bodyLayout,

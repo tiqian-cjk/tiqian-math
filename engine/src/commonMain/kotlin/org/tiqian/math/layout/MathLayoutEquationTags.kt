@@ -73,8 +73,9 @@ internal fun MathLayoutPass.resolveSoftWrappedDisplayBody(
         pinClausesToViewport = pinClausesToViewport,
     )
     if (recordTaggedDisplayBaseline) {
-        taggedDisplayBodyLastBaselineY =
-            broken.lines.last().baselineFromTop - broken.lines.first().baselineFromTop
+        taggedDisplay.recordBodyLastBaseline(
+            broken.lines.last().baselineFromTop - broken.lines.first().baselineFromTop,
+        )
     }
     decision(
         decisionName,
@@ -134,11 +135,13 @@ internal fun MathLayoutPass.replayResponsiveDisplayBody(
                 constructionPaintGroups = lineGroups,
                 hostTextRuns = lineHostRuns,
             )
-            taggedDisplayPendingPinnedClauses += MathPinnedClauseReplay(
-                box = clauseBox,
-                sourceRange = SourceRange(sourceStart, sourceEnd),
-                logicalX = (viewportWidthPx - line.width).coerceAtLeast(0f),
-                baselineY = baselineY,
+            taggedDisplay.pinClause(
+                MathPinnedClauseReplay(
+                    box = clauseBox,
+                    sourceRange = SourceRange(sourceStart, sourceEnd),
+                    logicalX = (viewportWidthPx - line.width).coerceAtLeast(0f),
+                    baselineY = baselineY,
+                ),
             )
             return@forEach
         }
@@ -305,20 +308,20 @@ internal fun MathLayoutPass.completeTaggedRows(
             placement = placement.name,
         )
     }
-    if (taggedDisplayReplay != null) {
+    val replay = MathTaggedDisplayReplay(
+        body = body,
+        bodyLogicalX = bodyX,
+        viewportWidthPx = width,
+        tags = tagReplays,
+    )
+    if (taggedDisplay.complete(replay)) {
         diagnostics += MathDiagnostic(
             DiagnosticCode.MisplacedEquationTag,
             "Only one tagged display body may complete per formula; an earlier tagged body's replay was replaced",
             range,
         )
     }
-    taggedDisplayReplay = MathTaggedDisplayReplay(
-        body = body,
-        bodyLogicalX = bodyX,
-        viewportWidthPx = width,
-        tags = tagReplays,
-    )
-    taggedDisplayReplayDecision(range, checkNotNull(taggedDisplayReplay), layoutRole)
+    taggedDisplayReplayDecision(range, replay, layoutRole)
     return geometryExtentsPreservingLogicalChildren(
         width.coerceAtLeast(0f),
         glyphs,
@@ -354,7 +357,7 @@ internal fun MathLayoutPass.completeTaggedEquationBox(
     val tagX = width - tagBox.width
     val minimumSeparation = baseFontSizePx / 2f
     val responsiveElectronicBody = responsiveBodyViewportWidthPx != null
-    val responsiveMultiline = responsiveElectronicBody && taggedDisplayBodyLastBaselineY > 0f
+    val responsiveMultiline = responsiveElectronicBody && taggedDisplay.bodyLastBaselineY > 0f
     val fitsSameLine = !responsiveMultiline && centeredBodyX >= 0f &&
         centeredBodyX + body.width + minimumSeparation <= tagX
     val bodyX = if (fitsSameLine || body.width <= width) centeredBodyX else 0f
@@ -363,9 +366,7 @@ internal fun MathLayoutPass.completeTaggedEquationBox(
     val horizontallyScrollableBody =
         bodyVisualLeft < -DISPLAY_GEOMETRY_EPSILON_PX ||
             bodyVisualRight > width + DISPLAY_GEOMETRY_EPSILON_PX
-    val pinnedClauses = taggedDisplayPendingPinnedClauses.toList()
-        .also { taggedDisplayPendingPinnedClauses.clear() }
-        .also { taggedDisplayReplayExpected = false }
+    val pinnedClauses = taggedDisplay.drainPinnedClauses()
     val bodyCompletedBottom = maxOf(
         body.completedDescentPx(),
         pinnedClauses.maxOfOrNull { it.baselineY + it.box.completedDescentPx() } ?: Float.NEGATIVE_INFINITY,
@@ -432,14 +433,7 @@ internal fun MathLayoutPass.completeTaggedEquationBox(
         layoutRole,
         placement.name,
     )
-    if (taggedDisplayReplay != null) {
-        diagnostics += MathDiagnostic(
-            DiagnosticCode.MisplacedEquationTag,
-            "Only one tagged display body may complete per formula; an earlier tagged body's replay was replaced",
-            range,
-        )
-    }
-    taggedDisplayReplay = MathTaggedDisplayReplay(
+    val replay = MathTaggedDisplayReplay(
         body = body,
         bodyLogicalX = bodyX,
         viewportWidthPx = width,
@@ -454,7 +448,14 @@ internal fun MathLayoutPass.completeTaggedEquationBox(
         ),
         pinnedClauses = pinnedClauses,
     )
-    taggedDisplayReplayDecision(range, checkNotNull(taggedDisplayReplay), layoutRole)
+    if (taggedDisplay.complete(replay)) {
+        diagnostics += MathDiagnostic(
+            DiagnosticCode.MisplacedEquationTag,
+            "Only one tagged display body may complete per formula; an earlier tagged body's replay was replaced",
+            range,
+        )
+    }
+    taggedDisplayReplayDecision(range, replay, layoutRole)
     val shiftedClauses = pinnedClauses.map { it.box.translated(it.logicalX, it.baselineY) }
     return geometryExtentsPreservingLogicalChildren(
         width,
@@ -469,7 +470,7 @@ internal fun MathLayoutPass.completeTaggedEquationBox(
 }
 
 private fun MathLayoutPass.equationTagBaselineBelow(): Float =
-    taggedDisplayBodyLastBaselineY + baseFontSizePx
+    taggedDisplay.bodyLastBaselineY + baseFontSizePx
 
 internal const val DISPLAY_GEOMETRY_EPSILON_PX = 0.01f
 
