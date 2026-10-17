@@ -21,12 +21,22 @@ import org.tiqian.math.font.opentype.PrebakedOpenTypeMathFamilySpec
 import org.tiqian.math.font.opentype.VerifiedOpenTypeMathSnapshotLoader
 import org.tiqian.math.layout.*
 import kotlin.math.max
+import org.tiqian.math.font.MathFontFace
+import org.tiqian.math.font.MathOperatorGlyphRequest
+import org.tiqian.math.font.MathSymbolGlyphRequest
+import org.tiqian.math.font.MeasuredMathRun
+import org.tiqian.math.font.MeasuredOutlineConstructionRun
+import org.tiqian.math.font.ResolvedMathOperator
+import org.tiqian.math.font.ResolvedMathSymbol
+import org.tiqian.math.font.ResolvedMathSymbolRun
+import org.tiqian.math.font.ResolvedMathSymbolWithRequiredGlyph
+import org.tiqian.math.font.MathReplayableFontFace
 
 /** Desktop implementation of one class-safe, replayable OpenType MATH family. */
 class SkiaMathFontFamily private constructor(
     private val owner: Owner,
     override val requestedWeight: MathFontWeight,
-) : MathComposeFontFace, SkiaReplayCatalog, AutoCloseable {
+) : MathReplayableFontFace, SkiaReplayCatalog, AutoCloseable {
     private val primary: SkiaMathFontFace = owner.mathFace(requestedWeight)
 
     override val mathFont get() = primary.mathFont

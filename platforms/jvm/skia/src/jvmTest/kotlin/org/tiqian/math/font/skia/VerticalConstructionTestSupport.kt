@@ -7,7 +7,7 @@ import org.tiqian.math.font.opentype.MathVerticalConstruction
 import org.tiqian.math.font.opentype.MathVerticalConstructionRequest
 import org.tiqian.math.font.opentype.MathVerticalAssemblyPolicy
 import org.tiqian.math.font.opentype.OpenTypeMathFont
-import org.tiqian.math.layout.MathFontFace
+import org.tiqian.math.font.MathFontFace
 
 internal fun OpenTypeMathFont.verticalConstructionForTest(
     face: MathFontFace,

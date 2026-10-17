@@ -9,9 +9,9 @@ import org.tiqian.math.core.MathReplayFaceOwnership
 import org.tiqian.math.layout.MathFormulaCapabilityEngine
 import org.tiqian.math.layout.MathFormulaRenderPreflight
 import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathComposeFontFace
-import org.tiqian.math.layout.MathTextRunProvider
-import org.tiqian.math.layout.MathHostTextBoxReplayCatalog
+import org.tiqian.math.font.MathReplayableFontFace
+import org.tiqian.math.font.MathTextRunProvider
+import org.tiqian.math.font.MathHostTextBoxReplayCatalog
 import org.tiqian.math.layout.constructionPaintOwnershipDiagnostics
 
 /** Closes every construction path needed by unbroken and broken replay before Compose drawing. */
@@ -130,7 +130,7 @@ fun combineSkiaReplayCatalogs(
         mathCatalog.constructionFace(faceId)
 }
 
-fun MathComposeFontFace.formulaCapabilityEngine(
+fun MathReplayableFontFace.formulaCapabilityEngine(
     textRunProvider: MathTextRunProvider? = null,
 ): MathFormulaCapabilityEngine {
     val mathCatalog = this as? SkiaReplayCatalog ?: error("Skia math face is not replayable")

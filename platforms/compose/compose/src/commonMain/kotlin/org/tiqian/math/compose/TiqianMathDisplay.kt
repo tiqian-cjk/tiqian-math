@@ -14,8 +14,8 @@ import androidx.compose.ui.unit.Constraints
 import org.tiqian.math.core.MathLayoutResult
 import org.tiqian.math.layout.MathFormulaCapabilityResult
 import org.tiqian.math.layout.MathFormulaStrictException
-import org.tiqian.math.layout.MathComposeFontFace
-import org.tiqian.math.layout.MathTextRunProvider
+import org.tiqian.math.font.MathReplayableFontFace
+import org.tiqian.math.font.MathTextRunProvider
 import org.tiqian.math.layout.breakResponsiveDisplayLines
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -27,7 +27,7 @@ internal fun ScrollableDisplayTiqianMath(
     requestedLineHeightPx: Float?,
     color: Color,
     softWrap: Boolean,
-    face: MathComposeFontFace,
+    face: MathReplayableFontFace,
     textRunProvider: MathTextRunProvider?,
     scrollState: ScrollState,
     horizontalInsetPx: Float,
@@ -118,7 +118,7 @@ internal fun TaggedDisplayTiqianMath(
     color: Color,
     /** Equation tags are navigation labels, not formula content; unspecified inherits [color]. */
     tagColor: Color,
-    face: MathComposeFontFace,
+    face: MathReplayableFontFace,
     textRunProvider: MathTextRunProvider?,
     scrollState: ScrollState,
     horizontalInsetPx: Float,

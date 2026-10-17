@@ -35,37 +35,37 @@ import org.tiqian.math.core.MathFontFamilySpec
 import org.tiqian.math.core.MathFontWeight
 import androidx.compose.ui.graphics.toArgb
 import org.tiqian.math.layout.MathAuthorColorAdapter
-import org.tiqian.math.layout.MathComposeFontFace
+import org.tiqian.math.font.MathReplayableFontFace
 import org.tiqian.math.layout.adaptAuthorColors
 import org.tiqian.math.layout.MathFormulaCapabilityEngine
 import org.tiqian.math.layout.MathFormulaCapabilityResult
 import org.tiqian.math.layout.MathFormulaStrictException
 import org.tiqian.math.layout.MathLayoutOptions
-import org.tiqian.math.layout.MathTextRunProvider
+import org.tiqian.math.font.MathTextRunProvider
 import kotlin.math.ceil
 
 /** Loads Tiqian's platform-native product-default Lete face and owns its native lifetime. */
 @Composable
-fun rememberLeteMathFontFace(): MathComposeFontFace = rememberPlatformLeteMathFontFace()
+fun rememberLeteMathFontFace(): MathReplayableFontFace = rememberPlatformLeteMathFontFace()
 
 /** Loads one font family prebaked from the host's `tiqianMathFonts` Gradle declaration. */
 @Composable
-fun rememberPackagedMathFontFamily(familyId: String): MathComposeFontFace =
+fun rememberPackagedMathFontFamily(familyId: String): MathReplayableFontFace =
     rememberPlatformPackagedMathFontFamily(familyId)
 
 /** Loads one host-provided OpenType MATH font and keeps measurement and drawing on the same face. */
 @Composable
-fun rememberMathFontFace(fontBytes: ByteArray): MathComposeFontFace =
+fun rememberMathFontFace(fontBytes: ByteArray): MathReplayableFontFace =
     rememberPlatformMathFontFace(fontBytes)
 
 /** Loads a class-safe, weighted OpenType MATH family whose selected face ids survive into replay. */
 @Composable
-fun rememberMathFontFamily(spec: MathFontFamilySpec): MathComposeFontFace =
+fun rememberMathFontFamily(spec: MathFontFamilySpec): MathReplayableFontFace =
     rememberPlatformMathFontFamily(spec)
 
 /** Creates a replayable formula preparer from already-loaded resources. */
 fun createTiqianMathFormulaPreparer(
-    fontFace: MathComposeFontFace,
+    fontFace: MathReplayableFontFace,
     textRunProvider: MathTextRunProvider? = null,
 ): TiqianMathFormulaPreparer = TiqianMathFormulaPreparer(fontFace, textRunProvider)
 
@@ -136,7 +136,7 @@ fun rememberTiqianMathFormula(
     delimiterFactor: Int = 901,
     delimiterShortfallPx: Float? = null,
     color: Color = Color.Unspecified,
-    fontFace: MathComposeFontFace? = null,
+    fontFace: MathReplayableFontFace? = null,
     textRunProvider: MathTextRunProvider? = null,
     textLocale: String? = null,
     /** Required by explicit equation tags when measuring outside a constrained Compose layout. */
@@ -250,7 +250,7 @@ fun TiqianMath(
     delimiterShortfallPx: Float? = null,
     color: Color = Color.Unspecified,
     softWrap: Boolean = true,
-    fontFace: MathComposeFontFace? = null,
+    fontFace: MathReplayableFontFace? = null,
     textRunProvider: MathTextRunProvider? = null,
     textLocale: String? = null,
     /** Observes or controls horizontal overflow for display formulas. */
@@ -324,7 +324,7 @@ fun StrictTiqianMath(
     fontSizePx: Float? = null,
     color: Color = Color.Unspecified,
     softWrap: Boolean = true,
-    fontFace: MathComposeFontFace? = null,
+    fontFace: MathReplayableFontFace? = null,
     textRunProvider: MathTextRunProvider? = null,
     textLocale: String? = null,
     displayScrollState: ScrollState? = null,
@@ -385,7 +385,7 @@ fun TiqianMathOrFallback(
     delimiterShortfallPx: Float? = null,
     color: Color = Color.Unspecified,
     softWrap: Boolean = true,
-    fontFace: MathComposeFontFace? = null,
+    fontFace: MathReplayableFontFace? = null,
     textRunProvider: MathTextRunProvider? = null,
     textLocale: String? = null,
     displayScrollState: ScrollState? = null,
@@ -434,7 +434,7 @@ fun TiqianMathOrFallback(
 @Composable
 internal fun TiqianMathCapabilityBoundaryForTest(
     source: String,
-    fontFace: MathComposeFontFace,
+    fontFace: MathReplayableFontFace,
     capabilityEngine: MathFormulaCapabilityEngine,
     strict: Boolean,
     modifier: Modifier = Modifier,
@@ -555,7 +555,7 @@ internal fun MathFormulaCapabilityResult.withAdaptedAuthorColors(
 }
 
 internal data class ResolvedFormulaCapability(
-    val face: MathComposeFontFace,
+    val face: MathReplayableFontFace,
     val textRunProvider: MathTextRunProvider?,
     val capability: MathFormulaCapabilityResult,
     val requestedLineHeightPx: Float?,
@@ -615,7 +615,7 @@ private fun rememberResolvedFormulaCapability(
     delimiterFactor: Int,
     delimiterShortfallPx: Float?,
     color: Color,
-    fontFace: MathComposeFontFace?,
+    fontFace: MathReplayableFontFace?,
     textRunProvider: MathTextRunProvider?,
     textLocale: String?,
     capabilityEngineOverride: MathFormulaCapabilityEngine? = null,
@@ -647,7 +647,7 @@ private fun rememberResolvedFormulaCapability(
     val familyFace = fontFace ?: checkNotNull(defaultFace)
     val requestedWeight = MathFontWeight.nearest(style.fontWeight?.weight ?: MathFontWeight.Regular.cssWeight)
     val resolvedFace = remember(familyFace, requestedWeight) {
-        familyFace.selectWeight(requestedWeight) as? MathComposeFontFace
+        familyFace.selectWeight(requestedWeight) as? MathReplayableFontFace
             ?: error("Selected math weight is not Compose-replayable")
     }
     val defaultCapabilityEngine = remember(resolvedFace, resolvedTextRunProvider) {
@@ -707,7 +707,7 @@ private fun ReadyTiqianMath(
     color: Color,
     displayEquationTagColor: Color,
     softWrap: Boolean,
-    face: MathComposeFontFace,
+    face: MathReplayableFontFace,
     textRunProvider: MathTextRunProvider?,
     onMathLayout: (MathLayoutResult) -> Unit,
     displayScrollState: ScrollState?,
@@ -767,7 +767,7 @@ internal fun FixedTiqianMathPlan(
     plan: RenderPlan,
     modifier: Modifier,
     color: Color,
-    face: MathComposeFontFace,
+    face: MathReplayableFontFace,
     textRunProvider: MathTextRunProvider?,
 ) {
     Layout(

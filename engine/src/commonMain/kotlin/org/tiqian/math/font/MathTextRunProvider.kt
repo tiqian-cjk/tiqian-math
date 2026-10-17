@@ -1,4 +1,4 @@
-package org.tiqian.math.layout
+package org.tiqian.math.font
 
 import org.tiqian.math.core.MathFontWeight
 import org.tiqian.math.core.MathHostTextRunId

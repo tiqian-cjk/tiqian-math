@@ -5,6 +5,13 @@ import org.jetbrains.skia.shaper.*
 import org.tiqian.math.core.*
 import org.tiqian.math.layout.*
 import kotlin.math.max
+import org.tiqian.math.font.MathGlyphBoundsSource
+import org.tiqian.math.font.MathTextRunProvider
+import org.tiqian.math.font.MathTextRunProviderResult
+import org.tiqian.math.font.MathTextRunRequest
+import org.tiqian.math.font.MeasuredMathGlyph
+import org.tiqian.math.font.MeasuredMathRun
+import org.tiqian.math.font.restrictedStandaloneTextCapabilityIssue
 
 /** Explicit standalone/provider-test adapter. It owns one host-selected text face, not fallback. */
 class SkiaMathTextRunProvider private constructor(

@@ -46,10 +46,10 @@ import org.tiqian.math.core.MathFontFallbackReason
 import org.tiqian.math.core.MathStyle
 import org.tiqian.math.core.MathFontWeight
 import org.tiqian.math.core.SourceRange
-import org.tiqian.math.layout.MathTextRunProvider
-import org.tiqian.math.layout.MathTextRunRequest
-import org.tiqian.math.layout.MathTextRunProviderResult
-import org.tiqian.math.layout.MeasuredMathRun
+import org.tiqian.math.font.MathTextRunProvider
+import org.tiqian.math.font.MathTextRunRequest
+import org.tiqian.math.font.MathTextRunProviderResult
+import org.tiqian.math.font.MeasuredMathRun
 
 @RunWith(AndroidJUnit4::class)
 class AndroidTiqianMathDeviceTest {

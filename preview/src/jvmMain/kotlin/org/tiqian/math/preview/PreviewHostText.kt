@@ -50,10 +50,10 @@ import org.tiqian.math.font.skia.radicalSeamGeometry
 import org.tiqian.math.font.stix.StixTwoMath
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.MathLayoutOptions
-import org.tiqian.math.layout.MathTextRunProvider
-import org.tiqian.math.layout.MathTextRunProviderResult
-import org.tiqian.math.layout.MathTextRunRequest
-import org.tiqian.math.layout.MeasuredMathRun
+import org.tiqian.math.font.MathTextRunProvider
+import org.tiqian.math.font.MathTextRunProviderResult
+import org.tiqian.math.font.MathTextRunRequest
+import org.tiqian.math.font.MeasuredMathRun
 import java.io.File
 import kotlin.system.exitProcess
 
@@ -131,7 +131,7 @@ internal class PreviewHostTextRunProvider(
         var ascent = 0f
         var descent = 0f
         var missing = false
-        val glyphs = mutableListOf<org.tiqian.math.layout.MeasuredMathGlyph>()
+        val glyphs = mutableListOf<org.tiqian.math.font.MeasuredMathGlyph>()
         while (inputOffset < request.text.length) {
             val scalar = Character.codePointAt(request.text, inputOffset)
             val count = Character.charCount(scalar)
@@ -194,7 +194,7 @@ internal class PreviewHostTextRunProvider(
             ascent = ascent,
             descent = descent,
             missingGlyph = missing,
-            boundsSource = org.tiqian.math.layout.MathGlyphBoundsSource.Outline,
+            boundsSource = org.tiqian.math.font.MathGlyphBoundsSource.Outline,
         ))
     }
 

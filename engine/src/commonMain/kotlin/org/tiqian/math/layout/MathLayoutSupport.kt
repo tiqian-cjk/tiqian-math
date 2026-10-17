@@ -1,6 +1,7 @@
 package org.tiqian.math.layout
 
 import org.tiqian.math.core.*
+import org.tiqian.math.font.MathConstructionOutlineEvidence
 
 internal fun MathConstructionOutlineEvidence.evidenceLabel(): String = when (this) {
     is MathConstructionOutlineEvidence.Available -> "Available($source)"

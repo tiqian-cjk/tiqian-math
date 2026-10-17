@@ -9,6 +9,9 @@ import kotlin.math.max
 import org.tiqian.math.layout.MathLayoutPass.Companion.GEOMETRY_EPSILON_PX
 import org.tiqian.math.layout.MathLayoutPass.LaidNode
 import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
+import org.tiqian.math.font.MathConstructionOutlineEvidence
+import org.tiqian.math.font.MathGlyphBoundsSource
+import org.tiqian.math.font.MeasuredOutlineConstructionRun
 
 /** Uses the composable TeX box metric produced with the radicand; no content guessing. */
 private fun MathLayoutPass.refineRadicalCleanBox(box: MathBox, node: MathRadical): MathBox {

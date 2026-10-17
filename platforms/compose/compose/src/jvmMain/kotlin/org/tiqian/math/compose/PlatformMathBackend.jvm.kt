@@ -30,19 +30,19 @@ import org.tiqian.math.font.skia.SkiaMathFontFamily
 import org.tiqian.math.font.skia.SkiaReplayCatalog
 import org.tiqian.math.font.skia.combineSkiaReplayCatalogs
 import org.tiqian.math.font.skia.formulaCapabilityEngine
-import org.tiqian.math.layout.MathComposeFontFace
+import org.tiqian.math.font.MathReplayableFontFace
 import org.tiqian.math.layout.MathFormulaCapabilityEngine
-import org.tiqian.math.layout.MathTextRunProvider
+import org.tiqian.math.font.MathTextRunProvider
 
 @Composable
-internal actual fun rememberPlatformLeteMathFontFace(): MathComposeFontFace {
+internal actual fun rememberPlatformLeteMathFontFace(): MathReplayableFontFace {
     val face = remember { SkiaMathFontFamily.loadBundledLete() }
     DisposableEffect(face) { onDispose(face::close) }
     return face
 }
 
 @Composable
-internal actual fun rememberPlatformPackagedMathFontFamily(familyId: String): MathComposeFontFace {
+internal actual fun rememberPlatformPackagedMathFontFamily(familyId: String): MathReplayableFontFace {
     val face = remember(familyId) {
         SkiaMathFontFamily.fromPrebakedSpec(
             loadPackagedMathFontFamilySpec(familyId) { path ->
@@ -59,14 +59,14 @@ internal actual fun rememberPlatformPackagedMathFontFamily(familyId: String): Ma
 private object PackagedMathFontResourceAnchor
 
 @Composable
-internal actual fun rememberPlatformMathFontFamily(spec: MathFontFamilySpec): MathComposeFontFace {
+internal actual fun rememberPlatformMathFontFamily(spec: MathFontFamilySpec): MathReplayableFontFace {
     val face = remember(spec) { SkiaMathFontFamily.fromSpec(spec) }
     DisposableEffect(face) { onDispose(face::close) }
     return face
 }
 
 @Composable
-internal actual fun rememberPlatformMathFontFace(fontBytes: ByteArray): MathComposeFontFace {
+internal actual fun rememberPlatformMathFontFace(fontBytes: ByteArray): MathReplayableFontFace {
     val face = remember(fontBytes) {
         SkiaMathFontFamily.fromSpec(
             MathFontFamilySpec(
@@ -86,12 +86,12 @@ internal actual fun rememberPlatformMathFontFace(fontBytes: ByteArray): MathComp
 }
 
 internal actual fun platformFormulaCapabilityEngine(
-    face: MathComposeFontFace,
+    face: MathReplayableFontFace,
     textRunProvider: MathTextRunProvider?,
 ): MathFormulaCapabilityEngine = face.formulaCapabilityEngine(textRunProvider)
 
 internal actual fun DrawScope.drawPlatformMathPlan(
-    face: MathComposeFontFace,
+    face: MathReplayableFontFace,
     textRunProvider: MathTextRunProvider?,
     plan: RenderPlan,
     color: Color,
