@@ -47,6 +47,18 @@ internal class MathLayoutPass(
      * (glyphs, glue, rules, host text) resolves through [fontSize], so the whole subtree scales.
      */
     internal var userSizeScale: Float = 1f
+        private set
+
+    /** Lays out [block] under [scale] (null keeps the ambient scale), then restores the ambient one. */
+    internal inline fun <T> withUserSizeScale(scale: Float?, block: () -> T): T {
+        val ambient = userSizeScale
+        if (scale != null) userSizeScale = scale
+        try {
+            return block()
+        } finally {
+            userSizeScale = ambient
+        }
+    }
 
     /**
      * Clause lines lifted out of a scrolled body, waiting for the tagged completion that anchors
@@ -560,14 +572,10 @@ internal class MathLayoutPass(
         box.width + italicCorrectionPx.coerceAtLeast(0f)
 
     internal fun PendingHorizontalItem.layoutIndividually(): HorizontalItem {
-        val ambientSizeScale = userSizeScale
-        if (sizeScale != null) userSizeScale = sizeScale
-        val laid = try {
+        val laid = withUserSizeScale(sizeScale) {
             layoutNode(node, style, alphabetOverride).let { result ->
                 if (paintColor == null) result else result.copy(box = result.box.withInheritedPaintColor(paintColor))
             }
-        } finally {
-            userSizeScale = ambientSizeScale
         }
         return HorizontalItem(
             node = node,

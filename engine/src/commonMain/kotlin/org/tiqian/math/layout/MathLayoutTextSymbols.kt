@@ -487,23 +487,17 @@ internal fun MathLayoutPass.layoutTexLogo(
     alphabetOverride: MathAlphabetOverride?,
 ): LaidNode {
     val em = fontSize(style)
-    fun letter(ch: Char, scale: Float): MathBox {
-        val ambient = userSizeScale
-        userSizeScale = ambient * scale
-        return try {
-            val symbol = MathSymbol(
-                sourceText = ch.toString(),
-                identity = MathSymbolIdentity.LatinLetter(ch),
-                atomClass = MathAtomClass.Ordinary,
-                family = MathFamily.Operators,
-                familyBinding = MathFamilyBinding.Fixed,
-                alphabet = MathAlphabet.Roman,
-                range = node.commandRange,
-            )
-            layoutList(MathList(listOf(symbol), node.commandRange), style, alphabetOverride).laid.box
-        } finally {
-            userSizeScale = ambient
-        }
+    fun letter(ch: Char, scale: Float): MathBox = withUserSizeScale(userSizeScale * scale) {
+        val symbol = MathSymbol(
+            sourceText = ch.toString(),
+            identity = MathSymbolIdentity.LatinLetter(ch),
+            atomClass = MathAtomClass.Ordinary,
+            family = MathFamily.Operators,
+            familyBinding = MathFamilyBinding.Fixed,
+            alphabet = MathAlphabet.Roman,
+            range = node.commandRange,
+        )
+        layoutList(MathList(listOf(symbol), node.commandRange), style, alphabetOverride).laid.box
     }
 
     val t = letter('T', 1f)

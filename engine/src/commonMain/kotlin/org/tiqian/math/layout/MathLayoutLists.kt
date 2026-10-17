@@ -71,14 +71,8 @@ internal fun MathLayoutPass.layoutList(
                 MathGlueAdjustment.Zero
             // Pair glue lives in the size context of its right atom, matching MathJax's
             // scaled-mstyle spacing and TeX's mu-follows-current-font model.
-            else -> {
-                val ambientSizeScale = userSizeScale
-                if (item.sizeScale != null) userSizeScale = item.sizeScale
-                try {
-                    atomGlue(leftClass, rightClass, item.laid.style, item.node.range)
-                } finally {
-                    userSizeScale = ambientSizeScale
-                }
+            else -> withUserSizeScale(item.sizeScale) {
+                atomGlue(leftClass, rightClass, item.laid.style, item.node.range)
             }
         }
         item.copy(glueBefore = glue, atomClass = rightClass)
