@@ -1,17 +1,17 @@
 package org.tiqian.math.conformance
 
+import org.tiqian.math.core.MathLayoutResult
+import org.tiqian.math.core.MathMode
+import org.tiqian.math.core.MathStyle
+import org.tiqian.math.font.skia.LeteSansMath
+import org.tiqian.math.font.skia.SkiaMathFontFace
+import org.tiqian.math.font.stix.StixTwoMath
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import org.tiqian.math.core.MathLayoutResult
-import org.tiqian.math.core.MathMode
-import org.tiqian.math.core.MathStyle
-import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
 
 /**
  * Reviewed Tectonic 0.17.0/XeTeX `showbox` traces at 24bp (32 CSS px). The reproducers

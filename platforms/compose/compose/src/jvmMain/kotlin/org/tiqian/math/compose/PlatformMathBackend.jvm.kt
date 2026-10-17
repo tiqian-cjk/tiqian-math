@@ -21,8 +21,10 @@ import org.tiqian.math.core.MathFontFamilySpec
 import org.tiqian.math.core.MathFontWeight
 import org.tiqian.math.core.MathPaintColor
 import org.tiqian.math.core.MathPaintLayer
-import org.tiqian.math.core.MathRulePaintRole
 import org.tiqian.math.core.MathReplayFaceOwnership
+import org.tiqian.math.core.MathRulePaintRole
+import org.tiqian.math.font.MathReplayableFontFace
+import org.tiqian.math.font.MathTextRunProvider
 import org.tiqian.math.font.skia.LeteSansMath
 import org.tiqian.math.font.skia.MathConstructionOutlineResult
 import org.tiqian.math.font.skia.MathConstructionOutlineUnavailableException
@@ -30,9 +32,7 @@ import org.tiqian.math.font.skia.SkiaMathFontFamily
 import org.tiqian.math.font.skia.SkiaReplayCatalog
 import org.tiqian.math.font.skia.combineSkiaReplayCatalogs
 import org.tiqian.math.font.skia.formulaCapabilityEngine
-import org.tiqian.math.font.MathReplayableFontFace
 import org.tiqian.math.layout.MathFormulaCapabilityEngine
-import org.tiqian.math.font.MathTextRunProvider
 
 @Composable
 internal actual fun rememberPlatformLeteMathFontFace(): MathReplayableFontFace {

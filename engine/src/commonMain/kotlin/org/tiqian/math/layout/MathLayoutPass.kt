@@ -1,11 +1,6 @@
 package org.tiqian.math.layout
 
 import org.tiqian.math.core.*
-import org.tiqian.math.font.opentype.MathDeviceAdjustment
-import org.tiqian.math.font.opentype.MathVerticalConstruction
-import org.tiqian.math.font.opentype.OpenTypeMathConstants
-import org.tiqian.math.font.opentype.OpenTypeMathException
-import org.tiqian.math.font.opentype.OpenTypeMathFont
 import org.tiqian.math.font.MathConstructionOutlineEvidence
 import org.tiqian.math.font.MathConstructionOutlineUnavailableReason
 import org.tiqian.math.font.MathFontFace
@@ -13,6 +8,11 @@ import org.tiqian.math.font.MathGlyphBoundsSource
 import org.tiqian.math.font.MathTextRunProvider
 import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.MeasuredOutlineConstructionRun
+import org.tiqian.math.font.opentype.MathDeviceAdjustment
+import org.tiqian.math.font.opentype.MathVerticalConstruction
+import org.tiqian.math.font.opentype.OpenTypeMathConstants
+import org.tiqian.math.font.opentype.OpenTypeMathException
+import org.tiqian.math.font.opentype.OpenTypeMathFont
 
 /** Per-call mutable state; a public engine can safely serve concurrent layout requests. */
 internal class MathLayoutPass(

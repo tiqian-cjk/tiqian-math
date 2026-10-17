@@ -1,17 +1,17 @@
 package org.tiqian.math.compose
 
-import kotlin.test.Test
-import kotlin.test.assertEquals
 import org.tiqian.math.core.MathFontClass
 import org.tiqian.math.core.MathFontWeight
-import org.tiqian.math.font.skia.LeteSansMath
 import org.tiqian.math.font.opentype.PackagedMathFontManifestName
 import org.tiqian.math.font.opentype.PackagedOpenTypeMathFaceManifest
 import org.tiqian.math.font.opentype.PackagedOpenTypeMathFamilyManifest
 import org.tiqian.math.font.opentype.PackagedOpenTypeMathManifestCodec
 import org.tiqian.math.font.opentype.VerifiedOpenTypeMathSnapshotLoader
 import org.tiqian.math.font.opentype.packagedMathFontFamilyResourcePath
+import org.tiqian.math.font.skia.LeteSansMath
 import org.tiqian.math.font.skia.SkiaMathFontFamily
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 class PackagedMathFontResourcesTest {
     @Test

@@ -1,7 +1,5 @@
 package org.tiqian.math.font.generator
 
-import java.nio.file.Files
-import java.nio.file.Path
 import org.tiqian.math.core.MathFontClass
 import org.tiqian.math.core.MathFontWeight
 import org.tiqian.math.font.opentype.LeteSansMathPrebakedData
@@ -9,6 +7,8 @@ import org.tiqian.math.font.opentype.PackagedOpenTypeMathFaceManifest
 import org.tiqian.math.font.opentype.PackagedOpenTypeMathFamilyManifest
 import org.tiqian.math.font.opentype.PackagedOpenTypeMathManifestCodec
 import org.tiqian.math.font.tooling.OpenTypeMathMetadataBaker
+import java.nio.file.Files
+import java.nio.file.Path
 
 private data class BundledFace(
     val fileName: String,

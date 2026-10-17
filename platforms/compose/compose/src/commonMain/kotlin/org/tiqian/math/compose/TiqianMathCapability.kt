@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -16,18 +17,17 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
+import org.tiqian.math.core.MathFontWeight
 import org.tiqian.math.core.MathLayoutResult
 import org.tiqian.math.core.MathMode
-import org.tiqian.math.core.MathFontWeight
-import androidx.compose.ui.graphics.toArgb
-import org.tiqian.math.layout.MathAuthorColorAdapter
 import org.tiqian.math.font.MathReplayableFontFace
-import org.tiqian.math.layout.adaptAuthorColors
+import org.tiqian.math.font.MathTextRunProvider
+import org.tiqian.math.layout.MathAuthorColorAdapter
 import org.tiqian.math.layout.MathFormulaCapabilityEngine
 import org.tiqian.math.layout.MathFormulaCapabilityResult
 import org.tiqian.math.layout.MathFormulaStrictException
 import org.tiqian.math.layout.MathLayoutOptions
-import org.tiqian.math.font.MathTextRunProvider
+import org.tiqian.math.layout.adaptAuthorColors
 
 /** Test seam: injects layout corruption before the real production preflight and branch. */
 @Composable

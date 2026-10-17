@@ -3,9 +3,9 @@ package org.tiqian.math.compose
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.FirstBaseline
@@ -17,8 +17,8 @@ import org.tiqian.math.core.MathLayoutResult
 import org.tiqian.math.core.MathLineBreakPolicy
 import org.tiqian.math.core.MathMode
 import org.tiqian.math.font.MathReplayableFontFace
-import org.tiqian.math.layout.MathFormulaCapabilityResult
 import org.tiqian.math.font.MathTextRunProvider
+import org.tiqian.math.layout.MathFormulaCapabilityResult
 import kotlin.math.ceil
 
 @Composable

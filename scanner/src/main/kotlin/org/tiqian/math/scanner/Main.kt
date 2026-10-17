@@ -1,18 +1,18 @@
 package org.tiqian.math.scanner
 
-import java.nio.file.Files
-import java.nio.file.Path
-import kotlin.io.path.writeText
 import org.tiqian.math.core.MathFaceId
-import org.tiqian.math.core.MathMode
 import org.tiqian.math.core.MathFontWeight
-import org.tiqian.math.font.skia.SkiaMathFontFamily
+import org.tiqian.math.core.MathMode
+import org.tiqian.math.font.MathReplayableFontFace
 import org.tiqian.math.font.skia.SkiaMathFontFace
+import org.tiqian.math.font.skia.SkiaMathFontFamily
 import org.tiqian.math.font.skia.SkiaMathTextRunProvider
 import org.tiqian.math.font.skia.formulaCapabilityEngine
 import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.font.MathReplayableFontFace
 import org.tiqian.math.layout.MathLayoutOptions
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.io.path.writeText
 
 fun main(args: Array<String>) {
     val arguments = ScannerArguments.parse(args)

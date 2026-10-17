@@ -1,21 +1,21 @@
 package org.tiqian.math.font.skia
 
+import org.tiqian.math.core.DiagnosticCode
 import org.tiqian.math.font.opentype.OpenTypeLineMetrics
 import org.tiqian.math.font.opentype.OpenTypeMathConstants
 import org.tiqian.math.font.opentype.OpenTypeMathException
 import org.tiqian.math.font.opentype.OpenTypeMathFont
 import org.tiqian.math.font.opentype.OpenTypeMathReader
 import org.tiqian.math.font.opentype.VerifiedOpenTypeMathSnapshotLoader
-import org.tiqian.math.core.DiagnosticCode
+import java.nio.file.Files
+import java.nio.file.Path
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
-import java.nio.file.Files
-import java.nio.file.Path
 
 class LeteSansMathTest {
     @Test

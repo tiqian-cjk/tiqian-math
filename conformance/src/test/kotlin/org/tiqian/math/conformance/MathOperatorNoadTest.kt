@@ -1,10 +1,5 @@
 package org.tiqian.math.conformance
 
-import kotlin.math.abs
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
 import org.tiqian.math.core.DiagnosticCode
 import org.tiqian.math.core.MathLargeOperatorIdentity
 import org.tiqian.math.core.MathLayoutDecision
@@ -12,25 +7,30 @@ import org.tiqian.math.core.MathMode
 import org.tiqian.math.core.MathResourceLimits
 import org.tiqian.math.core.MathStyle
 import org.tiqian.math.core.SourceRange
-import org.tiqian.math.font.opentype.MathGlyphAssembly
-import org.tiqian.math.font.opentype.MathGlyphAssemblyPart
-import org.tiqian.math.font.opentype.MathGlyphConstruction
-import org.tiqian.math.font.opentype.MathGlyphVariant
-import org.tiqian.math.font.opentype.OpenTypeMathConstants
-import org.tiqian.math.font.opentype.OpenTypeMathFont
-import org.tiqian.math.font.stix.StixTwoMath
 import org.tiqian.math.font.MathFontFace
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
 import org.tiqian.math.font.MathOperatorGlyphRequest
 import org.tiqian.math.font.MathSymbolGlyphRequest
 import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.ResolvedMathOperator
 import org.tiqian.math.font.ResolvedMathSymbol
 import org.tiqian.math.font.ResolvedMathSymbolRun
+import org.tiqian.math.font.opentype.MathGlyphAssembly
+import org.tiqian.math.font.opentype.MathGlyphAssemblyPart
+import org.tiqian.math.font.opentype.MathGlyphConstruction
+import org.tiqian.math.font.opentype.MathGlyphVariant
+import org.tiqian.math.font.opentype.OpenTypeMathConstants
+import org.tiqian.math.font.opentype.OpenTypeMathFont
 import org.tiqian.math.font.skia.LeteSansMath
 import org.tiqian.math.font.skia.SkiaMathFontFace
 import org.tiqian.math.font.skia.testing.verticalConstructionForTest
+import org.tiqian.math.font.stix.StixTwoMath
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 class MathOperatorNoadTest {
     @Test

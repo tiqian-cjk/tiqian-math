@@ -3,9 +3,9 @@ package org.tiqian.math.layout
 import org.tiqian.math.core.MathAtomClass
 import org.tiqian.math.core.MathBreakKind
 import org.tiqian.math.core.MathBreakOpportunity
+import org.tiqian.math.core.MathExplicitSpace
 import org.tiqian.math.core.MathGlueAdjustment
 import org.tiqian.math.core.MathGroup
-import org.tiqian.math.core.MathExplicitSpace
 import org.tiqian.math.core.MathInlineFragment
 import org.tiqian.math.core.MathList
 

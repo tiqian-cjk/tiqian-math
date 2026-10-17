@@ -1,18 +1,18 @@
 package org.tiqian.math.conformance
 
+import org.tiqian.math.core.DiagnosticCode
+import org.tiqian.math.core.MathConstructionPaintKind
+import org.tiqian.math.core.MathMode
+import org.tiqian.math.font.MathFontFace
+import org.tiqian.math.font.skia.LeteSansMath
+import org.tiqian.math.font.skia.SkiaMathFontFace
+import org.tiqian.math.font.stix.StixTwoMath
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import org.tiqian.math.core.DiagnosticCode
-import org.tiqian.math.core.MathConstructionPaintKind
-import org.tiqian.math.core.MathMode
-import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
-import org.tiqian.math.font.MathFontFace
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
 
 class MathDelimiterNoadTest {
     @Test

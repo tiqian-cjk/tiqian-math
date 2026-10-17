@@ -15,13 +15,9 @@ import org.jetbrains.skia.shaper.TrivialFontRunIterator
 import org.jetbrains.skia.shaper.TrivialLanguageRunIterator
 import org.jetbrains.skia.shaper.TrivialScriptRunIterator
 import org.tiqian.math.core.*
-import org.tiqian.math.font.opentype.OpenTypeMathReader
-import org.tiqian.math.font.opentype.PrebakedOpenTypeMathFamilySpec
-import org.tiqian.math.font.opentype.VerifiedOpenTypeMathSnapshotLoader
-import org.tiqian.math.layout.*
-import kotlin.math.max
 import org.tiqian.math.font.MathFontFace
 import org.tiqian.math.font.MathOperatorGlyphRequest
+import org.tiqian.math.font.MathReplayableFontFace
 import org.tiqian.math.font.MathSymbolGlyphRequest
 import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.MeasuredOutlineConstructionRun
@@ -29,7 +25,11 @@ import org.tiqian.math.font.ResolvedMathOperator
 import org.tiqian.math.font.ResolvedMathSymbol
 import org.tiqian.math.font.ResolvedMathSymbolRun
 import org.tiqian.math.font.ResolvedMathSymbolWithRequiredGlyph
-import org.tiqian.math.font.MathReplayableFontFace
+import org.tiqian.math.font.opentype.OpenTypeMathReader
+import org.tiqian.math.font.opentype.PrebakedOpenTypeMathFamilySpec
+import org.tiqian.math.font.opentype.VerifiedOpenTypeMathSnapshotLoader
+import org.tiqian.math.layout.*
+import kotlin.math.max
 
 /** Desktop implementation of one class-safe, replayable OpenType MATH family. */
 class SkiaMathFontFamily private constructor(

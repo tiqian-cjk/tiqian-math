@@ -1,9 +1,9 @@
 package org.tiqian.math.layout
 
+import org.tiqian.math.core.DiagnosticCode
 import org.tiqian.math.core.MathAdjustmentPriority
 import org.tiqian.math.core.MathBrokenLayout
 import org.tiqian.math.core.MathBrokenLine
-import org.tiqian.math.core.DiagnosticCode
 import org.tiqian.math.core.MathDiagnostic
 import org.tiqian.math.core.MathFormulaLineMetrics
 import org.tiqian.math.core.MathGlueAdjustment
@@ -14,8 +14,8 @@ import org.tiqian.math.core.MathLineBreakPolicy
 import org.tiqian.math.core.MathLineFragmentPlacement
 import org.tiqian.math.core.MathRect
 import org.tiqian.math.core.mathResourceLimitDiagnostic
-import kotlin.math.abs
 import org.tiqian.math.layout.MathLayoutPass.Companion.GEOMETRY_EPSILON_PX
+import kotlin.math.abs
 
 /**
  * Greedy reference breaker over the public fragment contract.

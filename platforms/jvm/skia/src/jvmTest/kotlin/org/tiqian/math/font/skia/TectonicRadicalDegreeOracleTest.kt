@@ -1,9 +1,5 @@
 package org.tiqian.math.font.skia
 
-import kotlin.math.abs
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import org.tiqian.math.core.MathGlyphPlacement
 import org.tiqian.math.core.MathMode
 import org.tiqian.math.core.MathRect
@@ -12,6 +8,10 @@ import org.tiqian.math.core.SourceRange
 import org.tiqian.math.font.stix.StixTwoMath
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.MathLayoutOptions
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * Reviewed Tectonic 0.17.0 / XeTeX box traces for an inline 24bp formula rasterized at 96 dpi.

@@ -1,7 +1,7 @@
 package org.tiqian.math.preview
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,16 +30,18 @@ import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Font
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.Rect
-import org.jetbrains.skia.Surface as SkiaSurface
-import org.jetbrains.skia.Color as SkiaColor
 import org.tiqian.math.compose.TiqianMath
+import org.tiqian.math.core.MathConstructionPaintKind
 import org.tiqian.math.core.MathFaceId
 import org.tiqian.math.core.MathFontWeight
 import org.tiqian.math.core.MathHostTextFaceDecision
+import org.tiqian.math.core.MathMode
 import org.tiqian.math.core.MathRect
 import org.tiqian.math.core.SourceRange
-import org.tiqian.math.core.MathConstructionPaintKind
-import org.tiqian.math.core.MathMode
+import org.tiqian.math.font.MathTextRunProvider
+import org.tiqian.math.font.MathTextRunProviderResult
+import org.tiqian.math.font.MathTextRunRequest
+import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.skia.LeteSansMath
 import org.tiqian.math.font.skia.MathConstructionOutlineResult
 import org.tiqian.math.font.skia.SkiaMathFontFace
@@ -51,12 +53,10 @@ import org.tiqian.math.font.skia.radicalSeamGeometry
 import org.tiqian.math.font.stix.StixTwoMath
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.MathLayoutOptions
-import org.tiqian.math.font.MathTextRunProvider
-import org.tiqian.math.font.MathTextRunProviderResult
-import org.tiqian.math.font.MathTextRunRequest
-import org.tiqian.math.font.MeasuredMathRun
 import java.io.File
 import kotlin.system.exitProcess
+import org.jetbrains.skia.Color as SkiaColor
+import org.jetbrains.skia.Surface as SkiaSurface
 
 @Composable
 internal fun EquationTagOracleScreen() {

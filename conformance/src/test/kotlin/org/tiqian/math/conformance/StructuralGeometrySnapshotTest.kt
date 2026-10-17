@@ -1,13 +1,13 @@
 package org.tiqian.math.conformance
 
+import org.tiqian.math.core.MathRect
+import org.tiqian.math.font.skia.LeteSansMath
+import org.tiqian.math.font.skia.SkiaMathFontFace
+import org.tiqian.math.font.stix.StixTwoMath
+import org.tiqian.math.layout.MathLayoutEngine
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import org.tiqian.math.core.MathRect
-import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
 
 class StructuralGeometrySnapshotTest {
     @Test

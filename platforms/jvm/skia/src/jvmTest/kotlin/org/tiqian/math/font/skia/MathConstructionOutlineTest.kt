@@ -1,11 +1,5 @@
 package org.tiqian.math.font.skia
 
-import java.util.ArrayDeque
-import kotlin.math.ceil
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertIs
-import kotlin.test.assertTrue
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Color
 import org.jetbrains.skia.Paint
@@ -24,6 +18,12 @@ import org.tiqian.math.core.SourceRange
 import org.tiqian.math.font.stix.StixTwoMath
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.MathLayoutOptions
+import java.util.ArrayDeque
+import kotlin.math.ceil
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class MathConstructionOutlineTest {
     @Test

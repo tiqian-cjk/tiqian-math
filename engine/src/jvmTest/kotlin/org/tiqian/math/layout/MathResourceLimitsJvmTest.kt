@@ -1,7 +1,5 @@
 package org.tiqian.math.layout
 
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import org.tiqian.math.core.DiagnosticCode
 import org.tiqian.math.core.MathAdjustmentPriority
 import org.tiqian.math.core.MathAtomClass
@@ -15,15 +13,6 @@ import org.tiqian.math.core.MathRect
 import org.tiqian.math.core.MathResourceLimits
 import org.tiqian.math.core.MathStyle
 import org.tiqian.math.core.SourceRange
-import org.tiqian.math.font.opentype.MathConstructionKind
-import org.tiqian.math.font.opentype.MathGlyphAssemblyValidation
-import org.tiqian.math.font.opentype.MathGlyphComponent
-import org.tiqian.math.font.opentype.MathVerticalConstruction
-import org.tiqian.math.font.opentype.OpenTypeMathFont
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 import org.tiqian.math.font.MathFontFace
 import org.tiqian.math.font.MathOperatorGlyphRequest
 import org.tiqian.math.font.MathSymbolGlyphRequest
@@ -31,6 +20,17 @@ import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.ResolvedMathOperator
 import org.tiqian.math.font.ResolvedMathSymbol
 import org.tiqian.math.font.ResolvedMathSymbolRun
+import org.tiqian.math.font.opentype.MathConstructionKind
+import org.tiqian.math.font.opentype.MathGlyphAssemblyValidation
+import org.tiqian.math.font.opentype.MathGlyphComponent
+import org.tiqian.math.font.opentype.MathVerticalConstruction
+import org.tiqian.math.font.opentype.OpenTypeMathFont
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class MathResourceLimitsJvmTest {
     @Test

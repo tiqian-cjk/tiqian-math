@@ -1,9 +1,18 @@
 package org.tiqian.math.conformance
 
 import org.tiqian.math.core.*
+import org.tiqian.math.font.MathFontFace
+import org.tiqian.math.font.MathOperatorGlyphRequest
+import org.tiqian.math.font.MathSymbolGlyphRequest
+import org.tiqian.math.font.MeasuredMathRun
+import org.tiqian.math.font.ResolvedMathOperator
+import org.tiqian.math.font.ResolvedMathSymbolRun
 import org.tiqian.math.font.opentype.MathConstructionKind
 import org.tiqian.math.font.opentype.OpenTypeMathConstants
 import org.tiqian.math.font.opentype.OpenTypeMathFont
+import org.tiqian.math.font.skia.LeteSansMath
+import org.tiqian.math.font.skia.SkiaMathFontFace
+import org.tiqian.math.font.skia.testing.verticalConstructionForTest
 import org.tiqian.math.font.stix.StixTwoMath
 import org.tiqian.math.layout.*
 import org.tiqian.math.parser.MathMacroDefinition
@@ -14,15 +23,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import org.tiqian.math.font.MathFontFace
-import org.tiqian.math.font.MathOperatorGlyphRequest
-import org.tiqian.math.font.MathSymbolGlyphRequest
-import org.tiqian.math.font.MeasuredMathRun
-import org.tiqian.math.font.ResolvedMathOperator
-import org.tiqian.math.font.ResolvedMathSymbolRun
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
-import org.tiqian.math.font.skia.testing.verticalConstructionForTest
 
 class MathVerticalSliceTest {
     @Test

@@ -2,15 +2,9 @@ package org.tiqian.math.font.android
 
 import android.content.Context
 import org.tiqian.math.core.*
-import org.tiqian.math.layout.*
-import kotlin.math.abs
-import org.tiqian.math.font.opentype.MathVerticalAssemblyPolicy
-import org.tiqian.math.font.opentype.MathVerticalConstructionRequest
-import org.tiqian.math.font.opentype.OpenTypeMathException
-import org.tiqian.math.font.opentype.LeteSansMathPrebakedData
-import org.tiqian.math.font.opentype.PrebakedOpenTypeMathFamilySpec
 import org.tiqian.math.font.MathFontFace
 import org.tiqian.math.font.MathOperatorGlyphRequest
+import org.tiqian.math.font.MathReplayableFontFace
 import org.tiqian.math.font.MathSymbolGlyphRequest
 import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.MeasuredOutlineConstructionRun
@@ -18,7 +12,13 @@ import org.tiqian.math.font.ResolvedMathOperator
 import org.tiqian.math.font.ResolvedMathSymbol
 import org.tiqian.math.font.ResolvedMathSymbolRun
 import org.tiqian.math.font.ResolvedMathSymbolWithRequiredGlyph
-import org.tiqian.math.font.MathReplayableFontFace
+import org.tiqian.math.font.opentype.LeteSansMathPrebakedData
+import org.tiqian.math.font.opentype.MathVerticalAssemblyPolicy
+import org.tiqian.math.font.opentype.MathVerticalConstructionRequest
+import org.tiqian.math.font.opentype.OpenTypeMathException
+import org.tiqian.math.font.opentype.PrebakedOpenTypeMathFamilySpec
+import org.tiqian.math.layout.*
+import kotlin.math.abs
 
 /** API 23+ HarfBuzz/FreeType family: every placement keeps the native face that produced it. */
 class AndroidMathFontFamily private constructor(

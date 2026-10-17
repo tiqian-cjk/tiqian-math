@@ -10,24 +10,26 @@ import org.tiqian.math.core.MathLineAdjustmentMode
 import org.tiqian.math.core.MathMode
 import org.tiqian.math.core.MathStyle
 import org.tiqian.math.core.SourceRange
-import org.tiqian.math.font.opentype.MathGlyphAssembly
-import org.tiqian.math.font.opentype.MathGlyphAssemblyPart
-import org.tiqian.math.font.opentype.MathGlyphKernInfo
-import org.tiqian.math.font.opentype.MathGlyphConstruction
-import org.tiqian.math.font.opentype.MathGlyphVariant
-import org.tiqian.math.font.opentype.MathKernTable
-import org.tiqian.math.font.opentype.OpenTypeMathFont
-import org.tiqian.math.font.stix.StixTwoMath
 import org.tiqian.math.font.MathFontFace
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
 import org.tiqian.math.font.MathOperatorGlyphRequest
 import org.tiqian.math.font.MathSymbolGlyphRequest
 import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.MeasuredOutlineConstructionRun
+import org.tiqian.math.font.ResolvedMathOperator
 import org.tiqian.math.font.ResolvedMathSymbol
 import org.tiqian.math.font.ResolvedMathSymbolRun
-import org.tiqian.math.font.ResolvedMathOperator
+import org.tiqian.math.font.opentype.MathGlyphAssembly
+import org.tiqian.math.font.opentype.MathGlyphAssemblyPart
+import org.tiqian.math.font.opentype.MathGlyphConstruction
+import org.tiqian.math.font.opentype.MathGlyphKernInfo
+import org.tiqian.math.font.opentype.MathGlyphVariant
+import org.tiqian.math.font.opentype.MathKernTable
+import org.tiqian.math.font.opentype.OpenTypeMathFont
+import org.tiqian.math.font.skia.LeteSansMath
+import org.tiqian.math.font.skia.SkiaMathFontFace
+import org.tiqian.math.font.stix.StixTwoMath
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
 import org.tiqian.math.layout.breakIntoLines
 import kotlin.math.abs
 import kotlin.test.Test
@@ -35,8 +37,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
 
 class MathGeometryAuditTest {
     @Test

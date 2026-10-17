@@ -3,14 +3,14 @@ package org.tiqian.math.font.android
 import org.tiqian.math.core.DiagnosticCode
 import org.tiqian.math.core.MathBox
 import org.tiqian.math.core.MathDiagnostic
-import org.tiqian.math.core.MathLayoutResult
 import org.tiqian.math.core.MathFaceId
+import org.tiqian.math.core.MathLayoutResult
 import org.tiqian.math.core.MathReplayFaceOwnership
-import org.tiqian.math.layout.MathFormulaCapabilityEngine
 import org.tiqian.math.font.MathFormulaRenderPreflight
+import org.tiqian.math.font.MathHostTextBoxReplayCatalog
 import org.tiqian.math.font.MathReplayableFontFace
 import org.tiqian.math.font.MathTextRunProvider
-import org.tiqian.math.font.MathHostTextBoxReplayCatalog
+import org.tiqian.math.layout.MathFormulaCapabilityEngine
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.constructionPaintOwnershipDiagnostics
 

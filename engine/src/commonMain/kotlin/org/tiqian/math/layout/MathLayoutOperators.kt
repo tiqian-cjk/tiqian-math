@@ -1,22 +1,22 @@
 package org.tiqian.math.layout
 
 import org.tiqian.math.core.*
-import org.tiqian.math.font.opentype.MathConstructionKind
-import org.tiqian.math.font.opentype.MathGlyphComponent
-import org.tiqian.math.font.opentype.MathVerticalConstruction
-import org.tiqian.math.font.opentype.MathVerticalConstructionRequest
-import org.tiqian.math.font.opentype.MathVerticalAssemblyPolicy
-import org.tiqian.math.font.opentype.OpenTypeMathException
-import kotlin.math.max
-import org.tiqian.math.layout.MathLayoutPass.Companion.GEOMETRY_EPSILON_PX
-import org.tiqian.math.layout.MathLayoutPass.LaidNode
-import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
-import org.tiqian.math.layout.MathLayoutPass.PlacedVerticalConstruction
 import org.tiqian.math.font.MathConstructionOutlineEvidence
 import org.tiqian.math.font.MathConstructionTopStroke
 import org.tiqian.math.font.MathGlyphBoundsSource
 import org.tiqian.math.font.MathOperatorGlyphRequest
 import org.tiqian.math.font.MeasuredMathRun
+import org.tiqian.math.font.opentype.MathConstructionKind
+import org.tiqian.math.font.opentype.MathGlyphComponent
+import org.tiqian.math.font.opentype.MathVerticalAssemblyPolicy
+import org.tiqian.math.font.opentype.MathVerticalConstruction
+import org.tiqian.math.font.opentype.MathVerticalConstructionRequest
+import org.tiqian.math.font.opentype.OpenTypeMathException
+import org.tiqian.math.layout.MathLayoutPass.Companion.GEOMETRY_EPSILON_PX
+import org.tiqian.math.layout.MathLayoutPass.LaidNode
+import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
+import org.tiqian.math.layout.MathLayoutPass.PlacedVerticalConstruction
+import kotlin.math.max
 
 internal fun MathLayoutPass.layoutOperatorName(
     node: MathOperatorName,

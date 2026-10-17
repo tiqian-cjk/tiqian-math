@@ -9,19 +9,19 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import org.tiqian.math.font.android.AndroidMathFontFamily
-import org.tiqian.math.font.android.AndroidReplayCatalog
-import org.tiqian.math.font.android.AndroidMathRenderer
-import org.tiqian.math.font.android.androidFormulaCapabilityEngine
-import org.tiqian.math.font.android.combineAndroidReplayCatalogs
-import org.tiqian.math.core.MathFontFamilySpec
 import org.tiqian.math.core.MathFaceId
 import org.tiqian.math.core.MathFontClass
 import org.tiqian.math.core.MathFontFaceSpec
+import org.tiqian.math.core.MathFontFamilySpec
 import org.tiqian.math.core.MathFontWeight
 import org.tiqian.math.font.MathReplayableFontFace
-import org.tiqian.math.layout.MathFormulaCapabilityEngine
 import org.tiqian.math.font.MathTextRunProvider
+import org.tiqian.math.font.android.AndroidMathFontFamily
+import org.tiqian.math.font.android.AndroidMathRenderer
+import org.tiqian.math.font.android.AndroidReplayCatalog
+import org.tiqian.math.font.android.androidFormulaCapabilityEngine
+import org.tiqian.math.font.android.combineAndroidReplayCatalogs
+import org.tiqian.math.layout.MathFormulaCapabilityEngine
 
 @Composable
 internal actual fun rememberPlatformLeteMathFontFace(): MathReplayableFontFace {

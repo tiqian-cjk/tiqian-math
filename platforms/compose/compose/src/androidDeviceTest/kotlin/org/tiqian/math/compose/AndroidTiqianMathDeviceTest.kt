@@ -25,31 +25,31 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import kotlin.test.assertNotNull
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.tiqian.math.core.MathFaceId
+import org.tiqian.math.core.MathFontClass
+import org.tiqian.math.core.MathFontFallbackReason
+import org.tiqian.math.core.MathFontWeight
+import org.tiqian.math.core.MathHostTextFaceDecision
 import org.tiqian.math.core.MathLayoutResult
 import org.tiqian.math.core.MathPaintColor
 import org.tiqian.math.core.MathPaintLayer
 import org.tiqian.math.core.MathRulePaintRole
+import org.tiqian.math.core.MathStyle
+import org.tiqian.math.core.SourceRange
+import org.tiqian.math.font.MathTextRunProvider
+import org.tiqian.math.font.MathTextRunProviderResult
+import org.tiqian.math.font.MathTextRunRequest
+import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.android.AndroidMathFontFace
 import org.tiqian.math.font.android.AndroidMathFontFamily
 import org.tiqian.math.font.android.AndroidReplayCatalog
 import org.tiqian.math.font.android.AndroidReplayFace
-import org.tiqian.math.core.MathFaceId
-import org.tiqian.math.core.MathHostTextFaceDecision
-import org.tiqian.math.core.MathFontClass
-import org.tiqian.math.core.MathFontFallbackReason
-import org.tiqian.math.core.MathStyle
-import org.tiqian.math.core.MathFontWeight
-import org.tiqian.math.core.SourceRange
-import org.tiqian.math.font.MathTextRunProvider
-import org.tiqian.math.font.MathTextRunRequest
-import org.tiqian.math.font.MathTextRunProviderResult
-import org.tiqian.math.font.MeasuredMathRun
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 @RunWith(AndroidJUnit4::class)
 class AndroidTiqianMathDeviceTest {

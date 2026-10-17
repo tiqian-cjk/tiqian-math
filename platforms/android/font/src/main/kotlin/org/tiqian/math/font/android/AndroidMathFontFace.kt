@@ -14,17 +14,12 @@ import org.tiqian.math.core.MathStyle
 import org.tiqian.math.core.MathStyleLevel
 import org.tiqian.math.core.SourceRange
 import org.tiqian.math.core.unicodeScalarString
-import org.tiqian.math.font.opentype.OpenTypeMathFont
-import org.tiqian.math.font.opentype.OpenTypeMathReader
-import org.tiqian.math.font.opentype.OpenTypeGlyphReplayFont
-import org.tiqian.math.font.opentype.VerifiedOpenTypeMathSnapshotLoader
-import org.tiqian.math.font.opentype.mathGlyphReplayScalar
 import org.tiqian.math.font.MathConstructionOutlineCapability
 import org.tiqian.math.font.MathConstructionOutlineEvidence
 import org.tiqian.math.font.MathConstructionOutlineUnavailableReason
-import org.tiqian.math.font.MathReplayableFontFace
 import org.tiqian.math.font.MathGlyphBoundsSource
 import org.tiqian.math.font.MathOperatorGlyphRequest
+import org.tiqian.math.font.MathReplayableFontFace
 import org.tiqian.math.font.MathSymbolGlyphRequest
 import org.tiqian.math.font.MeasuredMathGlyph
 import org.tiqian.math.font.MeasuredMathRun
@@ -32,9 +27,14 @@ import org.tiqian.math.font.MeasuredOutlineConstructionRun
 import org.tiqian.math.font.ResolvedMathOperator
 import org.tiqian.math.font.ResolvedMathSymbol
 import org.tiqian.math.font.ResolvedMathSymbolRun
+import org.tiqian.math.font.opentype.OpenTypeGlyphReplayFont
+import org.tiqian.math.font.opentype.OpenTypeMathFont
+import org.tiqian.math.font.opentype.OpenTypeMathReader
+import org.tiqian.math.font.opentype.VerifiedOpenTypeMathSnapshotLoader
+import org.tiqian.math.font.opentype.mathGlyphReplayScalar
 import org.tiqian.math.font.resolveBackendScalar
-import java.util.LinkedHashMap
 import java.io.File
+import java.util.LinkedHashMap
 import kotlin.math.max
 
 /**
