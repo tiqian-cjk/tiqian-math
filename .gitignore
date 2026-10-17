@@ -10,6 +10,7 @@ node_modules/
 .idea/
 *.iml
 out/
+bin/
 local.properties
 .DS_Store
 Thumbs.db
