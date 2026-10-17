@@ -14,7 +14,6 @@ import org.tiqian.math.core.MathLineBreakPolicy
 import org.tiqian.math.core.MathLineFragmentPlacement
 import org.tiqian.math.core.MathRect
 import org.tiqian.math.core.mathResourceLimitDiagnostic
-import org.tiqian.math.layout.MathLayoutPass.Companion.GEOMETRY_EPSILON_PX
 import kotlin.math.abs
 
 /**

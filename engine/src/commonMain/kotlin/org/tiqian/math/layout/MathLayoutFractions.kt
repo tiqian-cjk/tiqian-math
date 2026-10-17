@@ -6,13 +6,6 @@ import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.MeasuredOutlineConstructionRun
 import org.tiqian.math.font.opentype.MathConstructionKind
 import org.tiqian.math.font.opentype.MathVerticalConstruction
-import org.tiqian.math.layout.MathLayoutPass.Companion.GEOMETRY_EPSILON_PX
-import org.tiqian.math.layout.MathLayoutPass.Companion.LATEX_XETEX_GENFRAC_DISPLAY_DELIMITER_EM
-import org.tiqian.math.layout.MathLayoutPass.Companion.LATEX_XETEX_GENFRAC_SCRIPT_DELIMITER_EM
-import org.tiqian.math.layout.MathLayoutPass.Companion.LATEX_XETEX_GENFRAC_SCRIPT_SCRIPT_DELIMITER_EM
-import org.tiqian.math.layout.MathLayoutPass.Companion.LATEX_XETEX_GENFRAC_TEXT_DELIMITER_EM
-import org.tiqian.math.layout.MathLayoutPass.Companion.TEX_ARRAY_STRUT_ASCENT_EM
-import org.tiqian.math.layout.MathLayoutPass.Companion.TEX_ARRAY_STRUT_DESCENT_EM
 import org.tiqian.math.layout.MathLayoutPass.LaidNode
 import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
 import kotlin.math.max

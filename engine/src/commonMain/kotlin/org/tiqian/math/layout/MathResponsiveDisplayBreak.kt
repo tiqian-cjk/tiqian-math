@@ -15,7 +15,6 @@ import org.tiqian.math.core.MathResourceLimits
 import org.tiqian.math.core.SourceRange
 import org.tiqian.math.core.invalidResolvedDimensionDiagnostic
 import org.tiqian.math.core.mathResourceLimitDiagnostic
-import org.tiqian.math.layout.MathLayoutPass.Companion.GEOMETRY_EPSILON_PX
 
 internal enum class ResponsiveContinuationIndentTier {
     None,
