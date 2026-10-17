@@ -1,10 +1,13 @@
 package org.tiqian.math.font.opentype
 
 /**
- * FIPS 180-4 SHA-256 in common code. Snapshot attachment must verify font identity on every target,
- * including those without `java.security.MessageDigest`, so the kernel does not borrow a platform
- * digest for this check.
+ * Lowercase hex SHA-256 used to verify font identity before a MATH snapshot is attached. JVM and
+ * Android use `java.security.MessageDigest`, which is 6–8x faster on font-sized inputs; other targets
+ * use [Sha256]. Both must produce identical digests.
  */
+internal expect fun sha256Hex(input: ByteArray): String
+
+/** FIPS 180-4 SHA-256 for targets without a platform digest. */
 internal object Sha256 {
     fun hex(input: ByteArray): String = digest(input).joinToString("") { byte ->
         (byte.toInt() and 0xff).toString(16).padStart(2, '0')

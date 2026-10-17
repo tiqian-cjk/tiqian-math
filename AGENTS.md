@@ -11,8 +11,9 @@ tiqian-math 是提椠（Tiqian）套件的数学排版层。套件级的事实�
 
 ## 模块边界
 
-- **内核**：`engine`（artifactId `math-engine`）只有 commonMain，按
-  `org.tiqian.math.{core,parser,font.opentype,font,layout}` 分包。`font` 是平台需要实现的接口
+- **内核**：`engine`（artifactId `math-engine`）的实现都在 commonMain，按
+  `org.tiqian.math.{core,parser,font.opentype,font,layout}` 分包；平台源集只放标准库缺失能力的
+  actual（目前只有 `sha256Hex`）。`font` 是平台需要实现的接口
   （`MathFontFace`、`MathTextRunProvider`）。内核不放字体文件，也不调用平台 API。
 - **平台层**：`platforms/jvm/skia`（`math-jvm-skia`）、`platforms/android/font`（`math-android-font`）
   实现字体接口、绘制与渲染预检，并各自打包内置 Lete 字体；`platforms/compose/compose`
