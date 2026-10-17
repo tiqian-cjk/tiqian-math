@@ -484,6 +484,7 @@ private class FixtureMultiFaceHostProvider(
     override fun close() = faces.forEach(SkiaMathFontFace::close)
 }
 
+/** Test fixture; its twin lives in `conformance`. Keep the two copies identical. */
 internal class TestHostTextProvider(
     private val face: SkiaMathFontFace,
 ) : org.tiqian.math.font.MathTextRunProvider, SkiaReplayCatalog, AutoCloseable {

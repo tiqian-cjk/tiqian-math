@@ -56,6 +56,7 @@ include(
     ":platforms:android:font",
     ":platforms:jvm:skia",
     ":platforms:compose:compose",
+    ":conformance",
     ":scanner",
     ":preview",
     ":demo:android-app",
