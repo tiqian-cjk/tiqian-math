@@ -654,7 +654,7 @@ private fun rememberResolvedFormulaCapability(
         platformFormulaCapabilityEngine(resolvedFace, resolvedTextRunProvider)
     }
     val capabilityEngine = capabilityEngineOverride ?: defaultCapabilityEngine
-    val capability = remember(
+    val prepared = remember(
         source,
         mode,
         resolvedFontSizePx,
@@ -667,30 +667,33 @@ private fun rememberResolvedFormulaCapability(
         displayWidthPx,
         softWrapDisplay,
         capabilityEngine,
+        resolvedTextRunProvider,
     ) {
-        tiqianMathTraceSection("TiqianMath.evaluate") {
-            capabilityEngine.evaluate(
-                source,
-                MathLayoutOptions(
-                    mode = mode,
-                    fontSizePx = resolvedFontSizePx,
-                    nullDelimiterSpacePx = nullDelimiterSpacePx,
-                    scriptSpacePx = scriptSpacePx,
-                    delimiterFactor = delimiterFactor,
-                    delimiterShortfallPx = delimiterShortfallPx,
-                    textLocale = textLocale,
-                    displayWidthPx = displayWidthPx,
-                    softWrapDisplay = softWrapDisplay,
-                ).withLatexAbsoluteDimensions(absoluteDimensions),
-            )
+        resolvedTextRunProvider.prepareWithTextReplay {
+            tiqianMathTraceSection("TiqianMath.evaluate") {
+                capabilityEngine.evaluate(
+                    source,
+                    MathLayoutOptions(
+                        mode = mode,
+                        fontSizePx = resolvedFontSizePx,
+                        nullDelimiterSpacePx = nullDelimiterSpacePx,
+                        scriptSpacePx = scriptSpacePx,
+                        delimiterFactor = delimiterFactor,
+                        delimiterShortfallPx = delimiterShortfallPx,
+                        textLocale = textLocale,
+                        displayWidthPx = displayWidthPx,
+                        softWrapDisplay = softWrapDisplay,
+                    ).withLatexAbsoluteDimensions(absoluteDimensions),
+                )
+            }
         }
     }
-    val adaptedCapability = remember(capability, authorColorAdapter, authorColorBackdrop, resolvedColor) {
-        capability.withAdaptedAuthorColors(authorColorAdapter, authorColorBackdrop, resolvedColor)
+    val adaptedCapability = remember(prepared.capability, authorColorAdapter, authorColorBackdrop, resolvedColor) {
+        prepared.capability.withAdaptedAuthorColors(authorColorAdapter, authorColorBackdrop, resolvedColor)
     }
     return ResolvedFormulaCapability(
         resolvedFace,
-        resolvedTextRunProvider,
+        prepared.textRunProvider,
         adaptedCapability,
         requestedLineHeightPx,
         resolvedFontSizePx,
