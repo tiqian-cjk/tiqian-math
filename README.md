@@ -49,6 +49,32 @@ TiqianMath(
 
 需要随应用内置其他数学字体时，可以在宿主构建中[预烘焙字体度量](docs/host-font-baking.md)。
 
+宿主需要同步准备公式尺寸与内容时，可以在 Compose 中创建数学字体和宿主文字 provider，再将
+`preparer` 传给普通测量回调。`fontBytes` 为已加载且不再修改的 OpenType MATH 字体字节：
+
+```kotlin
+val density = LocalDensity.current
+val face = rememberMathFontFace(fontBytes)
+val textProvider = rememberComposeMathTextRunProvider(MaterialTheme.typography.bodyLarge, density)
+val preparer = remember(face, textProvider) { createTiqianMathFormulaPreparer(face, textProvider) }
+
+// 普通测量回调中，单位为物理像素。
+val formula = preparer.prepare(
+    source = "x+\\text{中文}+10\\text{cm}",
+    fontSizePx = with(density) { 20.sp.toPx() },
+    density = density,
+)
+val metrics = formula.presentationMetrics()
+
+// Compose 内容槽中重放同一份测量结果；metrics 为 null 时检查 formula.failure。
+TiqianMathFormulaCanvas(formula)
+```
+
+`rememberMathFontFace` 随字体字节实例更换及离开 composition 释放旧字体；宿主应同时替换
+`preparer` 和保存的公式结果。宿主文字 provider 保留 Compose 的字体 fallback 和文字处理。
+公式结果持有自身绘制所需的文字布局引用，不受 provider 的 128 项测量缓存淘汰影响；释放公式结果后，
+这些引用也随之释放。
+
 ## 体验与构建
 
 ```shell

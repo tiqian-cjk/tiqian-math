@@ -56,27 +56,29 @@ class TiqianMathFormulaPreparer internal constructor(
         val engine = engines.getOrPut(requestedWeight) {
             platformFormulaCapabilityEngine(face, textRunProvider)
         }
-        val capability = tiqianMathTraceSection("TiqianMath.evaluate") {
-            engine.evaluate(
-                source,
-                MathLayoutOptions(
-                    mode = mode,
-                    fontSizePx = fontSizePx,
-                    nullDelimiterSpacePx = nullDelimiterSpacePx,
-                    scriptSpacePx = scriptSpacePx,
-                    delimiterFactor = delimiterFactor,
-                    delimiterShortfallPx = delimiterShortfallPx,
-                    textLocale = textLocale,
-                    displayWidthPx = displayWidthPx,
-                    softWrapDisplay = softWrapDisplay,
-                ).withLatexAbsoluteDimensions(absoluteDimensions),
-            )
+        val prepared = textRunProvider.prepareWithTextReplay {
+            tiqianMathTraceSection("TiqianMath.evaluate") {
+                engine.evaluate(
+                    source,
+                    MathLayoutOptions(
+                        mode = mode,
+                        fontSizePx = fontSizePx,
+                        nullDelimiterSpacePx = nullDelimiterSpacePx,
+                        scriptSpacePx = scriptSpacePx,
+                        delimiterFactor = delimiterFactor,
+                        delimiterShortfallPx = delimiterShortfallPx,
+                        textLocale = textLocale,
+                        displayWidthPx = displayWidthPx,
+                        softWrapDisplay = softWrapDisplay,
+                    ).withLatexAbsoluteDimensions(absoluteDimensions),
+                )
+            }
         }
         return TiqianMathFormula(
             ResolvedFormulaCapability(
                 face = face,
-                textRunProvider = textRunProvider,
-                capability = capability.withAdaptedAuthorColors(authorColorAdapter, authorColorBackdrop, color),
+                textRunProvider = prepared.textRunProvider,
+                capability = prepared.capability.withAdaptedAuthorColors(authorColorAdapter, authorColorBackdrop, color),
                 requestedLineHeightPx = requestedLineHeightPx,
                 resolvedFontSizePx = fontSizePx,
                 color = color,

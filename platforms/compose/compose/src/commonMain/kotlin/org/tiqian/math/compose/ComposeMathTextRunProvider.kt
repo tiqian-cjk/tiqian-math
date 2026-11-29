@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.TextUnit
 import org.tiqian.math.core.MathFontWeight
 import org.tiqian.math.core.MathHostTextRunId
 import org.tiqian.math.core.MathRect
+import org.tiqian.math.layout.MathFormulaCapabilityResult
 import org.tiqian.math.layout.MathHostTextBox
 import org.tiqian.math.layout.MathHostTextBoxReplayCatalog
 import org.tiqian.math.layout.MathTextRunProvider
@@ -55,8 +56,16 @@ internal fun Canvas.drawComposeMathTextRuns(
     }
 }
 
+/**
+ * Creates the Compose host-text provider used by [TiqianMath] for `\\text{...}` and CJK atoms.
+ *
+ * Pass this provider to [createTiqianMathFormulaPreparer] when a host measures formulas outside
+ * composition. [TiqianMathFormulaCanvas] replays the same measured Compose text layouts alongside
+ * the selected math face; no single-font replacement of the host's fallback or shaping is needed.
+ * Recreate the preparer when this provider or its math face changes.
+ */
 @Composable
-internal fun rememberComposeMathTextRunProvider(
+fun rememberComposeMathTextRunProvider(
     hostStyle: TextStyle,
     density: Density,
 ): MathTextRunProvider {
@@ -64,6 +73,29 @@ internal fun rememberComposeMathTextRunProvider(
     return remember(textMeasurer, hostStyle, density) {
         ComposeMathTextRunProvider(textMeasurer, hostStyle, density)
     }
+}
+
+internal data class PreparedMathTextReplay(
+    val capability: MathFormulaCapabilityResult,
+    val textRunProvider: MathTextRunProvider?,
+)
+
+internal fun MathTextRunProvider?.prepareWithTextReplay(
+    evaluate: () -> MathFormulaCapabilityResult,
+): PreparedMathTextReplay = if (this is ComposeMathTextRunProvider) {
+    prepareWithReplay(evaluate)
+} else {
+    PreparedMathTextReplay(evaluate(), this)
+}
+
+/** A prepared formula owns only the Compose layouts needed by its replay boxes. */
+private class PreparedComposeMathTextReplay(
+    private val layouts: Map<MathHostTextRunId, TextLayoutResult>,
+) : MathTextRunProvider, ComposeMathTextReplayCatalog {
+    override fun textLayout(runId: MathHostTextRunId): TextLayoutResult? = layouts[runId]
+
+    override fun shapeTextAtom(request: MathTextRunRequest): MathTextRunProviderResult =
+        error("Prepared Compose text is replay-only")
 }
 
 private class ComposeMathTextRunProvider(
@@ -74,9 +106,40 @@ private class ComposeMathTextRunProvider(
     private val entries = LinkedHashMap<MathTextRunRequest, Entry>()
     private val layouts = mutableMapOf<MathHostTextRunId, TextLayoutResult>()
     private var nextId = 0L
+    private var preparingLayouts: MutableMap<MathHostTextRunId, TextLayoutResult>? = null
+
+    @Synchronized
+    fun prepareWithReplay(evaluate: () -> MathFormulaCapabilityResult): PreparedMathTextReplay {
+        check(preparingLayouts == null) { "Compose math text preparation cannot be nested" }
+        val retained = mutableMapOf<MathHostTextRunId, TextLayoutResult>()
+        preparingLayouts = retained
+        try {
+            val capability = evaluate()
+            val result = (capability as? MathFormulaCapabilityResult.Ready)?.layoutResult
+                ?: return PreparedMathTextReplay(capability, null)
+            val boxes = buildList {
+                add(result.box)
+                result.fragments.forEach { add(it.box) }
+                result.taggedDisplayReplay?.let { tagged ->
+                    add(tagged.body)
+                    tagged.tags.forEach { add(it.box) }
+                    tagged.pinnedClauses.forEach { add(it.box) }
+                }
+            }
+            val layouts = boxes.flatMap { it.hostTextRuns }.map { it.runId }.distinct().associateWith { id ->
+                checkNotNull(retained[id]) { "No prepared Compose text replay for $id" }
+            }
+            return PreparedMathTextReplay(capability, PreparedComposeMathTextReplay(layouts))
+        } finally {
+            preparingLayouts = null
+        }
+    }
 
     override fun shapeTextAtom(request: MathTextRunRequest): MathTextRunProviderResult {
-        entries[request]?.let { return MathTextRunProviderResult.ReadyBox(it.box) }
+        entries[request]?.let {
+            preparingLayouts?.put(it.box.runId, it.layout)
+            return MathTextRunProviderResult.ReadyBox(it.box)
+        }
         val requestedWeight = when (request.requestedWeight) {
             MathFontWeight.Regular -> FontWeight.Normal
             MathFontWeight.Bold -> FontWeight.Bold
@@ -108,11 +171,12 @@ private class ComposeMathTextRunProvider(
         val entry = Entry(box, layout)
         entries[request] = entry
         layouts[runId] = layout
+        preparingLayouts?.put(runId, layout)
         trimCache()
         return MathTextRunProviderResult.ReadyBox(box)
     }
 
-    override fun textLayout(runId: MathHostTextRunId): TextLayoutResult? = layouts[runId]
+    override fun textLayout(runId: MathHostTextRunId): TextLayoutResult? = preparingLayouts?.get(runId) ?: layouts[runId]
 
     private fun trimCache() {
         while (entries.size > MaximumEntries) {

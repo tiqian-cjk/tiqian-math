@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
@@ -56,6 +59,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.test.Test
 import kotlin.test.assertNotNull
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -209,6 +213,118 @@ class TiqianMathRenderTest {
                 threeXCoverage > oneXCoverage * 2.5f,
                 "3x replay must rasterize a materially thicker stroke: 1x=$oneXCoverage 3x=$threeXCoverage",
             )
+        }
+    }
+
+    @Test
+    fun publicComposeTextProviderPreparesAndReplaysHostTextOutsideComposition() {
+        val density = Density(1f)
+        val style = TextStyle(fontSize = 32.sp)
+        val source = "x+\\text{中文 العربية}+10\\text{cm}+\\frac{1}{\\text{段落}}+y^{\\text{上标}}"
+        val prepared = mutableStateOf<TiqianMathFormula?>(null)
+        var preparer: TiqianMathFormulaPreparer? = null
+        val actual = ImageComposeScene(width = 700, height = 180, density = density) {
+            val face = rememberLeteMathFontFace()
+            val provider = rememberComposeMathTextRunProvider(style, density)
+            val currentPreparer = remember(face, provider) { createTiqianMathFormulaPreparer(face, provider) }
+            SideEffect { preparer = currentPreparer }
+            Box(Modifier.fillMaxSize().background(Color.White)) {
+                prepared.value?.let { TiqianMathFormulaCanvas(it) }
+            }
+        }.use { scene ->
+            scene.render()
+            val formula = assertNotNull(preparer).prepare(source, fontSizePx = 32f, density = density)
+            val result = assertNotNull(formula.layoutResult, formula.failure.toString())
+            assertTrue(result.diagnostics.isEmpty(), result.diagnostics.toString())
+            assertEquals(4, result.box.hostTextRuns.size)
+            assertTrue(result.box.hostTextRuns.any { it.baselineY > 0f })
+            assertTrue(result.box.hostTextRuns.any { it.baselineY < 0f })
+            assertTrue(assertNotNull(formula.presentationMetrics()).baselineFromTopPx > 0f)
+            prepared.value = formula
+            Snapshot.sendApplyNotifications()
+            val pixels = scene.render().toComposeImageBitmap().toPixelMap()
+            IntArray(pixels.width * pixels.height) { index ->
+                pixels[index % pixels.width, index / pixels.width].toArgb()
+            }
+        }
+        val expected = ImageComposeScene(width = 700, height = 180, density = density) {
+            val formula = rememberTiqianMathFormula(source, style = style, fontSizePx = 32f)
+            Box(Modifier.fillMaxSize().background(Color.White)) { TiqianMathFormulaCanvas(formula) }
+        }.use { scene ->
+            val pixels = scene.render().toComposeImageBitmap().toPixelMap()
+            IntArray(pixels.width * pixels.height) { index ->
+                pixels[index % pixels.width, index / pixels.width].toArgb()
+            }
+        }
+        assertTrue(actual.count { it != Color.White.toArgb() } > 300)
+        assertContentEquals(expected, actual, "explicit host-text provider must replay the exact default Compose text")
+    }
+
+    @Test
+    fun preparedComposeTextSurvivesCacheEvictionAndLargeSingleFormulas() {
+        val density = Density(1f)
+        val prepared = mutableStateOf<TiqianMathFormula?>(null)
+        var preparer: TiqianMathFormulaPreparer? = null
+        var provider: MathTextRunProvider? = null
+        ImageComposeScene(width = 700, height = 180, density = density) {
+            val face = rememberLeteMathFontFace()
+            val currentProvider = rememberComposeMathTextRunProvider(TextStyle(fontSize = 24.sp), density)
+            val currentPreparer = remember(face, currentProvider) { createTiqianMathFormulaPreparer(face, currentProvider) }
+            SideEffect {
+                preparer = currentPreparer
+                provider = currentProvider
+            }
+            Box(Modifier.fillMaxSize().background(Color.White)) {
+                prepared.value?.let { TiqianMathFormulaCanvas(it) }
+            }
+        }.use { scene ->
+            fun image(): IntArray {
+                val pixels = scene.render().toComposeImageBitmap().toPixelMap()
+                return IntArray(pixels.width * pixels.height) { index ->
+                    pixels[index % pixels.width, index / pixels.width].toArgb()
+                }
+            }
+            scene.render()
+            val ready = assertNotNull(preparer)
+            val first = ready.prepare("x+\\text{首个单位}", fontSizePx = 24f, density = density)
+            val firstLayout = assertNotNull(first.layoutResult, first.failure.toString())
+            prepared.value = first
+            Snapshot.sendApplyNotifications()
+            val before = image()
+            fun fragmentImage(): IntArray = ImageComposeScene(width = 700, height = 180, density = density) {
+                Box(Modifier.fillMaxSize().background(Color.White)) {
+                    TiqianMathFormulaCanvas(first, fragmentIndices = firstLayout.fragments.indices)
+                }
+            }.use { fragmentScene ->
+                val pixels = fragmentScene.render().toComposeImageBitmap().toPixelMap()
+                IntArray(pixels.width * pixels.height) { index ->
+                    pixels[index % pixels.width, index / pixels.width].toArgb()
+                }
+            }
+            val fragmentBefore = fragmentImage()
+            val large = ready.prepare(
+                (0 until 130).joinToString("+") { "\\text{单位$it}" },
+                fontSizePx = 24f,
+                density = density,
+            )
+            val largeLayout = assertNotNull(large.layoutResult, large.failure.toString())
+            assertEquals(130, largeLayout.box.hostTextRuns.size)
+            val largeReplay = large.resolved.textRunProvider as ComposeMathTextReplayCatalog
+            assertTrue(largeLayout.box.hostTextRuns.all { largeReplay.canReplayHostTextBox(it.runId) })
+            val firstId = firstLayout.box.hostTextRuns.single().runId
+            assertEquals(null, (provider as ComposeMathTextReplayCatalog).textLayout(firstId), "shared cache remains bounded")
+            assertTrue((first.resolved.textRunProvider as ComposeMathTextReplayCatalog).canReplayHostTextBox(firstId))
+            assertEquals(null, largeReplay.textLayout(firstId), "a formula must retain only its own text")
+            prepared.value = large
+            Snapshot.sendApplyNotifications()
+            assertTrue(image().count { it != Color.White.toArgb() } > 300, "all retained text layouts must remain drawable")
+            prepared.value = null
+            Snapshot.sendApplyNotifications()
+            scene.render()
+            prepared.value = first
+            Snapshot.sendApplyNotifications()
+            assertContentEquals(before, image(), "eviction must not invalidate an already prepared formula")
+            assertContentEquals(fragmentBefore, fragmentImage(), "inline fragments retain their own text replay")
         }
     }
 
