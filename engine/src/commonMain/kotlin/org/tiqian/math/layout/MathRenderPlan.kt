@@ -18,7 +18,12 @@ data class MathPositionedBox(
     val box: MathBox,
     val x: Float,
     val baselineFromTop: Float,
-)
+) {
+    init {
+        require(x.isFinite()) { "positioned box x must be finite" }
+        require(baselineFromTop.isFinite()) { "positioned box baselineFromTop must be finite" }
+    }
+}
 
 /** Three-layer presentation geometry for an equation-tagged display formula. */
 data class MathTaggedDisplayRenderPlans(
@@ -28,7 +33,15 @@ data class MathTaggedDisplayRenderPlans(
     val overlayWidthPx: Float,
     val rawBodyVisualLeftPx: Float,
     val rawBodyVisualRightPx: Float,
-)
+) {
+    init {
+        require(overlayWidthPx.isFinite() && overlayWidthPx >= 0f) {
+            "overlayWidthPx must be finite and non-negative"
+        }
+        require(rawBodyVisualLeftPx.isFinite()) { "rawBodyVisualLeftPx must be finite" }
+        require(rawBodyVisualRightPx.isFinite()) { "rawBodyVisualRightPx must be finite" }
+    }
+}
 
 /**
  * Platform-neutral box placement plan consumed by every host frontend and canvas renderer.
@@ -42,7 +55,16 @@ data class MathRenderPlan(
     val height: Float,
     val firstBaseline: Float,
 ) {
+    init {
+        require(width.isFinite() && width >= 0f) { "render plan width must be finite and non-negative" }
+        require(height.isFinite() && height >= 0f) { "render plan height must be finite and non-negative" }
+        require(firstBaseline.isFinite() && firstBaseline >= 0f) {
+            "render plan firstBaseline must be finite and non-negative"
+        }
+    }
+
     fun centeredIn(containerWidth: Float): MathRenderPlan {
+        requireNonNegativeFinite(containerWidth, "containerWidth")
         if (width >= containerWidth) return this
         val offset = (containerWidth - width) / 2f
         return copy(
@@ -52,7 +74,8 @@ data class MathRenderPlan(
     }
 
     fun insetHorizontally(insetPx: Float): MathRenderPlan {
-        if (insetPx <= 0f) return this
+        requireNonNegativeFinite(insetPx, "insetPx")
+        if (insetPx == 0f) return this
         return copy(
             boxes = boxes.map { it.copy(x = it.x + insetPx) },
             width = width + insetPx * 2f,
@@ -61,6 +84,7 @@ data class MathRenderPlan(
 
     companion object {
         fun unbroken(result: MathLayoutResult, minimumLineHeightPx: Float? = null): MathRenderPlan {
+            requireOptionalNonNegativeFinite(minimumLineHeightPx, "minimumLineHeightPx")
             val metrics = result.lineMetrics.forInk(result.box.ascent, result.box.descent)
             val extraLeading = ((minimumLineHeightPx ?: 0f) - metrics.logicalHeightPx).coerceAtLeast(0f)
             val topLeading = extraLeading / 2f
@@ -83,6 +107,8 @@ data class MathRenderPlan(
             fragmentIndex: Int,
             minimumLineHeightPx: Float? = null,
         ): MathRenderPlan {
+            requireValidFragmentIndex(result, fragmentIndex)
+            requireOptionalNonNegativeFinite(minimumLineHeightPx, "minimumLineHeightPx")
             val fragment = result.fragments[fragmentIndex]
             val metrics = result.lineMetrics.forInk(fragment.box.ascent, fragment.box.descent)
             val extraLeading = ((minimumLineHeightPx ?: 0f) - metrics.logicalHeightPx).coerceAtLeast(0f)
@@ -110,11 +136,15 @@ data class MathRenderPlan(
          * [leadingPx] on each edge, so the host line grows only for real ink (tall superscripts,
          * fractions, big operators), never for the math font's declared line box.
          */
-        fun unbrokenInkTight(result: MathLayoutResult, leadingPx: Float): MathRenderPlan =
-            inkTight(result.box, result.box.visualWidth, leadingPx)
+        fun unbrokenInkTight(result: MathLayoutResult, leadingPx: Float): MathRenderPlan {
+            requireNonNegativeFinite(leadingPx, "leadingPx")
+            return inkTight(result.box, result.box.visualWidth, leadingPx)
+        }
 
         /** Host-embedding geometry for one inline fragment; see [unbrokenInkTight]. */
         fun fragmentInkTight(result: MathLayoutResult, fragmentIndex: Int, leadingPx: Float): MathRenderPlan {
+            requireValidFragmentIndex(result, fragmentIndex)
+            requireNonNegativeFinite(leadingPx, "leadingPx")
             val fragment = result.fragments[fragmentIndex]
             val logicalLeft = fragment.leadingKernPx
             val visualLeft = minOf(0f, logicalLeft + fragment.box.inkBounds.left)
@@ -135,6 +165,8 @@ data class MathRenderPlan(
          * delimiters/punctuation into one object. See [unbrokenInkTight].
          */
         fun fragmentRangeInkTight(result: MathLayoutResult, range: IntRange, leadingPx: Float): MathRenderPlan {
+            requireValidFragmentRange(result, range)
+            requireNonNegativeFinite(leadingPx, "leadingPx")
             if (range.first == range.last) return fragmentInkTight(result, range.first, leadingPx)
             var logicalX = 0f
             var visualLeft = 0f
@@ -164,6 +196,8 @@ data class MathRenderPlan(
         }
 
         fun fragmentRangeLogical(result: MathLayoutResult, range: IntRange, leadingPx: Float): MathRenderPlan {
+            requireValidFragmentRange(result, range)
+            requireNonNegativeFinite(leadingPx, "leadingPx")
             val inkPlan = fragmentRangeInkTight(result, range, leadingPx)
             val fragments = range.map { result.fragments[it] }
             // Reuse the measured baseline and placements; undo only the ink-tight x normalization.
@@ -211,6 +245,8 @@ data class MathRenderPlan(
             minimumLineHeightPx: Float? = null,
             containerWidthPx: Float? = null,
         ): Pair<MathRenderPlan, MathRenderPlan?> {
+            requireOptionalNonNegativeFinite(minimumLineHeightPx, "minimumLineHeightPx")
+            requireOptionalNonNegativeFinite(containerWidthPx, "containerWidthPx")
             // Display rows: host line-height pads the block once, like the engine-replayed
             // tagged path; the advance between rows is engine truth (ink metrics + DisplayRowJot)
             // and never stretches with the host style. Inline soft-wrap keeps the original
@@ -245,6 +281,7 @@ data class MathRenderPlan(
                 // The pin decision is engine layout truth on the line; the renderer only routes.
                 val target = if (line.pinned) pinnedBoxes else scrollingBoxes
                 line.fragments.forEach { placement ->
+                    requireValidFragmentIndex(result, placement.fragmentIndex)
                     target += MathPositionedBox(
                         box = result.fragments[placement.fragmentIndex].box,
                         x = lineOffset - line.visualLeft + placement.x,
@@ -264,6 +301,8 @@ data class MathRenderPlan(
             minimumLineHeightPx: Float? = null,
             horizontalInsetPx: Float = 0f,
         ): MathTaggedDisplayRenderPlans {
+            requireOptionalNonNegativeFinite(minimumLineHeightPx, "minimumLineHeightPx")
+            requireNonNegativeFinite(horizontalInsetPx, "horizontalInsetPx")
             val replay = checkNotNull(result.taggedDisplayReplay) {
                 "taggedDisplay requires a layout result with taggedDisplayReplay"
             }
@@ -325,6 +364,27 @@ data class MathRenderPlan(
                 rawBodyVisualLeftPx = rawVisualLeft,
                 rawBodyVisualRightPx = rawVisualRight,
             )
+        }
+
+        private fun requireOptionalNonNegativeFinite(value: Float?, name: String) {
+            require(value == null || value.isFinite() && value >= 0f) { "$name must be finite and non-negative" }
+        }
+
+        private fun requireNonNegativeFinite(value: Float, name: String) {
+            require(value.isFinite() && value >= 0f) { "$name must be finite and non-negative" }
+        }
+
+        private fun requireValidFragmentIndex(result: MathLayoutResult, fragmentIndex: Int) {
+            require(fragmentIndex in result.fragments.indices) {
+                "fragmentIndex $fragmentIndex is out of bounds for ${result.fragments.size} fragments"
+            }
+        }
+
+        private fun requireValidFragmentRange(result: MathLayoutResult, range: IntRange) {
+            require(!range.isEmpty()) { "fragment range must not be empty" }
+            require(range.first >= 0 && range.last < result.fragments.size) {
+                "fragment range $range is out of bounds for ${result.fragments.size} fragments"
+            }
         }
     }
 }
