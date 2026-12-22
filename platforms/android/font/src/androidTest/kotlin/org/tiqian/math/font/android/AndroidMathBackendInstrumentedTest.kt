@@ -290,7 +290,7 @@ class AndroidMathBackendInstrumentedTest {
     fun bundledMathFamilyAndExplicitHostTextProviderKeepIndependentReplayOwnership() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         AndroidMathFontFamily.loadBundledLete(context).use { regular ->
-            val bold = regular.selectWeight(MathFontWeight.Bold) as AndroidMathFontFamily
+            val bold = regular.selectWeight(MathFontWeight.Bold)
             AndroidMathTextRunProvider.fromBytes(
                 MathFaceId("android-test-host-text"),
                 context.assets.open(AndroidMathFontFace.LeteAssetPath).use { it.readBytes() },
@@ -332,7 +332,7 @@ class AndroidMathBackendInstrumentedTest {
     fun requiredCompanionGlyphFallsBackTheWholeAndroidMathAtom() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         AndroidMathFontFamily.loadBundledLete(context).use { regular ->
-            val bold = regular.selectWeight(MathFontWeight.Bold) as AndroidMathFontFamily
+            val bold = regular.selectWeight(MathFontWeight.Bold)
             val resolved = bold.resolveSymbolWithRequiredGlyph(
                 request = MathSymbolGlyphRequest(
                     identity = MathSymbolIdentity.Literal('x'.code),

@@ -2,7 +2,6 @@ package org.tiqian.math.font.android
 
 import android.content.Context
 import org.tiqian.math.core.*
-import org.tiqian.math.font.MathFontFace
 import org.tiqian.math.font.MathOperatorGlyphRequest
 import org.tiqian.math.font.MathReplayableFontFace
 import org.tiqian.math.font.MathSymbolGlyphRequest
@@ -30,7 +29,7 @@ class AndroidMathFontFamily private constructor(
     override val fontClass get() = owner.fontClass
     override val resolvedWeight get() = primary.resolvedWeight
 
-    override fun selectWeight(weight: MathFontWeight): MathFontFace =
+    override fun selectWeight(weight: MathFontWeight): AndroidMathFontFamily =
         if (weight == requestedWeight) this else AndroidMathFontFamily(owner, weight)
 
     override fun mathFontFor(faceId: MathFaceId) = owner.mathFaces.getValue(faceId).mathFont

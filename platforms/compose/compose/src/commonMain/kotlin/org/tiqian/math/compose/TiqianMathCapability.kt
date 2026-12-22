@@ -205,8 +205,7 @@ internal fun rememberResolvedFormulaCapability(
     val familyFace = fontFace ?: checkNotNull(defaultFace)
     val requestedWeight = MathFontWeight.nearest(style.fontWeight?.weight ?: MathFontWeight.Regular.cssWeight)
     val resolvedFace = remember(familyFace, requestedWeight) {
-        familyFace.selectWeight(requestedWeight) as? MathReplayableFontFace
-            ?: error("Selected math weight is not Compose-replayable")
+        familyFace.selectWeight(requestedWeight)
     }
     val defaultCapabilityEngine = remember(resolvedFace, resolvedTextRunProvider) {
         platformFormulaCapabilityEngine(resolvedFace, resolvedTextRunProvider)
