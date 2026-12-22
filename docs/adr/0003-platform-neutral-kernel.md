@@ -32,7 +32,7 @@ ADR 0002 把四个内核模块合并为 `engine`，并把宿主后端移到 `pla
    断行又依赖布局的片段提取与内部度量，独立成包只会产生包之间的双向依赖。`MathLineBreaker.kt`
    拆为行内片段提取、行内断行与行几何、展示公式响应式断行三个文件；`MathLayoutEngine.kt` 拆为
    公共入口、`MathLayoutPass` 与几何范围扩展函数；`TiqianMath.kt` 拆为公共入口、能力边界与
-   渲染计划。全部为纯移动或“成员函数原样搬出为同包 internal 扩展函数”。
+   排布容器。全部为纯移动或“成员函数原样搬出为同包 internal 扩展函数”。
 
 3. **`engine` 不放字体与平台加载器，平台源集只放标准库缺失能力的 actual。**
    - 快照校验的摘要改为 `internal expect fun sha256Hex`：JVM 与 Android 共用 `jvmAndAndroidMain`
