@@ -1,32 +1,28 @@
 package org.tiqian.math.conformance
 
-import org.tiqian.math.core.*
-import org.tiqian.math.font.MathFontFace
-import org.tiqian.math.font.MathTextRunProvider
-import org.tiqian.math.font.MathTextRunProviderResult
-import org.tiqian.math.font.MathTextRunRequest
-import org.tiqian.math.font.opentype.OpenTypeMathFont
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
-import org.tiqian.math.font.skia.SkiaMathTextRunProvider
-import org.tiqian.math.font.skia.formulaCapabilityEngine
-import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.layout.MathFormulaCapabilityResult
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
+import org.tiqian.math.core.*
+import org.tiqian.math.font.MathFontFace
+import org.tiqian.math.font.MathTextRunProvider
+import org.tiqian.math.font.MathTextRunProviderResult
+import org.tiqian.math.font.MathTextRunRequest
+import org.tiqian.math.font.opentype.OpenTypeMathFont
+import org.tiqian.math.font.stix.StixTwoMath
+import org.tiqian.math.layout.MathFormulaCapabilityResult
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
 
 class MathTextAccentDecorationTest {
     @Test
     fun embeddedTextBaselineMatchesSameFontXeTeXTraceInTextAndScriptStyles() = withFaces { label, face ->
-        SkiaMathTextRunProvider.fromBytes(
+        conformanceBackend.openSingleFaceTextProvider(
             MathFaceId("tectonic-text-oracle-lete"),
-            LeteSansMath.loadBytes(),
+            conformanceBackend.loadLeteBytes(),
         ).use { textProvider ->
             val inline = MathLayoutEngine(face, textRunProvider = textProvider).layout(
                 "x+\\text{rank}+x",
@@ -59,10 +55,10 @@ class MathTextAccentDecorationTest {
 
     @Test
     fun embeddedTextReplaysHostPerGlyphVerticalShapingOffsetsWithoutChangingTheMathBaseline() {
-        SkiaMathFontFace(LeteSansMath.load()).use { face ->
-            SkiaMathTextRunProvider.fromBytes(
+        conformanceBackend.openLeteFace().use { face ->
+            conformanceBackend.openSingleFaceTextProvider(
                 MathFaceId("host-shaped-offset-fixture"),
-                LeteSansMath.loadBytes(),
+                conformanceBackend.loadLeteBytes(),
             ).use { delegate ->
                 val offsetPx = 4.25f
                 val provider = MathTextRunProvider { request ->
@@ -101,9 +97,9 @@ class MathTextAccentDecorationTest {
 
     @Test
     fun embeddedTextIsOneTextShapingDomainAndPreservesSpaceAdvanceInAllStyles() = withFaces { label, face ->
-        SkiaMathTextRunProvider.fromBytes(
+        conformanceBackend.openSingleFaceTextProvider(
             MathFaceId("test-explicit-host-text"),
-            LeteSansMath.loadBytes(),
+            conformanceBackend.loadLeteBytes(),
         ).use { textProvider ->
             MathStyle.entries.forEach { style ->
                 val engine = MathLayoutEngine(face, textRunProvider = textProvider)
@@ -117,7 +113,7 @@ class MathTextAccentDecorationTest {
                 assertEquals(textProvider.faceId.toString(), decision.details["faceIds"])
                 assertTrue(spaced.box.glyphs.all { it.style == style })
                 assertTrue(spaced.box.glyphs.all { it.sourceRange.start >= 6 && it.sourceRange.endExclusive <= 14 })
-                assertIs<MathFormulaCapabilityResult.Ready>(face.formulaCapabilityEngine(textProvider).evaluate(
+                assertIs<MathFormulaCapabilityResult.Ready>(face.conformanceCapabilityEngine(textProvider).evaluate(
                     "\\text{fi  text}", options(style),
                 ))
             }
@@ -178,7 +174,7 @@ class MathTextAccentDecorationTest {
             val group = result.box.constructionPaintGroups.single { it.kind == MathConstructionPaintKind.Accent }
             assertEquals(MathConstructionShapeKind.Assembly, group.shapeKind)
             assertTrue(result.box.glyphs.filter { it.constructionGroupId == group.id }.size > 1)
-            assertIs<MathFormulaCapabilityResult.Ready>(face.formulaCapabilityEngine().evaluate(
+            assertIs<MathFormulaCapabilityResult.Ready>(face.conformanceCapabilityEngine().evaluate(
                 source, MathLayoutOptions(MathMode.Display, 48f),
             ))
         }
@@ -212,7 +208,7 @@ class MathTextAccentDecorationTest {
 
     @Test
     fun extremeNamedConstantsAndAttachmentEvidenceIndependentlyControlGeometry() {
-        SkiaMathFontFace(LeteSansMath.load()).use { delegate ->
+        conformanceBackend.openLeteFace().use { delegate ->
             val normal = MathLayoutEngine(delegate).layout("\\hat{x}", MathLayoutOptions(fontSizePx = 32f))
             val normalDecision = normal.decisions.single { it.name == "OpenTypeMathAccent" }
             val baseGlyphId = normal.box.glyphs.single { it.sourceRange == SourceRange(5, 6) }.glyphId
@@ -270,11 +266,11 @@ class MathTextAccentDecorationTest {
         initialStyle = style,
     )
 
-    private fun withFaces(block: (String, SkiaMathFontFace) -> Unit) {
+    private fun withFaces(block: (String, CloseableMathFontFace) -> Unit) {
         listOf(
-            "Lete" to LeteSansMath.load(),
+            "Lete" to conformanceBackend.loadLeteFont(),
             "STIX" to StixTwoMath.load(),
-        ).forEach { (label, font) -> SkiaMathFontFace(font).use { block(label, it) } }
+        ).forEach { (label, font) -> conformanceBackend.openFace(font).use { block(label, it) } }
     }
 
     private class ConstantsFace(

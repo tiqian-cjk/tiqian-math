@@ -1,18 +1,14 @@
 package org.tiqian.math.conformance
 
-import org.tiqian.math.core.MathFaceId
-import org.tiqian.math.core.MathLayoutResult
-import org.tiqian.math.core.MathMode
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
-import org.tiqian.math.font.skia.SkiaMathFontFamily
-import org.tiqian.math.font.skia.testing.TestHostTextProvider
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import org.tiqian.math.core.MathFaceId
+import org.tiqian.math.core.MathLayoutResult
+import org.tiqian.math.core.MathMode
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
 
 /**
  * Zhihu fancy-usage support: LaTeX size declarations, the shared color grammar, MathJax aliases,
@@ -20,13 +16,8 @@ import kotlin.test.assertTrue
  */
 class FancyUsageOracleTest {
     private fun layout(source: String, block: (MathLayoutResult) -> Unit) {
-        SkiaMathFontFamily.loadBundledLete().use { math ->
-            TestHostTextProvider(
-                SkiaMathFontFace(
-                    LeteSansMath.load(),
-                    MathFaceId("fancy-oracle-host"),
-                ),
-            ).use { provider ->
+        conformanceBackend.openBundledLeteFamily().use { math ->
+            conformanceBackend.openHostTextProbe(MathFaceId("fancy-oracle-host")).use { provider ->
                 block(
                     MathLayoutEngine(math, textRunProvider = provider).layout(
                         source,

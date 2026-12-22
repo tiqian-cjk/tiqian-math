@@ -1,15 +1,12 @@
 package org.tiqian.math.conformance
 
-import org.tiqian.math.core.*
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
-import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import org.tiqian.math.core.*
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
 
 /** Same-font XeTeX reproducers live in the two `preview/tectonic/basic-command-oracle*.tex` files. */
 class MathBasicCommandExtensionsTest {
@@ -142,7 +139,7 @@ class MathBasicCommandExtensionsTest {
         assertNear(oracle.gathered.widthPt * PT_TO_PX, displayGather.box.width, "${oracle.label}/gather* width", 0.07f)
     }
 
-    private fun withFaces(block: (Oracle, SkiaMathFontFace) -> Unit) {
+    private fun withFaces(block: (Oracle, CloseableMathFontFace) -> Unit) {
         oracles.forEach { oracle ->
             oracle.face().use { face -> block(oracle, face) }
         }
@@ -157,7 +154,7 @@ class MathBasicCommandExtensionsTest {
     private data class Box(val widthPt: Float, val ascentPt: Float, val descentPt: Float)
     private data class Oracle(
         val label: String,
-        val face: () -> SkiaMathFontFace,
+        val face: () -> CloseableMathFontFace,
         val moduloWidthsPt: List<Float>,
         val substack: Box,
         val smallMatrix: Box,
@@ -170,7 +167,7 @@ class MathBasicCommandExtensionsTest {
         val oracles = listOf(
             Oracle(
                 "Lete",
-                { SkiaMathFontFace(LeteSansMath.load()) },
+                { conformanceBackend.openLeteFace() },
                 listOf(87.48553f, 98.1933f, 108.01611f),
                 Box(49.51578f, 20.5391f, 23.28691f),
                 Box(34.23087f, 20.40005f, 6.90823f),
@@ -179,7 +176,7 @@ class MathBasicCommandExtensionsTest {
             ),
             Oracle(
                 "STIX",
-                { SkiaMathFontFace(StixTwoMath.load()) },
+                { conformanceBackend.openStixFace() },
                 listOf(85.24518f, 95.95294f, 107.79932f),
                 Box(51.14185f, 22.82066f, 19.2514f),
                 Box(33.79243f, 19.4316f, 6.99983f),

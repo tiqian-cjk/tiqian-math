@@ -1,15 +1,11 @@
 package org.tiqian.math.conformance
 
-import org.tiqian.math.core.MathFaceId
-import org.tiqian.math.core.MathMode
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
-import org.tiqian.math.font.skia.SkiaMathFontFamily
-import org.tiqian.math.font.skia.testing.TestHostTextProvider
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
 import java.io.File
 import kotlin.test.Test
+import org.tiqian.math.core.MathFaceId
+import org.tiqian.math.core.MathMode
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
 
 /**
  * Corpus regression sweep over every display formula of the reference Zhihu answer at electronic
@@ -26,13 +22,8 @@ class ZhihuCorpusSweepTest {
         val report = StringBuilder()
         var flagged = 0
         val flaggedSummaries = mutableListOf<String>()
-        SkiaMathFontFamily.loadBundledLete().use { math ->
-            TestHostTextProvider(
-                SkiaMathFontFace(
-                    LeteSansMath.load(),
-                    MathFaceId("sweep-host"),
-                ),
-            ).use { provider ->
+        conformanceBackend.openBundledLeteFamily().use { math ->
+            conformanceBackend.openHostTextProbe(MathFaceId("sweep-host")).use { provider ->
                 corpus.forEachIndexed { index, source ->
                     listOf(48f, 60f).forEach { fontSizePx ->
                         val result = MathLayoutEngine(math, textRunProvider = provider).layout(

@@ -1,19 +1,16 @@
 package org.tiqian.math.conformance
 
-import org.tiqian.math.core.DiagnosticCode
-import org.tiqian.math.core.MathLayoutDecision
-import org.tiqian.math.core.MathMode
-import org.tiqian.math.core.MathStyle
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
-import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import org.tiqian.math.core.DiagnosticCode
+import org.tiqian.math.core.MathLayoutDecision
+import org.tiqian.math.core.MathMode
+import org.tiqian.math.core.MathStyle
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
 
 /**
  * Reviewed Tectonic 0.17.0 / XeTeX box traces at 24bp, exactly 32 CSS pixels at 96dpi.
@@ -222,7 +219,7 @@ class TectonicFractionNoadOracleTest {
     private fun fractionFonts(): List<FractionFontOracle> = listOf(
         FractionFontOracle(
             label = "Lete Sans Math",
-            face = SkiaMathFontFace(LeteSansMath.load()),
+            face = conformanceBackend.openLeteFace(),
             textAxisPx = 8.96f,
             inlineFractionWidthPx = 15.956058f,
             displayFractionWidthPx = 21.428032f,
@@ -247,7 +244,7 @@ class TectonicFractionNoadOracleTest {
         ),
         FractionFontOracle(
             label = "STIX Two Math",
-            face = SkiaMathFontFace(StixTwoMath.load()),
+            face = conformanceBackend.openStixFace(),
             textAxisPx = 8.256f,
             inlineFractionWidthPx = 16.829649f,
             displayFractionWidthPx = 20.948032f,
@@ -274,7 +271,7 @@ class TectonicFractionNoadOracleTest {
 
     private data class FractionFontOracle(
         val label: String,
-        val face: SkiaMathFontFace,
+        val face: CloseableMathFontFace,
         val textAxisPx: Float,
         val inlineFractionWidthPx: Float,
         val displayFractionWidthPx: Float,

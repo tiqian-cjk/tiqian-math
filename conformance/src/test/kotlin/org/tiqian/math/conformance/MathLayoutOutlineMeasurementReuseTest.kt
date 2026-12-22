@@ -1,22 +1,20 @@
 package org.tiqian.math.conformance
 
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import org.tiqian.math.core.MathFaceId
 import org.tiqian.math.core.MathStyle
 import org.tiqian.math.core.SourceRange
 import org.tiqian.math.font.MathFontFace
 import org.tiqian.math.font.MeasuredMathRun
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.MathLayoutOptions
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 class MathLayoutOutlineMeasurementReuseTest {
     @Test
     fun oneLayoutPassMeasuresEachResolvedGlyphStyleAndSizeOnce() {
-        SkiaMathFontFace(LeteSansMath.load()).use { delegate ->
+        conformanceBackend.openLeteFace().use { delegate ->
             val calls = mutableMapOf<OutlineKey, Int>()
             val countingFace = object : MathFontFace by delegate {
                 override fun measureGlyphOutlineBounds(

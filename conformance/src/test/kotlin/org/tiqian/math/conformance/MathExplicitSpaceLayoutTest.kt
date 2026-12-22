@@ -1,22 +1,20 @@
 package org.tiqian.math.conformance
 
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import org.tiqian.math.core.MathAtomClass
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
 import org.tiqian.math.font.stix.StixTwoMath
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.MathLayoutOptions
 import org.tiqian.math.layout.breakIntoLines
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 class MathExplicitSpaceLayoutTest {
     @Test
     fun articleOperatorSpaceIsDiscardedAtWrapButRetainedInsideALine() {
         val source = "\\frac{I}{H}\\;\\approx\\;\\frac{1.8\\times10^{-3}}{7.7}\\;\\approx\\;2.3\\times10^{-4}."
-        listOf(LeteSansMath.load(), StixTwoMath.load()).forEach { bytes ->
-            SkiaMathFontFace(bytes).use { face ->
+        listOf(conformanceBackend.loadLeteFont(), StixTwoMath.load()).forEach { bytes ->
+            conformanceBackend.openFace(bytes).use { face ->
                 for (spaces in listOf("\\;", "\\;\\,")) {
                     val result = MathLayoutEngine(face).layout(source.replace("\\approx\\;", "\\approx$spaces"),
                         MathLayoutOptions(fontSizePx = 36f))
@@ -43,8 +41,8 @@ class MathExplicitSpaceLayoutTest {
 
     @Test
     fun negativeThinSpaceIsAFixedSignedThreeMuKernInBothRealFonts() {
-        listOf(LeteSansMath.load(), StixTwoMath.load()).forEach { bytes ->
-            SkiaMathFontFace(bytes).use { face ->
+        listOf(conformanceBackend.loadLeteFont(), StixTwoMath.load()).forEach { bytes ->
+            conformanceBackend.openFace(bytes).use { face ->
                 val size = 36f
                 val plain = MathLayoutEngine(face).layout("xy", MathLayoutOptions(fontSizePx = size))
                 val kerned = MathLayoutEngine(face).layout("x\\!y", MathLayoutOptions(fontSizePx = size))
@@ -67,7 +65,7 @@ class MathExplicitSpaceLayoutTest {
 
     @Test
     fun explicitGlueDoesNotBecomeANoadOrPreventLeadingBinRepair() {
-        SkiaMathFontFace(LeteSansMath.load()).use { face ->
+        conformanceBackend.openLeteFace().use { face ->
             val result = MathLayoutEngine(face).layout("\\quad+x", MathLayoutOptions(fontSizePx = 36f))
             assertTrue(result.diagnostics.isEmpty(), result.diagnostics.toString())
             val repair = result.decisions.single { it.name == "TeXBinaryAtomReclassification" }
@@ -81,7 +79,7 @@ class MathExplicitSpaceLayoutTest {
 
     @Test
     fun explicitGlueBetweenOrdAndBinPreservesTheRealNoadAdjacency() {
-        SkiaMathFontFace(LeteSansMath.load()).use { face ->
+        conformanceBackend.openLeteFace().use { face ->
             val result = MathLayoutEngine(face).layout("a\\quad+b", MathLayoutOptions(fontSizePx = 36f))
             assertTrue(result.diagnostics.isEmpty(), result.diagnostics.toString())
             assertEquals(MathAtomClass.Binary, result.fragments[2].atomClass)

@@ -1,19 +1,5 @@
 package org.tiqian.math.conformance
 
-import org.tiqian.math.core.*
-import org.tiqian.math.font.MathFontFace
-import org.tiqian.math.font.MathSymbolGlyphRequest
-import org.tiqian.math.font.ResolvedMathSymbolWithRequiredGlyph
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
-import org.tiqian.math.font.skia.SkiaMathFontFamily
-import org.tiqian.math.font.skia.SkiaMathTextRunProvider
-import org.tiqian.math.font.skia.formulaCapabilityEngine
-import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.layout.MathFormulaCapabilityResult
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
-import org.tiqian.math.layout.constructionPaintOwnershipDiagnostics
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.test.Test
@@ -21,6 +7,14 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import org.tiqian.math.core.*
+import org.tiqian.math.font.MathFontFace
+import org.tiqian.math.font.MathSymbolGlyphRequest
+import org.tiqian.math.font.ResolvedMathSymbolWithRequiredGlyph
+import org.tiqian.math.layout.MathFormulaCapabilityResult
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
+import org.tiqian.math.layout.constructionPaintOwnershipDiagnostics
 
 /** Reproducer: `preview/tectonic/remaining-command-oracle.tex`, Tectonic 0.17.0 at 24bp. */
 class TectonicRemainingCommandsOracleTest {
@@ -263,7 +257,7 @@ class TectonicRemainingCommandsOracleTest {
 
     @Test
     fun missingOverlayInTheSelectedNucleusFaceCannotSilentlyResolveFromAnotherFace() {
-        SkiaMathFontFace(LeteSansMath.load()).use { real ->
+        conformanceBackend.openLeteFace().use { real ->
             val result = MathLayoutEngine(MissingNotAccentFace(real)).layout("\\not p", options())
             assertTrue(result.diagnostics.any { it.code == DiagnosticCode.MissingGlyph }, result.debugDump)
             assertEquals(1, result.box.glyphs.size, result.debugDump)
@@ -280,7 +274,7 @@ class TectonicRemainingCommandsOracleTest {
         oracles.forEach { oracle ->
             oracle.faceFactory().use { face ->
                 val ready = assertIs<MathFormulaCapabilityResult.Ready>(
-                    face.formulaCapabilityEngine().evaluate(
+                    face.conformanceCapabilityEngine().evaluate(
                         source,
                         options().copy(mode = MathMode.Display, initialStyle = MathStyle.Display),
                     ),
@@ -308,17 +302,17 @@ class TectonicRemainingCommandsOracleTest {
         val source = "\\begin{align} P_{\\text{blue}>0.5}=\\sum_{i=\\frac{A}{2}+1}^{A}" +
             "\\sum_{j=0}^{a}\\left(\\frac12\\right)^{a}{a\\choose j}" +
             "(0.8)^{A-a-i+j}(0.2)^{i-j}{A-a\\choose i-j} \\end{align}"
-        SkiaMathTextRunProvider.fromBytes(
+        conformanceBackend.openSingleFaceTextProvider(
             faceId = MathFaceId("pandora-article-host-text"),
-            fontBytes = LeteSansMath.loadBytes(),
+            fontBytes = conformanceBackend.loadLeteBytes(),
         ).use { textProvider ->
             listOf(
-                "Lete" to { SkiaMathFontFace(LeteSansMath.load()) },
-                "STIX" to { SkiaMathFontFace(StixTwoMath.load()) },
+                "Lete" to { conformanceBackend.openLeteFace() },
+                "STIX" to { conformanceBackend.openStixFace() },
             ).forEach { (label, factory) ->
                 factory().use { face ->
                     val ready = assertIs<MathFormulaCapabilityResult.Ready>(
-                        face.formulaCapabilityEngine(textProvider).evaluate(
+                        face.conformanceCapabilityEngine(textProvider).evaluate(
                             source,
                             options().copy(mode = MathMode.Display, initialStyle = MathStyle.Display),
                         ),
@@ -544,14 +538,14 @@ class TectonicRemainingCommandsOracleTest {
 
     @Test
     fun textbfRequestsHostBoldWhileLegacyBfUsesTheMathVersionAxis() {
-        SkiaMathTextRunProvider.fromBytes(
+        conformanceBackend.openSingleFaceTextProvider(
             MathFaceId("remaining-host-bold"),
-            LeteSansMath.loadBoldBytes(),
+            conformanceBackend.loadLeteBoldBytes(),
             MathFontWeight.Bold,
         ).use { text ->
             listOf(
-                "Lete" to { SkiaMathFontFace(LeteSansMath.load()) },
-                "STIX" to { SkiaMathFontFace(StixTwoMath.load()) },
+                "Lete" to { conformanceBackend.openLeteFace() },
+                "STIX" to { conformanceBackend.openStixFace() },
             ).forEach { (label, factory) ->
                 factory().use { face ->
                     val result = MathLayoutEngine(face, textRunProvider = text).layout("\\textbf{1}", options())
@@ -563,7 +557,7 @@ class TectonicRemainingCommandsOracleTest {
             }
         }
 
-        SkiaMathFontFamily.loadBundledLete().use { family ->
+        conformanceBackend.openBundledLeteFamily().use { family ->
             val result = MathLayoutEngine(family).layout("\\bf{0}", options())
             assertTrue(result.diagnostics.isEmpty(), result.diagnostics.toString())
             val normal = MathLayoutEngine(family).layout("0", options())
@@ -616,7 +610,7 @@ class TectonicRemainingCommandsOracleTest {
 
     private data class Box(val widthPt: Float, val ascentPt: Float, val descentPt: Float)
 
-    private class MissingNotAccentFace(private val delegate: SkiaMathFontFace) : MathFontFace by delegate {
+    private class MissingNotAccentFace(private val delegate: CloseableMathFontFace) : MathFontFace by delegate {
         override val mathFont = delegate.mathFont.copy(
             characterGlyphs = delegate.mathFont.characterGlyphs - 0x0338,
         )
@@ -649,7 +643,7 @@ class TectonicRemainingCommandsOracleTest {
 
     private data class Oracle(
         val label: String,
-        val faceFactory: () -> SkiaMathFontFace,
+        val faceFactory: () -> CloseableMathFontFace,
         val atop: Box,
         val choose: Box,
         val chooseDisplay: Box,
@@ -677,7 +671,7 @@ class TectonicRemainingCommandsOracleTest {
         val oracles = listOf(
             Oracle(
                 "Lete",
-                { SkiaMathFontFace(LeteSansMath.load()) },
+                { conformanceBackend.openLeteFace() },
                 Box(12.01186f, 19.5092f, 11.68246f),
                 Box(28.88387f, 26.58403f, 13.09221f),
                 Box(33.0033f, 26.58403f, 17.03342f),
@@ -700,7 +694,7 @@ class TectonicRemainingCommandsOracleTest {
             ),
             Oracle(
                 "STIX",
-                { SkiaMathFontFace(StixTwoMath.load()) },
+                { conformanceBackend.openStixFace() },
                 Box(11.75891f, 19.40083f, 14.29651f),
                 Box(28.82364f, 23.39204f, 14.29651f),
                 Box(32.83467f, 26.95834f, 15.70831f),

@@ -1,23 +1,19 @@
 package org.tiqian.math.conformance
 
-import org.tiqian.math.core.DiagnosticCode
-import org.tiqian.math.core.MathAlphabet
-import org.tiqian.math.core.MathMode
-import org.tiqian.math.core.SourceRange
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
-import org.tiqian.math.font.skia.formulaCapabilityEngine
-import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.layout.MathFormulaCapabilityCategory
-import org.tiqian.math.layout.MathFormulaCapabilityResult
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
+import org.tiqian.math.core.DiagnosticCode
+import org.tiqian.math.core.MathAlphabet
+import org.tiqian.math.core.MathMode
+import org.tiqian.math.core.SourceRange
+import org.tiqian.math.layout.MathFormulaCapabilityCategory
+import org.tiqian.math.layout.MathFormulaCapabilityResult
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
 
 class MathOperatorNameAndVersionTest {
     @Test
@@ -102,7 +98,7 @@ class MathOperatorNameAndVersionTest {
         )
         assertTrue(boldLambda.decisions.any { it.name == "TeXMathVersionScope" }, label)
         assertIs<MathFormulaCapabilityResult.Ready>(
-            face.formulaCapabilityEngine().evaluate("\\boldsymbol{\\lambda}"),
+            face.conformanceCapabilityEngine().evaluate("\\boldsymbol{\\lambda}"),
             label,
         )
 
@@ -120,7 +116,7 @@ class MathOperatorNameAndVersionTest {
             val lowLevel = engine.layout(source, MathLayoutOptions(fontSizePx = 40f))
             assertTrue(lowLevel.diagnostics.any { it.code == DiagnosticCode.UnsupportedMathAlphabet }, "$label/$source")
             val fallback = assertIs<MathFormulaCapabilityResult.FallbackRequired>(
-                face.formulaCapabilityEngine().evaluate(source),
+                face.conformanceCapabilityEngine().evaluate(source),
                 "$label/$source",
             )
             assertTrue(
@@ -157,7 +153,7 @@ class MathOperatorNameAndVersionTest {
             val commandDecision = command.decisions.single { it.name == "TeXMathSymbolResolution" }
             assertEquals(case.alphabet.name, directDecision.details["declaredAlphabet"], case.command)
             assertEquals(commandDecision.details["backendScalar"], directDecision.details["backendScalar"], case.command)
-            assertIs<MathFormulaCapabilityResult.Ready>(face.formulaCapabilityEngine().evaluate(directSource), label)
+            assertIs<MathFormulaCapabilityResult.Ready>(face.conformanceCapabilityEngine().evaluate(directSource), label)
         }
     }
 }
@@ -168,9 +164,9 @@ private data class StyledCase(
     val alphabet: MathAlphabet,
 )
 
-private inline fun withSemanticFaces(block: (String, SkiaMathFontFace) -> Unit) {
-    SkiaMathFontFace(LeteSansMath.load()).use { block("Lete", it) }
-    SkiaMathFontFace(StixTwoMath.load()).use { block("STIX", it) }
+private inline fun withSemanticFaces(block: (String, CloseableMathFontFace) -> Unit) {
+    conformanceBackend.openLeteFace().use { block("Lete", it) }
+    conformanceBackend.openStixFace().use { block("STIX", it) }
 }
 
 private fun assertNear(expected: Float, actual: Float, label: String, epsilon: Float = 0.02f) {

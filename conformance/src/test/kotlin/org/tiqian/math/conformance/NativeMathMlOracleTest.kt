@@ -1,30 +1,28 @@
 package org.tiqian.math.conformance
 
-import org.tiqian.math.core.MathLayoutResult
-import org.tiqian.math.core.SourceRange
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
-import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import org.tiqian.math.core.MathLayoutResult
+import org.tiqian.math.core.SourceRange
+import org.tiqian.math.font.stix.StixTwoMath
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
 
 class NativeMathMlOracleTest {
     @Test
     fun reviewedSameFontChromeMathMlGeometryIsAnActiveOracle() {
         val rows = readOracle()
         val faces = mapOf(
-            "Lete Sans Math" to LeteSansMath.load(),
+            "Lete Sans Math" to conformanceBackend.loadLeteFont(),
             "STIX Two Math" to StixTwoMath.load(),
         )
         assertEquals(faces.keys, rows.map { it.font }.toSet())
 
         faces.forEach { (fontName, font) ->
-            SkiaMathFontFace(font).use { face ->
+            conformanceBackend.openFace(font).use { face ->
                 val engine = MathLayoutEngine(face)
                 rows.filter { it.font == fontName }.forEach { oracle ->
                     when (oracle.case) {

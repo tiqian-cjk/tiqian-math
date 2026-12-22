@@ -1,18 +1,16 @@
 package org.tiqian.math.conformance
 
-import org.tiqian.math.core.MathRect
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
-import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.layout.MathLayoutEngine
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import org.tiqian.math.core.MathRect
+import org.tiqian.math.font.stix.StixTwoMath
+import org.tiqian.math.layout.MathLayoutEngine
 
 class StructuralGeometrySnapshotTest {
     @Test
     fun snapshotExcludesReportedPaintAndHostReserveButDetectsPlacementChanges() {
-        for (font in listOf(LeteSansMath.load(), StixTwoMath.load())) SkiaMathFontFace(font).use { face ->
+        for (font in listOf(conformanceBackend.loadLeteFont(), StixTwoMath.load())) conformanceBackend.openFace(font).use { face ->
             val result = MathLayoutEngine(face).layout("\\int_0^1+\\frac{a}{b}")
             val expected = structuralGeometrySnapshot(result)
             fun MathRect.padded() = MathRect(left - 2f, top - 3f, right + 4f, bottom + 5f)

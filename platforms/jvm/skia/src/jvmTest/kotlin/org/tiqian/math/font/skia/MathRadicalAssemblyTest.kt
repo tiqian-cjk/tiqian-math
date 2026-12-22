@@ -30,7 +30,7 @@ import org.tiqian.math.font.opentype.MathGlyphVariant
 import org.tiqian.math.font.opentype.MathVerticalAssemblyPolicy
 import org.tiqian.math.font.opentype.OpenTypeMathConstants
 import org.tiqian.math.font.opentype.OpenTypeMathFont
-import org.tiqian.math.font.skia.testing.verticalConstructionForTest
+import org.tiqian.math.font.testing.verticalConstructionForTest
 import org.tiqian.math.font.stix.StixTwoMath
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.MathLayoutOptions

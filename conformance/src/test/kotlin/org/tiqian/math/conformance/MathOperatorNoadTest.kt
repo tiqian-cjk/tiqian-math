@@ -1,5 +1,10 @@
 package org.tiqian.math.conformance
 
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 import org.tiqian.math.core.DiagnosticCode
 import org.tiqian.math.core.MathLargeOperatorIdentity
 import org.tiqian.math.core.MathLayoutDecision
@@ -20,17 +25,10 @@ import org.tiqian.math.font.opentype.MathGlyphConstruction
 import org.tiqian.math.font.opentype.MathGlyphVariant
 import org.tiqian.math.font.opentype.OpenTypeMathConstants
 import org.tiqian.math.font.opentype.OpenTypeMathFont
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
-import org.tiqian.math.font.skia.testing.verticalConstructionForTest
 import org.tiqian.math.font.stix.StixTwoMath
+import org.tiqian.math.font.testing.verticalConstructionForTest
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.MathLayoutOptions
-import kotlin.math.abs
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
 
 class MathOperatorNoadTest {
     @Test
@@ -174,7 +172,7 @@ class MathOperatorNoadTest {
 
     @Test
     fun extremeFixtureProvesEachNamedLimitConstantControlsItsOwnConstraint() {
-        SkiaMathFontFace(LeteSansMath.load()).use { delegate ->
+        conformanceBackend.openLeteFace().use { delegate ->
             val zero = delegate.mathFont.constants.copy(
                 upperLimitGapMin = 0,
                 upperLimitBaselineRiseMin = 0,
@@ -203,7 +201,7 @@ class MathOperatorNoadTest {
 
     @Test
     fun glyphAssemblyItalicCorrectionDrivesStackedLimitSkew() {
-        SkiaMathFontFace(LeteSansMath.load()).use { delegate ->
+        conformanceBackend.openLeteFace().use { delegate ->
             val size = 40f
             val baseGlyph = assertNotNull(
                 delegate.resolveOperator(
@@ -256,7 +254,7 @@ class MathOperatorNoadTest {
 
     @Test
     fun displayedLimitSkewChangesOnlyVisualExtentsNotLogicalWidth() {
-        SkiaMathFontFace(LeteSansMath.load()).use { face ->
+        conformanceBackend.openLeteFace().use { face ->
             val engine = MathLayoutEngine(face)
             val narrow = engine.layout(
                 "\\int\\limits_0^1",
@@ -310,7 +308,7 @@ class MathOperatorNoadTest {
 
     @Test
     fun displayOperatorTargetIncludesFiveQuartersOfNormalGlyphLikeXeTeX() {
-        SkiaMathFontFace(LeteSansMath.load()).use { delegate ->
+        conformanceBackend.openLeteFace().use { delegate ->
             val size = 40f
             val range = SourceRange(0, 4)
             val operatorGlyph = assertNotNull(
@@ -353,7 +351,7 @@ class MathOperatorNoadTest {
 
     @Test
     fun heterogeneousAssemblyGlyphBottomsFollowAdvanceOffsets() {
-        SkiaMathFontFace(LeteSansMath.load()).use { delegate ->
+        conformanceBackend.openLeteFace().use { delegate ->
             val size = 40f
             val range = SourceRange(0, 4)
             val operatorGlyph = assertNotNull(
@@ -492,7 +490,7 @@ class MathOperatorNoadTest {
     }
 
     private fun limitDecision(
-        delegate: SkiaMathFontFace,
+        delegate: CloseableMathFontFace,
         constants: OpenTypeMathConstants,
         size: Float,
     ): MathLayoutDecision = MathLayoutEngine(
@@ -504,7 +502,7 @@ class MathOperatorNoadTest {
 }
 
 private class OperatorOverrideFace(
-    private val delegate: SkiaMathFontFace,
+    private val delegate: CloseableMathFontFace,
     override val mathFont: OpenTypeMathFont,
 ) : MathFontFace {
     override fun resolveSymbol(request: MathSymbolGlyphRequest, fontSizePx: Float): ResolvedMathSymbol =
@@ -549,11 +547,11 @@ private fun org.tiqian.math.core.MathLayoutResult.limitDecision(): MathLayoutDec
 private fun MathLayoutDecision.float(name: String): Float =
     checkNotNull(details[name]) { "$name is absent from $this" }.toFloat()
 
-private inline fun withOperatorFaces(block: (String, SkiaMathFontFace) -> Unit) {
+private inline fun withOperatorFaces(block: (String, CloseableMathFontFace) -> Unit) {
     listOf(
-        "Lete Sans Math" to LeteSansMath.load(),
+        "Lete Sans Math" to conformanceBackend.loadLeteFont(),
         "STIX Two Math" to StixTwoMath.load(),
-    ).forEach { (label, font) -> SkiaMathFontFace(font).use { block(label, it) } }
+    ).forEach { (label, font) -> conformanceBackend.openFace(font).use { block(label, it) } }
 }
 
 private fun assertNear(expected: Float, actual: Float, message: String) {

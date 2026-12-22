@@ -1,17 +1,14 @@
 package org.tiqian.math.conformance
 
-import org.tiqian.math.core.MathLayoutResult
-import org.tiqian.math.core.MathMode
-import org.tiqian.math.core.MathStyle
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
-import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import org.tiqian.math.core.MathLayoutResult
+import org.tiqian.math.core.MathMode
+import org.tiqian.math.core.MathStyle
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
 
 /**
  * Reviewed Tectonic 0.17.0/XeTeX `showbox` traces at 24bp (32 CSS px). The reproducers
@@ -96,7 +93,7 @@ class TectonicDelimiterNoadOracleTest {
     private fun oracles() = listOf(
         DelimiterFontOracle(
             "Lete Sans Math",
-            SkiaMathFontFace(LeteSansMath.load()),
+            conformanceBackend.openLeteFace(),
             listOf(
                 Case("normal", "\\left(x\\right)", 28.93210f, 17.87549f, 4.38367f, listOf(9u, 3650u, 10u), listOf(0f, 10.080002f, 28.352009f), listOf(0f, 0f)),
                 Case("ordinary-b", "\\left(b\\right)", 28.90799f, 17.87549f, 4.38367f, listOf(9u, 3629u, 10u), emptyList(), listOf(0f, 0f)),
@@ -127,7 +124,7 @@ class TectonicDelimiterNoadOracleTest {
         ),
         DelimiterFontOracle(
             "STIX Two Math",
-            SkiaMathFontFace(StixTwoMath.load()),
+            conformanceBackend.openStixFace(),
             listOf(
                 Case("normal", "\\left(x\\right)", 30.90747f, 17.44182f, 5.01006f, listOf(1064u, 3354u, 1065u), listOf(0f, 11.424f, 29.632f), listOf(0.384f, 0.384f)),
                 Case("ordinary-b", "\\left(b\\right)", 29.79933f, 17.44182f, 5.01006f, listOf(1064u, 3327u, 1065u), emptyList(), listOf(0.384f, 0.384f)),
@@ -160,7 +157,7 @@ class TectonicDelimiterNoadOracleTest {
 
     private data class DelimiterFontOracle(
         val label: String,
-        val face: SkiaMathFontFace,
+        val face: CloseableMathFontFace,
         val cases: List<Case>,
     )
 

@@ -1,18 +1,15 @@
 package org.tiqian.math.conformance
 
-import org.tiqian.math.core.MathLayoutDecision
-import org.tiqian.math.core.MathMode
-import org.tiqian.math.core.SourceRange
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
-import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import org.tiqian.math.core.MathLayoutDecision
+import org.tiqian.math.core.MathMode
+import org.tiqian.math.core.SourceRange
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
 
 /**
  * Reviewed Tectonic 0.17.0 / XeTeX `showbox` traces at 24bp, exactly 32 CSS px
@@ -194,7 +191,7 @@ class TectonicOperatorSideScriptOracleTest {
     private fun operatorFonts(): List<OperatorFontOracle> = listOf(
         OperatorFontOracle(
             label = "Lete Sans Math",
-            face = SkiaMathFontFace(LeteSansMath.load()),
+            face = conformanceBackend.openLeteFace(),
             traces = listOf(
                 operatorTrace("int", MathMode.Inline, 14.21310f, 9.39511f, -13.34099f, 10.23790f,
                     BoxPt(24.49365f, 25.48236f, 6.86494f), BoxPt(19.67566f, 20.35675f, 10.37280f), BoxPt(24.49365f, 25.48236f, 10.37280f)),
@@ -214,7 +211,7 @@ class TectonicOperatorSideScriptOracleTest {
         ),
         OperatorFontOracle(
             label = "STIX Two Math",
-            face = SkiaMathFontFace(StixTwoMath.load()),
+            face = conformanceBackend.openStixFace(),
             traces = listOf(
                 operatorTrace("int", MathMode.Inline, 16.47755f, 10.93686f, -13.81586f, 7.96136f,
                     BoxPt(25.56082f, 25.06348f, 5.26300f), BoxPt(21.21740f, 17.69476f, 8.18059f), BoxPt(25.56082f, 25.06348f, 8.18059f)),
@@ -273,7 +270,7 @@ class TectonicOperatorSideScriptOracleTest {
 
 private data class OperatorFontOracle(
     val label: String,
-    val face: SkiaMathFontFace,
+    val face: CloseableMathFontFace,
     val traces: List<OperatorTrace>,
     val ordinary: ScriptNucleusTrace,
     val compound: ScriptNucleusTrace,

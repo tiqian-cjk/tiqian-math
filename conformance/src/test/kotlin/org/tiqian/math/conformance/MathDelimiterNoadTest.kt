@@ -1,18 +1,15 @@
 package org.tiqian.math.conformance
 
-import org.tiqian.math.core.DiagnosticCode
-import org.tiqian.math.core.MathConstructionPaintKind
-import org.tiqian.math.core.MathMode
-import org.tiqian.math.font.MathFontFace
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
-import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import org.tiqian.math.core.DiagnosticCode
+import org.tiqian.math.core.MathConstructionPaintKind
+import org.tiqian.math.core.MathMode
+import org.tiqian.math.font.MathFontFace
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
 
 class MathDelimiterNoadTest {
     @Test
@@ -47,7 +44,7 @@ class MathDelimiterNoadTest {
 
     @Test
     fun unavailableConstructionDiagnosesAndKeepsTheNormalGlyphVisible() {
-        SkiaMathFontFace(LeteSansMath.load()).use { realFace ->
+        conformanceBackend.openLeteFace().use { realFace ->
             val face = object : MathFontFace by realFace {
                 override val mathFont = realFace.mathFont.copy(verticalConstructions = emptyMap())
             }
@@ -154,8 +151,8 @@ class MathDelimiterNoadTest {
     }
 
     private fun delimiterFaces() = listOf(
-        "Lete Sans Math" to SkiaMathFontFace(LeteSansMath.load()),
-        "STIX Two Math" to SkiaMathFontFace(StixTwoMath.load()),
+        "Lete Sans Math" to conformanceBackend.openLeteFace(),
+        "STIX Two Math" to conformanceBackend.openStixFace(),
     )
 
     private fun tectonicOptions(mode: MathMode = MathMode.Inline) = MathLayoutOptions(

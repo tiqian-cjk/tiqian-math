@@ -1,4 +1,4 @@
-package org.tiqian.math.font.skia.testing
+package org.tiqian.math.font.testing
 
 import org.tiqian.math.core.MathResourceLimits
 import org.tiqian.math.core.MathStyle
