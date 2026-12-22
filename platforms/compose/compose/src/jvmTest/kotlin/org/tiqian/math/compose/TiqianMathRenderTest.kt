@@ -431,7 +431,7 @@ class TiqianMathRenderTest {
         var regular: MathLayoutResult? = null
         var bold: MathLayoutResult? = null
         SkiaMathFontFamily.loadBundledLete().use { regularFamily ->
-            val boldFamily = regularFamily.selectWeight(MathFontWeight.Bold) as SkiaMathFontFamily
+            val boldFamily = regularFamily.selectWeight(MathFontWeight.Bold)
             ComposeTestHostTextProvider(
                 SkiaMathFontFace(
                     LeteSansMath.load(),

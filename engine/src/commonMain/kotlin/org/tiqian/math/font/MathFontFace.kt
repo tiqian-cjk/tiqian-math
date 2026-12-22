@@ -181,4 +181,6 @@ interface MathFontFace {
 }
 
 /** Math face whose platform module can preflight and replay every accepted placement. */
-interface MathReplayableFontFace : MathFontFace
+interface MathReplayableFontFace : MathFontFace {
+    override fun selectWeight(weight: MathFontWeight): MathReplayableFontFace = this
+}

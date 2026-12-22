@@ -10,7 +10,9 @@ import org.tiqian.math.font.opentype.OpenTypeMathFont
 import org.tiqian.math.font.stix.StixTwoMath
 import org.tiqian.math.layout.MathFormulaCapabilityEngine
 
-interface CloseableMathFontFace : MathReplayableFontFace, AutoCloseable
+interface CloseableMathFontFace : MathReplayableFontFace, AutoCloseable {
+    override fun selectWeight(weight: MathFontWeight): CloseableMathFontFace
+}
 
 interface CloseableMathTextRunProvider : MathTextRunProvider, AutoCloseable {
     val faceId: MathFaceId

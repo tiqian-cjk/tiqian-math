@@ -50,8 +50,7 @@ class TiqianMathFormulaPreparer internal constructor(
         require(fontSizePx.isFinite() && fontSizePx > 0f) { "fontSizePx must be finite and positive" }
         val requestedWeight = MathFontWeight.nearest(fontWeight)
         val face = faces.getOrPut(requestedWeight) {
-            familyFace.selectWeight(requestedWeight) as? MathReplayableFontFace
-                ?: error("Selected math weight is not Compose-replayable")
+            familyFace.selectWeight(requestedWeight)
         }
         val engine = engines.getOrPut(requestedWeight) {
             platformFormulaCapabilityEngine(face, textRunProvider)

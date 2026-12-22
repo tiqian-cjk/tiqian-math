@@ -21,7 +21,7 @@ class MathFontFamilyFallbackTest {
     @Test
     fun bundledLeteResolvesRequestedWeightAndFallsBackWholeMathAtomToRegular() {
         SkiaMathFontFamily.loadBundledLete().use { regular ->
-            val bold = regular.selectWeight(MathFontWeight.Bold) as SkiaMathFontFamily
+            val bold = regular.selectWeight(MathFontWeight.Bold)
             val regularX = MathLayoutEngine(regular).layout("x", MathLayoutOptions(fontSizePx = 32f)).box.glyphs.single()
             val boldX = MathLayoutEngine(bold).layout("x", MathLayoutOptions(fontSizePx = 32f)).box.glyphs.single()
             assertEquals(MathFaceId("lete-sans-math-regular"), regularX.faceId)
@@ -44,7 +44,7 @@ class MathFontFamilyFallbackTest {
     @Test
     fun requiredCompanionGlyphFallsBackTheWholeMathAtomToOneFace() {
         SkiaMathFontFamily.loadBundledLete().use { regular ->
-            val bold = regular.selectWeight(MathFontWeight.Bold) as SkiaMathFontFamily
+            val bold = regular.selectWeight(MathFontWeight.Bold)
             val resolved = bold.resolveSymbolWithRequiredGlyph(
                 request = MathSymbolGlyphRequest(
                     identity = MathSymbolIdentity.Literal('x'.code),
@@ -127,7 +127,7 @@ class MathFontFamilyFallbackTest {
     @Test
     fun hostTextProviderOwnsCjkRunsAtTheActualMathStyleSizeAndMissingProviderBlocks() {
         SkiaMathFontFamily.loadBundledLete().use { regular ->
-            val bold = regular.selectWeight(MathFontWeight.Bold) as SkiaMathFontFamily
+            val bold = regular.selectWeight(MathFontWeight.Bold)
             listOf(regular to MathFontWeight.Regular, bold to MathFontWeight.Bold).forEach { (face, weight) ->
                 val providerFace = SkiaMathFontFace(
                     LeteSansMath.load(),
@@ -270,7 +270,7 @@ class MathFontFamilyFallbackTest {
     @Test
     fun stretchConstructionKeepsOneMathFaceForConstantsGlyphsAndPaintOwnership() {
         SkiaMathFontFamily.loadBundledLete().use { regular ->
-            val bold = regular.selectWeight(MathFontWeight.Bold) as SkiaMathFontFamily
+            val bold = regular.selectWeight(MathFontWeight.Bold)
             val result = MathLayoutEngine(bold).layout(
                 "\\sqrt{\\frac{\\frac{a}{b}}{\\frac{c}{d}}}+\\left(\\frac{a}{b}\\right)",
                 MathLayoutOptions(MathMode.Display, 48f),

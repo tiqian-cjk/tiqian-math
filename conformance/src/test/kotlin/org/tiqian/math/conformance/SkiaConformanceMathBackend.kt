@@ -52,12 +52,17 @@ internal object SkiaConformanceMathBackend : ConformanceMathBackend {
 private class CloseableSkiaFace(
     private val delegate: SkiaMathFontFace,
 ) : CloseableMathFontFace, MathReplayableFontFace by delegate, SkiaReplayCatalog by delegate {
+    override fun selectWeight(weight: MathFontWeight): CloseableMathFontFace = this
+
     override fun close() = delegate.close()
 }
 
 private class CloseableSkiaFamily(
     private val delegate: SkiaMathFontFamily,
 ) : CloseableMathFontFace, MathReplayableFontFace by delegate, SkiaReplayCatalog by delegate {
+    override fun selectWeight(weight: MathFontWeight): CloseableMathFontFace =
+        if (weight == delegate.requestedWeight) this else CloseableSkiaFamily(delegate.selectWeight(weight))
+
     override fun close() = delegate.close()
 }
 
