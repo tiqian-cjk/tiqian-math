@@ -1,5 +1,9 @@
 package org.tiqian.math.conformance
 
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import org.tiqian.math.core.MathLayoutDecision
 import org.tiqian.math.core.MathMode
 import org.tiqian.math.core.MathStyle
@@ -13,15 +17,9 @@ import org.tiqian.math.font.ResolvedMathOperator
 import org.tiqian.math.font.ResolvedMathSymbol
 import org.tiqian.math.font.ResolvedMathSymbolRun
 import org.tiqian.math.font.opentype.OpenTypeMathFont
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
 import org.tiqian.math.font.stix.StixTwoMath
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.MathLayoutOptions
-import kotlin.math.abs
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 class MathSideScriptInkPlacementTest {
     @Test
@@ -257,7 +255,7 @@ private data class ReserveCase(
 )
 
 private class SideScriptOverrideFace(
-    private val delegate: SkiaMathFontFace,
+    private val delegate: CloseableMathFontFace,
     override val mathFont: OpenTypeMathFont,
 ) : MathFontFace {
     override fun resolveSymbol(request: MathSymbolGlyphRequest, fontSizePx: Float): ResolvedMathSymbol =
@@ -307,11 +305,11 @@ private class SideScriptOverrideFace(
         delegate.measureOutlineConstructionGlyph(glyphId, fontSizePx, style, sourceRange)
 }
 
-private inline fun withSideScriptFaces(block: (String, SkiaMathFontFace) -> Unit) {
+private inline fun withSideScriptFaces(block: (String, CloseableMathFontFace) -> Unit) {
     listOf(
-        "Lete Sans Math" to LeteSansMath.load(),
+        "Lete Sans Math" to conformanceBackend.loadLeteFont(),
         "STIX Two Math" to StixTwoMath.load(),
-    ).forEach { (label, font) -> SkiaMathFontFace(font).use { block(label, it) } }
+    ).forEach { (label, font) -> conformanceBackend.openFace(font).use { block(label, it) } }
 }
 
 private fun org.tiqian.math.core.MathLayoutResult.scriptDecision(style: MathStyle): MathLayoutDecision =

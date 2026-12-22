@@ -1,21 +1,19 @@
 package org.tiqian.math.conformance
 
-import org.tiqian.math.core.*
-import org.tiqian.math.font.opentype.OpenTypeMathFont
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
-import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import org.tiqian.math.core.*
+import org.tiqian.math.font.opentype.OpenTypeMathFont
+import org.tiqian.math.font.stix.StixTwoMath
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
 
 class MathBboxLayoutTest {
     @Test
     fun paddingAndSolidBorderPreserveTheInnerMathGeometryForBothFonts() {
         fonts.forEach { (label, font) ->
-            SkiaMathFontFace(font).use { face ->
+            conformanceBackend.openFace(font).use { face ->
                 val bare = MathLayoutEngine(face).layout("x^2+\\sqrt{y}", options)
                 val boxed = MathLayoutEngine(face).layout(
                     "\\bbox[5px,border:1px solid red]{x^2+\\sqrt{y}}",
@@ -47,7 +45,7 @@ class MathBboxLayoutTest {
     @Test
     fun backgroundPaintsBehindTheMathAndCssBorderWithoutStyleRemainsInvisible() {
         fonts.forEach { (label, font) ->
-            SkiaMathFontFace(font).use { face ->
+            conformanceBackend.openFace(font).use { face ->
                 val bare = MathLayoutEngine(face).layout("x", options)
                 val boxed = MathLayoutEngine(face).layout("\\bbox[#CAF,20px,border:1px]{x}", options)
                 assertTrue(boxed.diagnostics.isEmpty(), "$label: ${boxed.diagnostics}")
@@ -67,10 +65,10 @@ class MathBboxLayoutTest {
 
     @Test
     fun emMuAndExResolveAtTheActualEightStyleFontSize() {
-        assertEquals(450, LeteSansMath.load().xHeight, "repository Lete OS/2.sxHeight")
+        assertEquals(450, conformanceBackend.loadLeteFont().xHeight, "repository Lete OS/2.sxHeight")
         assertEquals(473, StixTwoMath.load().xHeight, "repository STIX OS/2.sxHeight")
         fonts.forEach { (label, font) ->
-            SkiaMathFontFace(font).use { face ->
+            conformanceBackend.openFace(font).use { face ->
                 val engine = MathLayoutEngine(face)
                 val script = engine.layout("x^{\\bbox[1em]{y}}", options)
                 val bbox = script.decisions.single { it.name == "MathJaxBboxExtension" }
@@ -91,7 +89,7 @@ class MathBboxLayoutTest {
     @Test
     fun bboxCompletesAContainedAlignEnvironmentAsOneReplayableBox() {
         fonts.forEach { (label, font) ->
-            SkiaMathFontFace(font).use { face ->
+            conformanceBackend.openFace(font).use { face ->
                 val result = MathLayoutEngine(face).layout(
                     "\\bbox[5px,border:1px solid blue]{\\begin{align}a&=b\\\\c&=d\\end{align}}",
                     MathLayoutOptions(mode = MathMode.Display, fontSizePx = 32f),
@@ -110,7 +108,7 @@ class MathBboxLayoutTest {
         val options = MathLayoutOptions(mode = MathMode.Inline, fontSizePx = 32f)
         const val epsilon = 0.02f
         val fonts: List<Pair<String, OpenTypeMathFont>> = listOf(
-            "Lete" to LeteSansMath.load(),
+            "Lete" to conformanceBackend.loadLeteFont(),
             "STIX" to StixTwoMath.load(),
         )
     }

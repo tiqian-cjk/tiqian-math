@@ -1,14 +1,13 @@
 package org.tiqian.math.conformance
 
-import org.tiqian.math.core.MathFaceId
-import org.tiqian.math.core.MathMode
-import org.tiqian.math.core.MathPaintColor
-import org.tiqian.math.font.skia.SkiaMathFontFamily
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import org.tiqian.math.core.MathFaceId
+import org.tiqian.math.core.MathMode
+import org.tiqian.math.core.MathPaintColor
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
 
 /**
  * Geometry oracles for the Zhihu pixel-art trio: `\rule` boxes with px units carry the active
@@ -16,7 +15,7 @@ import kotlin.test.assertTrue
  * column shape (nested rlap chains) lays out to columns-times-strip-width with no diagnostics.
  */
 class PixelArtLayoutOracleTest {
-    private fun layout(source: String) = SkiaMathFontFamily.loadBundledLete().use { math ->
+    private fun layout(source: String) = conformanceBackend.openBundledLeteFamily().use { math ->
         MathLayoutEngine(math).layout(
             source,
             MathLayoutOptions(mode = MathMode.Display, fontSizePx = 48f, displayWidthPx = 1248f),

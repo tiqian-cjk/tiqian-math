@@ -1,19 +1,16 @@
 package org.tiqian.math.conformance
 
-import org.tiqian.math.core.DiagnosticCode
-import org.tiqian.math.core.MathConstructionPaintKind
-import org.tiqian.math.core.MathMode
-import org.tiqian.math.core.MathStyle
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
-import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import org.tiqian.math.core.DiagnosticCode
+import org.tiqian.math.core.MathConstructionPaintKind
+import org.tiqian.math.core.MathMode
+import org.tiqian.math.core.MathStyle
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
 
 class MathTableEnvironmentLayoutTest {
     @Test
@@ -292,10 +289,10 @@ class MathTableEnvironmentLayoutTest {
         assertTrue(inline.box.glyphs.isNotEmpty(), "$label low-level debug layout remains inspectable")
     }
 
-    private inline fun withTableFaces(block: (String, SkiaMathFontFace) -> Unit) {
+    private inline fun withTableFaces(block: (String, CloseableMathFontFace) -> Unit) {
         listOf(
-            "Lete" to { SkiaMathFontFace(LeteSansMath.load()) },
-            "STIX" to { SkiaMathFontFace(StixTwoMath.load()) },
+            "Lete" to { conformanceBackend.openLeteFace() },
+            "STIX" to { conformanceBackend.openStixFace() },
         ).forEach { (label, factory) -> factory().use { block(label, it) } }
     }
 

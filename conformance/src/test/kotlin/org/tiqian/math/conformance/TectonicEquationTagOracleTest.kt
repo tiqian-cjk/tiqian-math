@@ -1,16 +1,13 @@
 package org.tiqian.math.conformance
 
-import org.tiqian.math.core.*
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
-import org.tiqian.math.font.skia.SkiaMathTextRunProvider
-import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import org.tiqian.math.core.*
+import org.tiqian.math.font.stix.StixTwoMath
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
 
 /** Reproducer: `preview/tectonic/equation-tag-oracle-{lete,stix}.tex`. */
 class TectonicEquationTagOracleTest {
@@ -25,8 +22,8 @@ class TectonicEquationTagOracleTest {
             Triple("49", "BoxedResponsiveDisplayLineBreak", "\\boxed{E=M+e(2-k)\\left[S_{1k}+S_{2k}-\\frac{1}{3}A_{2k}\\right]^{-1/2}, \\{e,M\\}\\in R_k,k=1 \\ or\\ 3 \\tag{49}\\\\}"),
         )
         oracles.forEach { oracle ->
-            SkiaMathFontFace(oracle.mathFont).use { face ->
-                SkiaMathTextRunProvider.fromBytes(
+            conformanceBackend.openFace(oracle.mathFont).use { face ->
+                conformanceBackend.openSingleFaceTextProvider(
                     MathFaceId("zhihu-responsive-${oracle.label}"),
                     oracle.bytes,
                 ).use { text ->
@@ -129,8 +126,8 @@ class TectonicEquationTagOracleTest {
             "\\gamma^2\\alpha^2(\\gamma^2-\\alpha^2)TF_k(i\\beta)+" +
             "\\alpha^2\\beta^2(\\alpha^2-\\beta^2)TF_k(i\\gamma)\\tag{45a}\\\\"
         oracles.forEach { oracle ->
-            SkiaMathFontFace(oracle.mathFont).use { face ->
-                SkiaMathTextRunProvider.fromBytes(
+            conformanceBackend.openFace(oracle.mathFont).use { face ->
+                conformanceBackend.openSingleFaceTextProvider(
                     MathFaceId("tagged-row-wrap-${oracle.label}"),
                     oracle.bytes,
                 ).use { text ->
@@ -183,8 +180,8 @@ class TectonicEquationTagOracleTest {
             "\\left[D_k^2(\\alpha,\\beta,\\gamma)+Q_k^3(\\alpha,\\beta,\\gamma)\\right]^{1/2}]^{1/3}" +
             "\\tag{42}\\\\"
         oracles.forEach { oracle ->
-            SkiaMathFontFace(oracle.mathFont).use { face ->
-                SkiaMathTextRunProvider.fromBytes(
+            conformanceBackend.openFace(oracle.mathFont).use { face ->
+                conformanceBackend.openSingleFaceTextProvider(
                     MathFaceId("fence-lock-${oracle.label}"),
                     oracle.bytes,
                 ).use { text ->
@@ -222,7 +219,7 @@ class TectonicEquationTagOracleTest {
         val source = "\\boxed{E=M-e(M-\\pi)\\left[(e+1)^2-(M-\\pi)^2\\frac{2}{\\pi}" +
             "\\int_0^1t\\arg \\Omega_0^+(t)\\mathrm{d}t\\right]^{-1/2},\\{e,M\\}\\in R_2}"
         oracles.forEach { oracle ->
-            SkiaMathFontFace(oracle.mathFont).use { face ->
+            conformanceBackend.openFace(oracle.mathFont).use { face ->
                 val result = MathLayoutEngine(face).layout(
                     source,
                     MathLayoutOptions(
@@ -252,7 +249,7 @@ class TectonicEquationTagOracleTest {
             "=\\int\\frac{y{\\rm d}x-x\\color{red}{{\\rm d}y}}{y^{2}} " +
             "=\\frac{x}{y}=\\bbox[#fc5,7px]{\\frac{x}{\\sqrt[4]{x^{4}+1}}+C} \\end{align}"
         oracles.forEach { oracle ->
-            SkiaMathFontFace(oracle.mathFont).use { face ->
+            conformanceBackend.openFace(oracle.mathFont).use { face ->
                 val result = MathLayoutEngine(face).layout(
                     source,
                     MathLayoutOptions(
@@ -283,7 +280,7 @@ class TectonicEquationTagOracleTest {
     fun parallelEquationRowsWithoutOperatorJunctionAreNeverRejoined() {
         val source = "a=b\\\\c=d\\\\"
         oracles.forEach { oracle ->
-            SkiaMathFontFace(oracle.mathFont).use { face ->
+            conformanceBackend.openFace(oracle.mathFont).use { face ->
                 val result = MathLayoutEngine(face).layout(
                     source,
                     MathLayoutOptions(
@@ -309,8 +306,8 @@ class TectonicEquationTagOracleTest {
     @Test
     fun singleDisplayTagMatchesSameFontTectonicBodyCenterAndRightEdge() {
         oracles.forEach { oracle ->
-            SkiaMathFontFace(oracle.mathFont).use { face ->
-                SkiaMathTextRunProvider.fromBytes(
+            conformanceBackend.openFace(oracle.mathFont).use { face ->
+                conformanceBackend.openSingleFaceTextProvider(
                     MathFaceId("tectonic-tag-text-${oracle.label}"),
                     oracle.bytes,
                 ).use { text ->
@@ -344,8 +341,8 @@ class TectonicEquationTagOracleTest {
 
     @Test
     fun missingWidthAndInlineTagAreFormulaWideCapabilityErrors() {
-        SkiaMathFontFace(LeteSansMath.load()).use { face ->
-            SkiaMathTextRunProvider.fromBytes(MathFaceId("tag-text-errors"), LeteSansMath.loadBytes()).use { text ->
+        conformanceBackend.openLeteFace().use { face ->
+            conformanceBackend.openSingleFaceTextProvider(MathFaceId("tag-text-errors"), conformanceBackend.loadLeteBytes()).use { text ->
                 val engine = MathLayoutEngine(face, textRunProvider = text)
                 val missingWidth = engine.layout("x\\tag{1}", MathLayoutOptions(mode = MathMode.Display, fontSizePx = 32f))
                 assertTrue(missingWidth.diagnostics.any { it.code == DiagnosticCode.MissingEquationTagDisplayWidth })
@@ -361,8 +358,8 @@ class TectonicEquationTagOracleTest {
     @Test
     fun alignmentRowsShareTheDisplayRightEdgeAndKeepTectonicBaselineDistance() {
         oracles.forEach { oracle ->
-            SkiaMathFontFace(oracle.mathFont).use { face ->
-                SkiaMathTextRunProvider.fromBytes(
+            conformanceBackend.openFace(oracle.mathFont).use { face ->
+                conformanceBackend.openSingleFaceTextProvider(
                     MathFaceId("tectonic-align-tag-text-${oracle.label}"),
                     oracle.bytes,
                 ).use { text ->
@@ -392,8 +389,8 @@ class TectonicEquationTagOracleTest {
     @Test
     fun overfullSingleEquationKeepsItsBodyAndMovesTheTagToTheNextDisplayLine() {
         oracles.forEach { oracle ->
-            SkiaMathFontFace(oracle.mathFont).use { face ->
-                SkiaMathTextRunProvider.fromBytes(
+            conformanceBackend.openFace(oracle.mathFont).use { face ->
+                conformanceBackend.openSingleFaceTextProvider(
                     MathFaceId("tectonic-narrow-tag-text-${oracle.label}"),
                     oracle.bytes,
                 ).use { text ->
@@ -442,8 +439,8 @@ class TectonicEquationTagOracleTest {
             "E=M+e(2-k)\\left[S_{1k}+S_{2k}-\\frac{1}{3}A_{2k}\\right]^{-1/2}," +
                 " \\{e,M\\}\\in R_k,k=1 \\operatorname{or} 3\\tag{49}"
         oracles.forEach { oracle ->
-            SkiaMathFontFace(oracle.mathFont).use { face ->
-                SkiaMathTextRunProvider.fromBytes(
+            conformanceBackend.openFace(oracle.mathFont).use { face ->
+                conformanceBackend.openSingleFaceTextProvider(
                     MathFaceId("scrolling-tag-gap-${oracle.label}"),
                     oracle.bytes,
                 ).use { text ->
@@ -490,8 +487,8 @@ class TectonicEquationTagOracleTest {
             "\\sin^{-1}(1/z)=k\\pi +(-1)^k\\left[\\frac{\\pi}{2}-i \\log " +
                 "\\left[f(z)+\\frac{1}{z}\\right]\\right],k=0,\\pm1,\\pm2,...\\tag{5}\\\\"
         oracles.forEach { oracle ->
-            SkiaMathFontFace(oracle.mathFont).use { face ->
-                SkiaMathTextRunProvider.fromBytes(
+            conformanceBackend.openFace(oracle.mathFont).use { face ->
+                conformanceBackend.openSingleFaceTextProvider(
                     MathFaceId("terminal-row-tag-text-${oracle.label}"),
                     oracle.bytes,
                 ).use { text ->
@@ -520,8 +517,8 @@ class TectonicEquationTagOracleTest {
     fun taggedDisplayBreaksAtLegalOperatorsBeforeLeavingHorizontalOverflow() {
         val source = "a+b+c+d+e+f+g+h+i+j\\tag{9}"
         oracles.forEach { oracle ->
-            SkiaMathFontFace(oracle.mathFont).use { face ->
-                SkiaMathTextRunProvider.fromBytes(
+            conformanceBackend.openFace(oracle.mathFont).use { face ->
+                conformanceBackend.openSingleFaceTextProvider(
                     MathFaceId("soft-wrapped-tag-text-${oracle.label}"),
                     oracle.bytes,
                 ).use { text ->
@@ -566,8 +563,8 @@ class TectonicEquationTagOracleTest {
     fun outermostBoxedTagIsPromotedAndItsMathFieldWrapsInsideOneCompletedFrame() {
         val source = "\\boxed{E=a+b+c+d+e+f+g+h+i+j\\tag{12}}"
         oracles.forEach { oracle ->
-            SkiaMathFontFace(oracle.mathFont).use { face ->
-                SkiaMathTextRunProvider.fromBytes(
+            conformanceBackend.openFace(oracle.mathFont).use { face ->
+                conformanceBackend.openSingleFaceTextProvider(
                     MathFaceId("boxed-tag-text-${oracle.label}"),
                     oracle.bytes,
                 ).use { text ->
@@ -606,8 +603,8 @@ class TectonicEquationTagOracleTest {
     fun splitBodyKeepsTheEquationTagOnTheCompletedMultilineBoxCenterBaseline() {
         val source = "\\begin{equation*}\\begin{split}a&=b\\\\c&=\\frac{d}{e}\\end{split}\\tag{7}\\end{equation*}"
         oracles.forEach { oracle ->
-            SkiaMathFontFace(oracle.mathFont).use { face ->
-                SkiaMathTextRunProvider.fromBytes(
+            conformanceBackend.openFace(oracle.mathFont).use { face ->
+                conformanceBackend.openSingleFaceTextProvider(
                     MathFaceId("split-tag-text-${oracle.label}"),
                     oracle.bytes,
                 ).use { text ->
@@ -656,7 +653,7 @@ class TectonicEquationTagOracleTest {
 
         val oracles = listOf(
             Oracle(
-                "lete", LeteSansMath.load(), LeteSansMath.loadBytes(),
+                "lete", conformanceBackend.loadLeteFont(), conformanceBackend.loadLeteBytes(),
                 71.08769f, 164.45618f, 38.72f, 38.65045f,
             ),
             Oracle(

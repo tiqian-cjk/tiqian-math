@@ -1,16 +1,13 @@
 package org.tiqian.math.conformance
 
-import org.tiqian.math.core.MathMode
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
-import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import org.tiqian.math.core.MathMode
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
 
 /**
  * Hard oracle from Tectonic 0.17.0/XeTeX `showbox` at 24bp, loading the exact repository OTFs.
@@ -159,7 +156,7 @@ class TectonicFixedDelimiterOracleTest {
     private fun oracles() = listOf(
         Oracle(
             label = "Lete Sans Math",
-            face = SkiaMathFontFace(LeteSansMath.load()),
+            face = conformanceBackend.openLeteFace(),
             mathStrutAscentPt = 17.87477f,
             mathStrutDescentPt = 4.38438f,
             tiers = listOf(
@@ -178,7 +175,7 @@ class TectonicFixedDelimiterOracleTest {
         ),
         Oracle(
             label = "STIX Two Math",
-            face = SkiaMathFontFace(StixTwoMath.load()),
+            face = conformanceBackend.openStixFace(),
             mathStrutAscentPt = 17.73024f,
             mathStrutDescentPt = 4.72163f,
             tiers = listOf(
@@ -199,7 +196,7 @@ class TectonicFixedDelimiterOracleTest {
 
     private data class Oracle(
         val label: String,
-        val face: SkiaMathFontFace,
+        val face: CloseableMathFontFace,
         val mathStrutAscentPt: Float,
         val mathStrutDescentPt: Float,
         val tiers: List<Tier>,

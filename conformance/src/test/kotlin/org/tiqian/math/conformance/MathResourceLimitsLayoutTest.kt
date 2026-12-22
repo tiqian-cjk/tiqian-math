@@ -1,23 +1,21 @@
 package org.tiqian.math.conformance
 
-import org.tiqian.math.core.DiagnosticCode
-import org.tiqian.math.core.MathMode
-import org.tiqian.math.core.MathResourceLimits
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
-import org.tiqian.math.layout.breakIntoLines
-import org.tiqian.math.layout.breakResponsiveDisplayLines
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import org.tiqian.math.core.DiagnosticCode
+import org.tiqian.math.core.MathMode
+import org.tiqian.math.core.MathResourceLimits
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
+import org.tiqian.math.layout.breakIntoLines
+import org.tiqian.math.layout.breakResponsiveDisplayLines
 
 class MathResourceLimitsLayoutTest {
     @Test
     fun breakpointPreflightMatchesEachModesActualInternalBoundaries() {
-        SkiaMathFontFace(LeteSansMath.load()).use { face ->
+        conformanceBackend.openLeteFace().use { face ->
             // source, inline boundary count, display boundary count
             val cases = listOf(Triple("=a", 1, 0), Triple("a=", 0, 1), Triple("a,=b", 2, 1))
             for ((source, inlineCount, displayCount) in cases) {
@@ -47,7 +45,7 @@ class MathResourceLimitsLayoutTest {
 
     @Test
     fun reparsesPreparedFormulaWhenEnginePolicyChanges() {
-        SkiaMathFontFace(LeteSansMath.load()).use { face ->
+        conformanceBackend.openLeteFace().use { face ->
             val prepared = MathLayoutEngine(face).prepare("xy")
             val strict = MathLayoutEngine(
                 face,
@@ -63,7 +61,7 @@ class MathResourceLimitsLayoutTest {
     @Test
     fun revalidatesRuleAndRowDimensionsAfterUnitConversion() {
         val limits = MathResourceLimits.Default.copy(maximumResolvedDimensionPx = 96f)
-        SkiaMathFontFace(LeteSansMath.load()).use { face ->
+        conformanceBackend.openLeteFace().use { face ->
             val engine = MathLayoutEngine(face, resourceLimits = limits)
 
             val exact = engine.layout("\\rule{1in}{1px}")
@@ -93,7 +91,7 @@ class MathResourceLimitsLayoutTest {
     @Test
     fun revalidatesAggregatedAndDerivedDimensions() {
         val limits = MathResourceLimits.Default.copy(maximumResolvedDimensionPx = 25f)
-        SkiaMathFontFace(LeteSansMath.load()).use { face ->
+        conformanceBackend.openLeteFace().use { face ->
             val engine = MathLayoutEngine(face, resourceLimits = limits)
 
             val negation = engine.layout("\\not\\!\\!\\!\\!\\!\\!\\!p")

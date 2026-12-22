@@ -1,17 +1,14 @@
 package org.tiqian.math.conformance
 
-import org.tiqian.math.core.MathLayoutDecision
-import org.tiqian.math.core.MathMode
-import org.tiqian.math.core.SourceRange
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
-import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import org.tiqian.math.core.MathLayoutDecision
+import org.tiqian.math.core.MathMode
+import org.tiqian.math.core.SourceRange
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
 
 /**
  * Reviewed Tectonic 0.17.0 / XeTeX `showbox` traces at 24bp, exactly 32 CSS px
@@ -278,7 +275,7 @@ class TectonicRadicalVerticalOracleTest {
     private fun radicalFonts(): List<RadicalFontOracle> = listOf(
         RadicalFontOracle(
             label = "Lete Sans Math",
-            face = SkiaMathFontFace(LeteSansMath.load()),
+            face = conformanceBackend.openLeteFace(),
             cases = listOf(
                 RadicalOracleCase("inline x", "\\sqrt{x}", MathMode.Inline, 23.87318f, 5.70932f, 12.18954f, 0f, 27.75166f, 8.02196f, 1.83084f, "BaseGlyph", listOf(557u)),
                 RadicalOracleCase("inline X", "\\sqrt{X}", MathMode.Inline, 26.40263f, 3.17987f, 17.24844f, 0f, 27.75166f, 5.49251f, 1.83084f, "BaseGlyph", listOf(557u)),
@@ -319,7 +316,7 @@ class TectonicRadicalVerticalOracleTest {
         ),
         RadicalFontOracle(
             label = "STIX Two Math",
-            face = SkiaMathFontFace(StixTwoMath.load()),
+            face = conformanceBackend.openStixFace(),
             cases = listOf(
                 RadicalOracleCase("inline x", "\\sqrt{x}", MathMode.Inline, 23.42754f, 6.80542f, 11.53911f, 0.2409f, 28.59483f, 8.61218f, 1.63812f, "BaseGlyph", listOf(1657u)),
                 RadicalOracleCase("inline X", "\\sqrt{X}", MathMode.Inline, 25.692f, 4.54095f, 15.82713f, 0f, 28.59483f, 6.58862f, 1.63812f, "BaseGlyph", listOf(1657u)),
@@ -372,7 +369,7 @@ class TectonicRadicalVerticalOracleTest {
 
     private data class RadicalFontOracle(
         val label: String,
-        val face: SkiaMathFontFace,
+        val face: CloseableMathFontFace,
         val cases: List<RadicalOracleCase>,
     )
 

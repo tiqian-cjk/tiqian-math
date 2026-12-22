@@ -1,19 +1,17 @@
 package org.tiqian.math.conformance
 
-import org.tiqian.math.core.DiagnosticCode
-import org.tiqian.math.core.MathMode
-import org.tiqian.math.core.MathStyle
-import org.tiqian.math.core.SourceRange
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
-import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import org.tiqian.math.core.DiagnosticCode
+import org.tiqian.math.core.MathMode
+import org.tiqian.math.core.MathStyle
+import org.tiqian.math.core.SourceRange
+import org.tiqian.math.font.stix.StixTwoMath
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
 
 class ComparisonCorpusTest {
     @Test
@@ -48,8 +46,8 @@ class ComparisonCorpusTest {
             corpus.map { it.id }.toSet(),
         )
 
-        listOf(LeteSansMath.load(), StixTwoMath.load()).forEach { font ->
-            SkiaMathFontFace(font).use { face ->
+        listOf(conformanceBackend.loadLeteFont(), StixTwoMath.load()).forEach { font ->
+            conformanceBackend.openFace(font).use { face ->
                 val engine = MathLayoutEngine(face)
                 corpus.forEach { case ->
                     val result = engine.layout(case.source, MathLayoutOptions(fontSizePx = 44f))

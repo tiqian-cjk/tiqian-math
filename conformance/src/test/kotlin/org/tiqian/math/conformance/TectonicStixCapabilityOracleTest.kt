@@ -1,19 +1,17 @@
 package org.tiqian.math.conformance
 
-import org.tiqian.math.core.DiagnosticCode
-import org.tiqian.math.core.MathLayoutDecision
-import org.tiqian.math.core.MathMode
-import org.tiqian.math.core.SourceRange
-import org.tiqian.math.font.opentype.MathConstructionKind
-import org.tiqian.math.font.skia.SkiaMathFontFace
-import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import org.tiqian.math.core.DiagnosticCode
+import org.tiqian.math.core.MathLayoutDecision
+import org.tiqian.math.core.MathMode
+import org.tiqian.math.core.SourceRange
+import org.tiqian.math.font.opentype.MathConstructionKind
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
 
 /**
  * Hard oracle from Tectonic 0.17.0/XeTeX `showbox` at 24bp (32 CSS px), loading the exact
@@ -22,7 +20,7 @@ import kotlin.test.assertTrue
 class TectonicStixCapabilityOracleTest {
     @Test
     fun exhaustedDisplayOperatorLadderIsACompleteXeTeXSelection() {
-        SkiaMathFontFace(StixTwoMath.load()).use { face ->
+        conformanceBackend.openStixFace().use { face ->
             listOf(
                 OperatorOracle("\\sum_0^1", 1647, StixBoxPt(26.78807f, 44.26245f, 29.71465f)),
                 OperatorOracle("\\prod_0^1", 1641, StixBoxPt(34.13553f, 44.32268f, 29.77487f)),
@@ -59,7 +57,7 @@ class TectonicStixCapabilityOracleTest {
 
     @Test
     fun zeroPpemDevicePolicyAndAccentGeometryMatchXeTeX() {
-        SkiaMathFontFace(StixTwoMath.load()).use { face ->
+        conformanceBackend.openStixFace().use { face ->
             val font = face.mathFont
             assertEquals(setOf(3309, 3316, 3326).map(Int::toUShort).toSet(), font.topAccentAttachmentDeviceAdjustments.keys)
             assertEquals(setOf(4010.toUShort()), font.italicCorrectionDeviceAdjustments.keys)

@@ -1,14 +1,10 @@
 package org.tiqian.math.conformance
 
+import kotlin.test.Test
 import org.tiqian.math.core.MathFaceId
 import org.tiqian.math.core.MathMode
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
-import org.tiqian.math.font.skia.SkiaMathFontFamily
-import org.tiqian.math.font.skia.testing.TestHostTextProvider
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.MathLayoutOptions
-import kotlin.test.Test
 
 /**
  * Corpus regression over the Zhihu fancy-usage answers (「回答字体怎样变大?」): every formula must
@@ -21,13 +17,8 @@ class FancyUsageProbeTest {
         val failing = mutableMapOf<Int, String>()
         val corpus = checkNotNull(javaClass.classLoader.getResource("zhihu-fancy-usage-corpus.txt"))
             .readText().trim().lines()
-        SkiaMathFontFamily.loadBundledLete().use { math ->
-            TestHostTextProvider(
-                SkiaMathFontFace(
-                    LeteSansMath.load(),
-                    MathFaceId("fancy-host"),
-                ),
-            ).use { provider ->
+        conformanceBackend.openBundledLeteFamily().use { math ->
+            conformanceBackend.openHostTextProbe(MathFaceId("fancy-host")).use { provider ->
                 corpus.forEachIndexed { index, source ->
                     val result = MathLayoutEngine(math, textRunProvider = provider).layout(
                         source,

@@ -1,5 +1,11 @@
 package org.tiqian.math.conformance
 
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 import org.tiqian.math.core.*
 import org.tiqian.math.font.MathFontFace
 import org.tiqian.math.font.MathOperatorGlyphRequest
@@ -11,19 +17,11 @@ import org.tiqian.math.font.ResolvedMathSymbolRun
 import org.tiqian.math.font.opentype.MathConstructionKind
 import org.tiqian.math.font.opentype.OpenTypeMathConstants
 import org.tiqian.math.font.opentype.OpenTypeMathFont
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
-import org.tiqian.math.font.skia.testing.verticalConstructionForTest
 import org.tiqian.math.font.stix.StixTwoMath
+import org.tiqian.math.font.testing.verticalConstructionForTest
 import org.tiqian.math.layout.*
 import org.tiqian.math.parser.MathMacroDefinition
 import org.tiqian.math.parser.MathParser
-import kotlin.math.abs
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
 
 class MathVerticalSliceTest {
     @Test
@@ -279,7 +277,7 @@ class MathVerticalSliceTest {
 
     @Test
     fun extremeSyntheticMathConstantsControlNamedGeometryWithoutFontIdentityBranches() {
-        SkiaMathFontFace(LeteSansMath.load()).use { realFace ->
+        conformanceBackend.openLeteFace().use { realFace ->
             val size = 100f
             val base = realFace.mathFont.constants
             val shifted = base.copy(
@@ -370,7 +368,7 @@ class MathVerticalSliceTest {
     }
 
     private fun verifyExtremeMinimumGaps(
-        realFace: SkiaMathFontFace,
+        realFace: CloseableMathFontFace,
         base: OpenTypeMathConstants,
         size: Float,
     ) {
@@ -409,7 +407,7 @@ class MathVerticalSliceTest {
 }
 
 private class ConstantOverrideFace(
-    private val delegate: SkiaMathFontFace,
+    private val delegate: CloseableMathFontFace,
     constants: OpenTypeMathConstants,
 ) : MathFontFace {
     override val mathFont: OpenTypeMathFont = delegate.mathFont.copy(constants = constants)
@@ -447,11 +445,11 @@ private class ConstantOverrideFace(
     ): MeasuredMathRun = delegate.measureGlyphOutlineBounds(glyphId, fontSizePx, style, sourceRange)
 }
 
-private inline fun withRealFaces(block: (String, SkiaMathFontFace) -> Unit) {
+private inline fun withRealFaces(block: (String, CloseableMathFontFace) -> Unit) {
     listOf(
-        "Lete Sans Math" to LeteSansMath.load(),
+        "Lete Sans Math" to conformanceBackend.loadLeteFont(),
         "STIX Two Math" to StixTwoMath.load(),
-    ).forEach { (label, font) -> SkiaMathFontFace(font).use { block(label, it) } }
+    ).forEach { (label, font) -> conformanceBackend.openFace(font).use { block(label, it) } }
 }
 
 private fun MathLayoutResult.glyphAt(sourceOffset: Int): MathGlyphPlacement =

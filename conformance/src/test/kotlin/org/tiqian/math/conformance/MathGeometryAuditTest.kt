@@ -1,5 +1,11 @@
 package org.tiqian.math.conformance
 
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 import org.tiqian.math.core.DiagnosticCode
 import org.tiqian.math.core.MathAdjustmentPriority
 import org.tiqian.math.core.MathBreakKind
@@ -25,23 +31,15 @@ import org.tiqian.math.font.opentype.MathGlyphKernInfo
 import org.tiqian.math.font.opentype.MathGlyphVariant
 import org.tiqian.math.font.opentype.MathKernTable
 import org.tiqian.math.font.opentype.OpenTypeMathFont
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
 import org.tiqian.math.font.stix.StixTwoMath
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.MathLayoutOptions
 import org.tiqian.math.layout.breakIntoLines
-import kotlin.math.abs
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
 
 class MathGeometryAuditTest {
     @Test
     fun binomialDelimitersUseNormalGlyphBeforeLargerVariants() {
-        SkiaMathFontFace(LeteSansMath.load()).use { delegate ->
+        conformanceBackend.openLeteFace().use { delegate ->
             val size = 40f
             val range = SourceRange(0, 1)
             val left = delegate.shapeOutlineConstructionBase("(", size, range).run.glyphs.single().glyphId
@@ -80,7 +78,7 @@ class MathGeometryAuditTest {
 
     @Test
     fun binomialFixedTargetCanSelectAValidatedAssemblyWithoutUsingStackHeight() {
-        SkiaMathFontFace(LeteSansMath.load()).use { delegate ->
+        conformanceBackend.openLeteFace().use { delegate ->
             val size = 40f
             val range = SourceRange(0, 1)
             val left = delegate.shapeConstructionBase("(", size, range).glyphs.single().glyphId
@@ -281,7 +279,7 @@ class MathGeometryAuditTest {
 
     @Test
     fun delimiterCoverageFailureIsNeverSilent() {
-        SkiaMathFontFace(LeteSansMath.load()).use { delegate ->
+        conformanceBackend.openLeteFace().use { delegate ->
             val font = delegate.mathFont.copy(
                 verticalConstructions = emptyMap(),
             )
@@ -331,7 +329,7 @@ class MathGeometryAuditTest {
 
     @Test
     fun extremeSyntheticCornerKernsAreConsumedAtEachGlyphScale() {
-        SkiaMathFontFace(LeteSansMath.load()).use { delegate ->
+        conformanceBackend.openLeteFace().use { delegate ->
             val size = 100f
             val scriptSize = size * delegate.mathFont.constants.scriptPercentScaleDown / 100f
             val xId = MathLayoutEngine(delegate).layout(
@@ -403,7 +401,7 @@ class MathGeometryAuditTest {
 }
 
 private class FontOverrideFace(
-    private val delegate: SkiaMathFontFace,
+    private val delegate: CloseableMathFontFace,
     override val mathFont: OpenTypeMathFont,
 ) : MathFontFace {
     override fun resolveSymbol(request: MathSymbolGlyphRequest, fontSizePx: Float): ResolvedMathSymbol =
@@ -451,11 +449,11 @@ private class FontOverrideFace(
         delegate.measureOutlineConstructionGlyph(glyphId, fontSizePx, style, sourceRange)
 }
 
-private inline fun withAuditFaces(block: (String, SkiaMathFontFace) -> Unit) {
+private inline fun withAuditFaces(block: (String, CloseableMathFontFace) -> Unit) {
     listOf(
-        "Lete Sans Math" to LeteSansMath.load(),
+        "Lete Sans Math" to conformanceBackend.loadLeteFont(),
         "STIX Two Math" to StixTwoMath.load(),
-    ).forEach { (label, font) -> SkiaMathFontFace(font).use { block(label, it) } }
+    ).forEach { (label, font) -> conformanceBackend.openFace(font).use { block(label, it) } }
 }
 
 private fun MathLayoutResult.spacingDecision(range: SourceRange): MathLayoutDecision =

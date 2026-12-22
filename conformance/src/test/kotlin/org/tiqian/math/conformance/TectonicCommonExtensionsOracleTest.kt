@@ -1,19 +1,15 @@
 package org.tiqian.math.conformance
 
-import org.tiqian.math.core.MathMode
-import org.tiqian.math.core.MathStyle
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
-import org.tiqian.math.font.skia.formulaCapabilityEngine
-import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.layout.MathFormulaCapabilityResult
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import org.tiqian.math.core.MathMode
+import org.tiqian.math.core.MathStyle
+import org.tiqian.math.layout.MathFormulaCapabilityResult
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
 
 /**
  * Reviewed Tectonic 0.17.0/XeTeX showbox oracle at 24bp with the repository OTFs.
@@ -122,7 +118,7 @@ class TectonicCommonExtensionsOracleTest {
     fun zhihuIntegralWithTextFractionIsProductionReadyForBothFonts() = withOracles { oracle, _ ->
         val source = "I=\\int_{\\pi/2}^{0}\\ln\\!\\big(\\sin(\\tfrac{\\pi}{2}-t)\\big)(-\\mathrm{d}t)"
         val ready = assertIs<MathFormulaCapabilityResult.Ready>(
-            oracle.face.formulaCapabilityEngine().evaluate(source, options()),
+            oracle.face.conformanceCapabilityEngine().evaluate(source, options()),
         )
         val fraction = ready.layoutResult.decisions.single { it.name == "TeXFractionCommand" }
         assertEquals("TextFraction", fraction.details["origin"], oracle.label)
@@ -149,7 +145,7 @@ class TectonicCommonExtensionsOracleTest {
     private fun oracles() = listOf(
         Oracle(
             "Lete Sans Math",
-            SkiaMathFontFace(LeteSansMath.load()),
+            conformanceBackend.openLeteFace(),
             fractions = listOf(
                 ExpectedBox("\\tfrac{a}{b}", 12.01192f, 19.54297f, 11.68246f, "TextFraction", "Text"),
                 ExpectedBox(
@@ -187,7 +183,7 @@ class TectonicCommonExtensionsOracleTest {
         ),
         Oracle(
             "STIX Two Math",
-            SkiaMathFontFace(StixTwoMath.load()),
+            conformanceBackend.openStixFace(),
             fractions = listOf(
                 ExpectedBox("\\tfrac{a}{b}", 12.66957f, 22.81232f, 14.31337f, "TextFraction", "Text"),
                 ExpectedBox(
@@ -227,7 +223,7 @@ class TectonicCommonExtensionsOracleTest {
 
     private data class Oracle(
         val label: String,
-        val face: SkiaMathFontFace,
+        val face: CloseableMathFontFace,
         val fractions: List<ExpectedBox>,
         val operators: List<OperatorBox>,
         val braces: List<BraceBox>,

@@ -1,17 +1,14 @@
 package org.tiqian.math.conformance
 
-import org.tiqian.math.core.MathMode
-import org.tiqian.math.core.MathPaintColor
-import org.tiqian.math.core.MathStyle
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
-import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import org.tiqian.math.core.MathMode
+import org.tiqian.math.core.MathPaintColor
+import org.tiqian.math.core.MathStyle
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
 
 /**
  * Reviewed Tectonic 0.17.0/XeTeX showbox oracle at 24bp with the repository OTFs.
@@ -140,7 +137,7 @@ class TectonicColorBoxOracleTest {
     private fun oracles() = listOf(
         Oracle(
             label = "Lete Sans Math",
-            face = SkiaMathFontFace(LeteSansMath.load()),
+            face = conformanceBackend.openLeteFace(),
             colorScope = ExpectedBox("{{\\color{red}a+{\\color{blue}b}+c}+d}", 135.30077f, 17.73024f, 0.33727f),
             colorConstruction = ExpectedBox("{\\color{royalblue}\\sqrt{\\frac{a}{b}}}", 28.07994f, 25.53899f, 11.70415f),
             boxedX = ExpectedBox("\\boxed{x}", 20.55539f, 15.58954f, 3.4f),
@@ -151,7 +148,7 @@ class TectonicColorBoxOracleTest {
         ),
         Oracle(
             label = "STIX Two Math",
-            face = SkiaMathFontFace(StixTwoMath.load()),
+            face = conformanceBackend.openStixFace(),
             colorScope = ExpectedBox("{{\\color{red}a+{\\color{blue}b}+c}+d}", 133.97581f, 16.98344f, 0.9636f),
             colorConstruction = ExpectedBox("{\\color{royalblue}\\sqrt{\\frac{a}{b}}}", 37.74725f, 30.06192f, 16.23906f),
             boxedX = ExpectedBox("\\boxed{x}", 20.5072f, 14.9391f, 3.6409f),
@@ -164,7 +161,7 @@ class TectonicColorBoxOracleTest {
 
     private data class Oracle(
         val label: String,
-        val face: SkiaMathFontFace,
+        val face: CloseableMathFontFace,
         val colorScope: ExpectedBox,
         val colorConstruction: ExpectedBox,
         val boxedX: ExpectedBox,

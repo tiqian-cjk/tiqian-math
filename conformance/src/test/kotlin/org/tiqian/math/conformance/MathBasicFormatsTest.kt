@@ -1,13 +1,10 @@
 package org.tiqian.math.conformance
 
-import org.tiqian.math.core.*
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
-import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.layout.*
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import org.tiqian.math.core.*
+import org.tiqian.math.layout.*
 
 /** End-to-end checks that the newly added math-alphabet and function-name commands resolve real glyphs. */
 class MathBasicFormatsTest {
@@ -42,7 +39,7 @@ class MathBasicFormatsTest {
     }
 
     private inline fun withBothFaces(block: (String, MathLayoutEngine) -> Unit) {
-        SkiaMathFontFace(LeteSansMath.load()).use { block("Lete", MathLayoutEngine(it)) }
-        SkiaMathFontFace(StixTwoMath.load()).use { block("STIX", MathLayoutEngine(it)) }
+        conformanceBackend.openLeteFace().use { block("Lete", MathLayoutEngine(it)) }
+        conformanceBackend.openStixFace().use { block("STIX", MathLayoutEngine(it)) }
     }
 }

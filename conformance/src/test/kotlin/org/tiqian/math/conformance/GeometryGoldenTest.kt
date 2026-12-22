@@ -1,16 +1,14 @@
 package org.tiqian.math.conformance
 
-import org.tiqian.math.core.MathMode
-import org.tiqian.math.core.SourceRange
-import org.tiqian.math.font.opentype.OpenTypeMathFont
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
-import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
 import java.io.File
 import java.util.Locale
 import kotlin.test.Test
+import org.tiqian.math.core.MathMode
+import org.tiqian.math.core.SourceRange
+import org.tiqian.math.font.opentype.OpenTypeMathFont
+import org.tiqian.math.font.stix.StixTwoMath
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
 
 /**
  * One reviewed structural snapshot for every platform; reported paint bounds are excluded.
@@ -23,7 +21,7 @@ class GeometryGoldenTest {
         val actual = buildString {
             appendLine("geometry-v3")
             listOf(
-                "Lete Sans Math" to LeteSansMath.load(),
+                "Lete Sans Math" to conformanceBackend.loadLeteFont(),
                 "STIX Two Math" to StixTwoMath.load(),
             ).forEach { (label, font) -> appendFace(label, font) }
         }.normalizedGoldenText()
@@ -46,7 +44,7 @@ class GeometryGoldenTest {
 
     private fun StringBuilder.appendFace(label: String, font: OpenTypeMathFont) {
         appendLine("face=$label upm=${font.unitsPerEm} line=${font.lineMetrics.typoAscender}/${font.lineMetrics.typoDescender}/${font.lineMetrics.typoLineGap}")
-        SkiaMathFontFace(font).use { face ->
+        conformanceBackend.openFace(font).use { face ->
             val engine = MathLayoutEngine(face)
             listOf(
                 GoldenCase("symbols", "x+\\mathrm{x}+\\alpha+\\Gamma+2", MathMode.Inline, 40f),

@@ -1,5 +1,10 @@
 package org.tiqian.math.conformance
 
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import org.tiqian.math.core.*
 import org.tiqian.math.font.MathFontFace
 import org.tiqian.math.font.MathOperatorGlyphRequest
@@ -9,15 +14,8 @@ import org.tiqian.math.font.ResolvedMathOperator
 import org.tiqian.math.font.ResolvedMathSymbol
 import org.tiqian.math.font.ResolvedMathSymbolRun
 import org.tiqian.math.font.opentype.OpenTypeMathFont
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
 import org.tiqian.math.font.stix.StixTwoMath
 import org.tiqian.math.layout.*
-import kotlin.math.abs
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 class SecondAuditGeometryTest {
     @Test
@@ -213,7 +211,7 @@ class SecondAuditGeometryTest {
 }
 
 private class SecondAuditOverrideFace(
-    private val delegate: SkiaMathFontFace,
+    private val delegate: CloseableMathFontFace,
     override val mathFont: OpenTypeMathFont,
 ) : MathFontFace {
     override fun resolveSymbol(
@@ -249,11 +247,11 @@ private class SecondAuditOverrideFace(
     ): MeasuredMathRun = delegate.measureGlyphOutlineBounds(glyphId, fontSizePx, style, sourceRange)
 }
 
-private inline fun withSecondAuditFaces(block: (String, SkiaMathFontFace) -> Unit) {
+private inline fun withSecondAuditFaces(block: (String, CloseableMathFontFace) -> Unit) {
     listOf(
-        "Lete Sans Math" to LeteSansMath.load(),
+        "Lete Sans Math" to conformanceBackend.loadLeteFont(),
         "STIX Two Math" to StixTwoMath.load(),
-    ).forEach { (label, font) -> SkiaMathFontFace(font).use { block(label, it) } }
+    ).forEach { (label, font) -> conformanceBackend.openFace(font).use { block(label, it) } }
 }
 
 private fun MathLayoutResult.scriptDecision(): MathLayoutDecision =

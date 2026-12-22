@@ -1,19 +1,16 @@
 package org.tiqian.math.conformance
 
-import org.tiqian.math.core.*
-import org.tiqian.math.font.MathFontFace
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
-import org.tiqian.math.font.skia.formulaCapabilityEngine
-import org.tiqian.math.font.stix.StixTwoMath
-import org.tiqian.math.layout.MathFormulaCapabilityResult
-import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.MathLayoutOptions
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import org.tiqian.math.core.*
+import org.tiqian.math.font.MathFontFace
+import org.tiqian.math.font.stix.StixTwoMath
+import org.tiqian.math.layout.MathFormulaCapabilityResult
+import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.MathLayoutOptions
 
 class MathOverUnderArrowLayoutTest {
     @Test
@@ -41,7 +38,7 @@ class MathOverUnderArrowLayoutTest {
             }
             assertEquals(SourceRange(1, 13), group.sourceRange, "$label/$style source ownership")
             assertTrue(result.box.glyphs.filter { it.constructionGroupId == group.id }.isNotEmpty())
-            val capability = face.formulaCapabilityEngine().evaluate(source, options)
+            val capability = face.conformanceCapabilityEngine().evaluate(source, options)
             assertIs<MathFormulaCapabilityResult.Ready>(capability)
         }
     }
@@ -67,7 +64,7 @@ class MathOverUnderArrowLayoutTest {
         assertTrue(longArrow.float("targetWidthPx") > shortArrow.float("targetWidthPx"), label)
         assertTrue(longArrow.details.getValue("leaderCount").toInt() > shortArrow.details.getValue("leaderCount").toInt(), label)
         assertIs<MathFormulaCapabilityResult.Ready>(
-            face.formulaCapabilityEngine().evaluate(long.source, MathLayoutOptions(fontSizePx = 32f)),
+            face.conformanceCapabilityEngine().evaluate(long.source, MathLayoutOptions(fontSizePx = 32f)),
         )
     }
 
@@ -158,7 +155,7 @@ class MathOverUnderArrowLayoutTest {
 
     @Test
     fun extremeLimitConstantsDriveGenericStackPlacementThroughTheSharedKernel() {
-        SkiaMathFontFace(LeteSansMath.load()).use { delegate ->
+        conformanceBackend.openLeteFace().use { delegate ->
             val normal = MathLayoutEngine(delegate).layout("\\overset{u}{x}+\\underset{d}{x}", options(MathStyle.Text))
             val extreme = delegate.mathFont.constants.copy(
                 upperLimitGapMin = delegate.mathFont.constants.upperLimitGapMin + 900,
@@ -191,9 +188,9 @@ class MathOverUnderArrowLayoutTest {
         initialStyle = style,
     )
 
-    private fun withFaces(block: (String, SkiaMathFontFace) -> Unit) {
-        listOf("Lete" to LeteSansMath.load(), "STIX" to StixTwoMath.load()).forEach { (label, font) ->
-            SkiaMathFontFace(font).use { block(label, it) }
+    private fun withFaces(block: (String, CloseableMathFontFace) -> Unit) {
+        listOf("Lete" to conformanceBackend.loadLeteFont(), "STIX" to StixTwoMath.load()).forEach { (label, font) ->
+            conformanceBackend.openFace(font).use { block(label, it) }
         }
     }
 

@@ -1,5 +1,9 @@
 package org.tiqian.math.conformance
 
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import org.tiqian.math.core.MathLayoutResult
 import org.tiqian.math.core.MathMode
 import org.tiqian.math.core.MathStyle
@@ -9,15 +13,9 @@ import org.tiqian.math.font.MathGlyphBoundsSource
 import org.tiqian.math.font.MathOperatorGlyphRequest
 import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.ResolvedMathOperator
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFace
 import org.tiqian.math.font.stix.StixTwoMath
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.MathLayoutOptions
-import kotlin.math.abs
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 class MathOperatorOutlineGeometryTest {
     @Test
@@ -95,9 +93,9 @@ class MathOperatorOutlineGeometryTest {
     private fun MathLayoutResult.operatorDetails(): Map<String, String> =
         decisions.single { it.name == "TeXOperatorNoad" }.details
 
-    private fun withFaces(block: (String, SkiaMathFontFace) -> Unit) {
-        listOf("Lete Sans Math" to LeteSansMath.load(), "STIX Two Math" to StixTwoMath.load())
-            .forEach { (label, font) -> SkiaMathFontFace(font).use { block(label, it) } }
+    private fun withFaces(block: (String, CloseableMathFontFace) -> Unit) {
+        listOf("Lete Sans Math" to conformanceBackend.loadLeteFont(), "STIX Two Math" to StixTwoMath.load())
+            .forEach { (label, font) -> conformanceBackend.openFace(font).use { block(label, it) } }
     }
 
     private fun assertNear(expected: Float, actual: Float, message: String) {
@@ -107,7 +105,7 @@ class MathOperatorOutlineGeometryTest {
 
 /** Change backend paint measurements without changing the font, shaping, or real outlines. */
 private class ChangedOperatorBoundsFace(
-    private val delegate: SkiaMathFontFace,
+    private val delegate: CloseableMathFontFace,
     private val provideOutline: Boolean = true,
 ) : MathFontFace by delegate {
     var lastRun: MeasuredMathRun? = null
