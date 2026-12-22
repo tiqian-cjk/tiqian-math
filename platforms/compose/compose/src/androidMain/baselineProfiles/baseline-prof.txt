@@ -14,8 +14,8 @@ HSPLorg/tiqian/math/compose/TiqianMathKt;->**(**)**
 Lorg/tiqian/math/compose/TiqianMathKt;
 HSPLorg/tiqian/math/compose/TiqianMathCapabilityKt;->**(**)**
 Lorg/tiqian/math/compose/TiqianMathCapabilityKt;
-HSPLorg/tiqian/math/compose/TiqianMathRenderPlanKt;->**(**)**
-Lorg/tiqian/math/compose/TiqianMathRenderPlanKt;
+HSPLorg/tiqian/math/compose/TiqianMathPlanLayoutKt;->**(**)**
+Lorg/tiqian/math/compose/TiqianMathPlanLayoutKt;
 HSPLorg/tiqian/math/compose/TiqianMathDisplayKt;->**(**)**
 Lorg/tiqian/math/compose/TiqianMathDisplayKt;
 HSPLorg/tiqian/math/compose/TiqianMathLineBreakContentKt;->**(**)**
