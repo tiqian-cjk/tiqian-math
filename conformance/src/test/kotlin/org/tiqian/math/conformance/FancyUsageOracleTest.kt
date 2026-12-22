@@ -3,6 +3,7 @@ package org.tiqian.math.conformance
 import org.tiqian.math.core.MathFaceId
 import org.tiqian.math.core.MathLayoutResult
 import org.tiqian.math.core.MathMode
+import org.tiqian.math.font.skia.LeteSansMath
 import org.tiqian.math.font.skia.SkiaMathFontFace
 import org.tiqian.math.font.skia.SkiaMathFontFamily
 import org.tiqian.math.font.skia.testing.TestHostTextProvider
@@ -22,7 +23,7 @@ class FancyUsageOracleTest {
         SkiaMathFontFamily.loadBundledLete().use { math ->
             TestHostTextProvider(
                 SkiaMathFontFace(
-                    org.tiqian.math.font.skia.LeteSansMath.load(),
+                    LeteSansMath.load(),
                     MathFaceId("fancy-oracle-host"),
                 ),
             ).use { provider ->

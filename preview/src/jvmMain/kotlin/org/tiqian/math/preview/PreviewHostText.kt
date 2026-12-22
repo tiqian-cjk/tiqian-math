@@ -37,9 +37,11 @@ import org.tiqian.math.core.MathHostTextFaceDecision
 import org.tiqian.math.core.MathMode
 import org.tiqian.math.core.MathRect
 import org.tiqian.math.core.SourceRange
+import org.tiqian.math.font.MathGlyphBoundsSource
 import org.tiqian.math.font.MathTextRunProvider
 import org.tiqian.math.font.MathTextRunProviderResult
 import org.tiqian.math.font.MathTextRunRequest
+import org.tiqian.math.font.MeasuredMathGlyph
 import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.skia.LeteSansMath
 import org.tiqian.math.font.skia.MathConstructionOutlineResult
@@ -131,7 +133,7 @@ internal class PreviewHostTextRunProvider(
         var ascent = 0f
         var descent = 0f
         var missing = false
-        val glyphs = mutableListOf<org.tiqian.math.font.MeasuredMathGlyph>()
+        val glyphs = mutableListOf<MeasuredMathGlyph>()
         while (inputOffset < request.text.length) {
             val scalar = Character.codePointAt(request.text, inputOffset)
             val count = Character.charCount(scalar)
@@ -194,7 +196,7 @@ internal class PreviewHostTextRunProvider(
             ascent = ascent,
             descent = descent,
             missingGlyph = missing,
-            boundsSource = org.tiqian.math.font.MathGlyphBoundsSource.Outline,
+            boundsSource = MathGlyphBoundsSource.Outline,
         ))
     }
 

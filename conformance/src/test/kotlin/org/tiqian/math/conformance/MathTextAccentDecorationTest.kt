@@ -4,6 +4,8 @@ import org.tiqian.math.core.*
 import org.tiqian.math.font.MathFontFace
 import org.tiqian.math.font.MathTextRunProvider
 import org.tiqian.math.font.MathTextRunProviderResult
+import org.tiqian.math.font.MathTextRunRequest
+import org.tiqian.math.font.opentype.OpenTypeMathFont
 import org.tiqian.math.font.skia.LeteSansMath
 import org.tiqian.math.font.skia.SkiaMathFontFace
 import org.tiqian.math.font.skia.SkiaMathTextRunProvider
@@ -80,7 +82,7 @@ class MathTextAccentDecorationTest {
                 assertTrue(result.box.glyphs.all { abs(it.baselineY - offsetPx) <= 0.001f })
                 val first = result.box.glyphs.first()
                 val raw = assertIs<MathTextRunProviderResult.Ready>(delegate.shapeTextAtom(
-                    org.tiqian.math.font.MathTextRunRequest(
+                    MathTextRunRequest(
                         text = "rank",
                         sourceRange = SourceRange(6, 10),
                         fontSizePx = 32f,
@@ -277,7 +279,7 @@ class MathTextAccentDecorationTest {
 
     private class ConstantsFace(
         delegate: MathFontFace,
-        override val mathFont: org.tiqian.math.font.opentype.OpenTypeMathFont,
+        override val mathFont: OpenTypeMathFont,
     ) : MathFontFace by delegate
 
     private data class TextBaselineOracle(
