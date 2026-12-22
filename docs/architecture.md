@@ -11,12 +11,12 @@ engine（平台无关内核）
   parser          TeX 子集：tokenizer、宏展开、命令与环境
   font.opentype   OpenType MATH 表读取、预生成快照、字形重放 cmap
   font            平台接口：MathFontFace、测量结果类型、MathTextRunProvider、渲染预检
-  layout          noad 布局、断行、能力判定、调试 dump
+  layout          noad 布局、断行、呈现排布计划、能力判定、调试 dump
 
 platforms（平台层，实现 font 接口并负责绘制）
-  jvm/skia        Skia / Skiko 字体后端、轮廓重放、把 Lete 打包为 classpath 资源
+  jvm/skia        Skia / Skiko 字体后端、Canvas 重放、把 Lete 打包为 classpath 资源（不依赖 Compose）
   android/font    Android Typeface / Paint 字体后端、Canvas 绘制、内置 Lete assets
-  compose/compose Compose 呈现：按 target 选择上面两个后端之一
+  compose/compose Compose 呈现：按 target 选择上面两个后端之一，只负责宿主测量与滚动容器
 
 conformance       内核行为测试：TeX oracle、结构 golden、语料扫描（以 jvm/skia 为参考后端）
 font/*            字体工具：MATH 元数据预生成、Gradle 插件、可选 STIX 字体；font/lete 是 Lete 源字体目录
@@ -41,7 +41,8 @@ TeX 源码
   -> MathLayoutResult：盒子、字形与规则位置、结构化 decision、诊断
   -> breakIntoLines / breakResponsiveDisplayLines：行内片段与展示公式断行
   -> MathFormulaCapabilityEngine：分类诊断 + 渲染预检，得到 Ready 或 FallbackRequired
-  -> 平台前端重放 MathLayoutResult 绘制
+  -> MathRenderPlan：生成整式、行内片段、断行或带标签展示公式的平台无关排布计划
+  -> 平台渲染器（SkiaMathRenderer / AndroidMathRenderer）按 MathRenderPlan 重放绘制
 ```
 
 `MathLayoutResult` 是唯一的几何真值。前端只重放其中的字形与规则，不重新排版、不补偏移。
@@ -64,6 +65,7 @@ TeX 源码
 | `MathLineBreaker.kt` | 行内断行入口与行几何 |
 | `MathResponsiveDisplayBreak.kt` | 展示公式的响应式断行、续行缩进与代价 |
 | `MathTaggedDisplayReplayState.kt` | 带标签展示公式的重放状态：等待完成、固定在视口内的子句、末行基线 |
+| `MathRenderPlan.kt` | 跨前端共用的盒子排布计划：整式、单片段、墨迹紧致留白、断行与带标签分层 |
 | `MathFormulaCapability.kt` | 能力判定：分类诊断并调用平台的渲染预检 |
 | `MathConstructionOwnership.kt` | 构件绘制分组的归属校验 |
 | `MathAuthorColorAdaptation.kt` | 作者颜色在宿主主题下的适配 |
@@ -130,9 +132,9 @@ TIQIAN_UPDATE_GOLDEN=1 ./gradlew :conformance:test --tests 'org.tiqian.math.conf
 1. 新建 `platforms/<host>/<backend>` 模块，依赖 `:engine`。
 2. 实现 `org.tiqian.math.font` 中的 `MathReplayableFontFace` 与 `MathFormulaRenderPreflight`；需要宿主文字时实现
    `MathTextRunProvider` 及对应重放目录。
-3. 按 `MathLayoutResult` 重放字形、规则与构件路径，不读取 AST、不重新计算位置。
+3. 实现平台画布渲染器，按 `MathRenderPlan` 与 `MathLayoutResult` 重放字形、规则与构件路径，不读取 AST、不重新计算位置。
 4. 从 `font/lete/resources` 打包内置 Lete 字体（JVM 系平台可直接用 `leteJvmResources`），
    身份以 `LeteSansMathPrebakedData` 为准；若需要另存副本，把它加入 `font/metadata-generator` 的
    校验列表。
-5. 用 `conformance` 中的用例验证新后端。目前这些用例直接构造 Skia face；新后端接入前需要
-   把构造点收拢为可替换的后端 fixture，这一步尚未完成。
+5. 在 `conformance` 中实现 `ConformanceMathBackend` 测试接口并运行全部一致性用例（当前参考实现为
+   `SkiaConformanceMathBackend`）。

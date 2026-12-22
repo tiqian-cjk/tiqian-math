@@ -14,6 +14,9 @@ ADR 0002 把四个内核模块合并为 `engine`，并把宿主后端移到 `pla
   前者逐字相同、只因为调用 `java.security.MessageDigest` 才分出来的快照校验类；JS target 没有这个类。
 - 内核行为测试（TeX oracle、结构 golden、语料扫描）住在 `platforms/jvm/skia` 的 jvmTest 中，
   与 Skia 适配器自身的测试混在一起。
+- 平台无关的盒子排布计划（`RenderPlan`）、LaTeX 物理磅值密度换算与预生成清单加载函数留在
+  `platforms/compose/compose`，Skia 画布重放逻辑也写在 Compose 模块中，且 `platforms/jvm/skia`
+  依赖了 Compose Gradle 插件。
 - `MathLayoutEngine.kt`、`MathLineBreaker.kt` 与 Compose 的 `TiqianMath.kt` 超过 1000 行。
 
 ## Decision
@@ -43,10 +46,21 @@ ADR 0002 把四个内核模块合并为 `engine`，并把宿主后端移到 `pla
      `org.tiqian.math.font.skia.LeteSansMath`，classpath 资源路径不变。Android 继续在
      `platforms/android/font` 打包同一份 assets。字体身份 `LeteSansMathPrebakedData` 仍在 engine。
 
-4. **新增不发布的 `:conformance` 模块**，承载需要字体文件与后端的内核行为测试，当前以
+4. **与 UI 框架无关的呈现几何归入 `engine`，Skia 绘制归入 `platforms/jvm/skia`。**
+   - 整式、行内片段、墨迹紧致留白、负字距逻辑宽度还原、断行及带标签展示分层计划以 `MathRenderPlan`
+     放入 `org.tiqian.math.layout`，LaTeX 绝对磅值按像素密度换算以
+     `MathLayoutOptions.withDensityScaledLatexDimensions` 放入 `org.tiqian.math.layout`，预生成字体包
+     清单读取 `loadPackagedMathFontFamilySpec` 放入 `org.tiqian.math.font.opentype`。
+   - Skia 画布重放移入 `platforms/jvm/skia` 的 `SkiaMathRenderer`（同时支持文本块批量绘制与矢量轮廓导出，
+     与 `AndroidMathRenderer` 对称）；`platforms/jvm/skia` 移除 Compose 插件，直接依赖 `org.jetbrains.skiko`。
+   - `platforms/compose/compose` 只保留 `@Composable` 入口、宿主文字测量、滚动容器与状态记忆。
+
+5. **新增不发布的 `:conformance` 模块**，承载需要字体文件与后端的内核行为测试，当前以
    `platforms/jvm/skia` 为参考后端。判定标准：测试调用 Skia API（`org.jetbrains.skia.*`）或 Skia 适配器
-   的内部状态（轮廓缓存、测量缓存、字体族 fallback、渲染预检）时留在 jvm-skia，其余迁入。两边都要用的
-   测试 fixture 放在 `platforms/jvm/skia/src/sharedTest/`，两个测试源集各自编译这一份源码。
+   的内部状态（轮廓缓存、测量缓存、字体族 fallback、渲染预检）时留在 jvm-skia，其余迁入。所有用例通过
+   `ConformanceMathBackend` 接口获取字体 face、宿主文字探针与能力判定引擎，由单一
+   `SkiaConformanceMathBackend` 绑定参考后端。两边都要用的测试 fixture 放在
+   `platforms/jvm/skia/src/sharedTest/`，两个测试源集各自编译这一份源码。
 
 ## Consequences
 
@@ -59,9 +73,8 @@ ADR 0002 把四个内核模块合并为 `engine`，并把宿主后端移到 `pla
   `:platforms:jvm:skia:jvmTest --tests 'org.tiqian.math.font.skia.LeteSansMathTest'` 覆盖移走的加载器测试。
 - 结构 golden 移到 `conformance/src/test/resources/goldens/`，更新命令改为 `:conformance:test`。
 - 行为不变的证据：`./gradlew build` 通过，Android instrumented / device test 源码均能编译，
-  golden 零 diff，迁移前后 `@Test` 数量一致（226）。
-- 未完成：`conformance` 用例仍直接构造 `SkiaMathFontFace`。新平台复用这套用例之前，需要把构造点
-  收拢为可替换的后端 fixture。
+  golden 零 diff，迁移前后测试断言全部通过。
+- 新平台后端接入一致性测试时，只需在 `conformance` 中为该后端实现 `ConformanceMathBackend`。
 
 ## Alternatives
 
