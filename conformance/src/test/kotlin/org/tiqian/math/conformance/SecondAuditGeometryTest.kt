@@ -6,6 +6,7 @@ import org.tiqian.math.font.MathOperatorGlyphRequest
 import org.tiqian.math.font.MathSymbolGlyphRequest
 import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.ResolvedMathOperator
+import org.tiqian.math.font.ResolvedMathSymbol
 import org.tiqian.math.font.ResolvedMathSymbolRun
 import org.tiqian.math.font.opentype.OpenTypeMathFont
 import org.tiqian.math.font.skia.LeteSansMath
@@ -216,9 +217,9 @@ private class SecondAuditOverrideFace(
     override val mathFont: OpenTypeMathFont,
 ) : MathFontFace {
     override fun resolveSymbol(
-        request: org.tiqian.math.font.MathSymbolGlyphRequest,
+        request: MathSymbolGlyphRequest,
         fontSizePx: Float,
-    ): org.tiqian.math.font.ResolvedMathSymbol = delegate.resolveSymbol(request, fontSizePx)
+    ): ResolvedMathSymbol = delegate.resolveSymbol(request, fontSizePx)
 
     override fun resolveOperator(
         request: MathOperatorGlyphRequest,

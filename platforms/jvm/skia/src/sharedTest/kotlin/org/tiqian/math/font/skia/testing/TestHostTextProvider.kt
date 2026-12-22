@@ -4,17 +4,21 @@ import org.tiqian.math.core.MathFaceId
 import org.tiqian.math.core.MathHostTextFaceDecision
 import org.tiqian.math.core.MathStyle
 import org.tiqian.math.core.SourceRange
+import org.tiqian.math.font.MathTextRunProvider
+import org.tiqian.math.font.MathTextRunProviderResult
+import org.tiqian.math.font.MathTextRunRequest
+import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.skia.SkiaMathFontFace
 import org.tiqian.math.font.skia.SkiaReplayCatalog
 import org.tiqian.math.font.skia.SkiaReplayFace
 
 internal class TestHostTextProvider(
     private val face: SkiaMathFontFace,
-) : org.tiqian.math.font.MathTextRunProvider, SkiaReplayCatalog, AutoCloseable {
-    val requests = mutableListOf<org.tiqian.math.font.MathTextRunRequest>()
-    val runs = mutableListOf<org.tiqian.math.font.MeasuredMathRun>()
+) : MathTextRunProvider, SkiaReplayCatalog, AutoCloseable {
+    val requests = mutableListOf<MathTextRunRequest>()
+    val runs = mutableListOf<MeasuredMathRun>()
 
-    override fun shapeTextAtom(request: org.tiqian.math.font.MathTextRunRequest): org.tiqian.math.font.MathTextRunProviderResult {
+    override fun shapeTextAtom(request: MathTextRunRequest): MathTextRunProviderResult {
         requests += request
         val replacement = buildString { repeat(request.text.codePointCount(0, request.text.length)) { append('x') } }
         val run = face.shape(replacement, request.fontSizePx, MathStyle.Text, request.sourceRange)
@@ -44,7 +48,7 @@ internal class TestHostTextProvider(
                 ),
             ) },
         ).also(runs::add)
-        return org.tiqian.math.font.MathTextRunProviderResult.Ready(measured)
+        return MathTextRunProviderResult.Ready(measured)
     }
     override fun replayFace(faceId: MathFaceId): SkiaReplayFace? = face.takeIf { it.faceId == faceId }
     override fun constructionFace(faceId: MathFaceId): SkiaMathFontFace? = null

@@ -2,8 +2,8 @@ package org.tiqian.math.font.opentype
 
 /**
  * Engine tests read the bundled Lete faces as plain fixture files. The engine ships no font and no
- * platform loader; `engine/build.gradle.kts` exposes the JVM platform module's font directory to
- * this test source set only.
+ * platform loader; `engine/build.gradle.kts` wires `leteJvmResources` (`font/lete/resources`, or
+ * the compiled runtime faces in release builds) into this test source set only.
  */
 internal object LeteFontFixture {
     fun loadRegular(): OpenTypeMathFont = VerifiedOpenTypeMathSnapshotLoader.load(
