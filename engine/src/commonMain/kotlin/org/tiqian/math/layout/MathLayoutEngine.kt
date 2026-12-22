@@ -82,19 +82,19 @@ data class MathLayoutOptions(
 }
 
 /**
- * Scales LaTeX's fixed point-sized defaults (`\fboxsep`, `\fboxrule`, `\arrayrulewidth`, and
- * `cancel.sty` stroke/unit lengths) from 96dpi CSS pixels by [densityScale], independent of host
- * text font-scale settings.
+ * Resolves unset (`null`) fixed point-sized LaTeX defaults (`\fboxsep`, `\fboxrule`,
+ * `\arrayrulewidth`, and `cancel.sty` stroke/unit lengths) from 96dpi CSS pixels by
+ * [densityScale], preserving any explicit per-option pixel overrides.
  */
 fun MathLayoutOptions.withDensityScaledLatexDimensions(densityScale: Float): MathLayoutOptions {
     require(densityScale.isFinite() && densityScale > 0f) { "densityScale must be finite and positive" }
     val pointPx = TEX_POINT_TO_PX * densityScale
     return copy(
-        fboxSeparationPx = DEFAULT_FBOX_SEPARATION_PT * pointPx,
-        fboxRuleThicknessPx = DEFAULT_FBOX_RULE_THICKNESS_PT * pointPx,
-        arrayRuleThicknessPx = DEFAULT_ARRAY_RULE_THICKNESS_PT * pointPx,
-        cancelLineThicknessPx = DEFAULT_CANCEL_LINE_THICKNESS_PT * pointPx,
-        cancelPicturePointPx = pointPx,
+        fboxSeparationPx = fboxSeparationPx ?: (DEFAULT_FBOX_SEPARATION_PT * pointPx),
+        fboxRuleThicknessPx = fboxRuleThicknessPx ?: (DEFAULT_FBOX_RULE_THICKNESS_PT * pointPx),
+        arrayRuleThicknessPx = arrayRuleThicknessPx ?: (DEFAULT_ARRAY_RULE_THICKNESS_PT * pointPx),
+        cancelLineThicknessPx = cancelLineThicknessPx ?: (DEFAULT_CANCEL_LINE_THICKNESS_PT * pointPx),
+        cancelPicturePointPx = cancelPicturePointPx ?: pointPx,
     )
 }
 
