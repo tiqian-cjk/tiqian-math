@@ -4,7 +4,6 @@ import org.jetbrains.skia.Canvas
 import org.jetbrains.skia.DynamicMemoryWStream
 import org.jetbrains.skia.Font
 import org.jetbrains.skia.Paint
-import org.jetbrains.skia.PaintMode
 import org.jetbrains.skia.Point
 import org.jetbrains.skia.Rect
 import org.jetbrains.skia.Typeface
@@ -19,6 +18,7 @@ import org.jetbrains.skia.shaper.TrivialLanguageRunIterator
 import org.jetbrains.skia.svg.SVGCanvas
 import org.tiqian.clreq.ClreqProfile
 import org.tiqian.core.EastAsianSpacingValue
+import org.tiqian.core.Ic
 import org.tiqian.core.InlineBoxSpan
 import org.tiqian.core.InlineObjectBoundaryAdjustment
 import org.tiqian.core.InlineObjectPreferredStretch
@@ -33,13 +33,11 @@ import org.tiqian.core.TextRange
 import org.tiqian.core.TextStyle
 import org.tiqian.core.TiqianTextContent
 import org.tiqian.core.UnicodeEastAsianSpacing
-import org.tiqian.core.ic
 import org.tiqian.core.positionedClusters
 import org.tiqian.layout.ExplainableStubParagraphLayoutEngine
 import org.tiqian.layout.LookaheadLineBreaker
 import org.tiqian.math.core.MathAdjustmentPriority
 import org.tiqian.math.core.MathAtomClass
-import org.tiqian.math.core.MathBox
 import org.tiqian.math.core.MathBreakKind
 import org.tiqian.math.core.MathFaceId
 import org.tiqian.math.core.MathFontWeight
@@ -47,11 +45,7 @@ import org.tiqian.math.core.MathHostTextFaceDecision
 import org.tiqian.math.core.MathInlineFragment
 import org.tiqian.math.core.MathLayoutResult
 import org.tiqian.math.core.MathMode
-import org.tiqian.math.core.MathPaintColor
-import org.tiqian.math.core.MathPaintLayer
 import org.tiqian.math.core.MathRect
-import org.tiqian.math.core.MathReplayFaceOwnership
-import org.tiqian.math.core.MathRulePaintRole
 import org.tiqian.math.core.SourceRange
 import org.tiqian.math.font.MathGlyphBoundsSource
 import org.tiqian.math.font.MathTextRunProvider
@@ -67,8 +61,10 @@ import org.tiqian.math.font.skia.SkiaReplayCatalog
 import org.tiqian.math.font.skia.SkiaReplayFace
 import org.tiqian.math.font.skia.combineSkiaReplayCatalogs
 import org.tiqian.math.font.skia.formulaCapabilityEngine
+import org.tiqian.math.layout.DefaultInlineInkLeadingEm
 import org.tiqian.math.layout.MathFormulaCapabilityEngine
 import org.tiqian.math.layout.MathLayoutOptions
+import org.tiqian.math.layout.MathRenderPlan
 import org.tiqian.shaping.skia.SkiaFontMetricsResolver
 import org.tiqian.shaping.skia.SkiaSystemTypefaces
 import org.tiqian.shaping.skia.SkiaTextShaper
@@ -87,7 +83,7 @@ import kotlin.math.abs
 
 private const val BODY_FONT_SIZE = 28f
 private const val BODY_LINE_HEIGHT = BODY_FONT_SIZE * 1.65f
-private const val INLINE_INK_LEADING = BODY_FONT_SIZE * 0.05f
+private const val INLINE_INK_LEADING = BODY_FONT_SIZE * DefaultInlineInkLeadingEm
 private const val INLINE_STRETCH_TARGET = BODY_FONT_SIZE * 0.5f
 private val FORMULA_BOUNDARY_GAP = BODY_FONT_SIZE * ClreqProfile.MainlandHorizontal.autoSpace.gapEm
 private const val MEASURE = BODY_FONT_SIZE * 30f
@@ -145,7 +141,7 @@ fun main(args: Array<String>) {
     val shaper = SkiaTextShaper()
     try {
         val replayCatalog = combineSkiaReplayCatalogs(mathFace, textProvider)
-        val mathEngine = mathFace.formulaCapabilityEngine(textProvider)
+        val mathEngine = mathFace.formulaCapabilityEngine(textProvider, SkiaGlyphRenderMode.OutlinePath)
         val paragraphEngine = ExplainableStubParagraphLayoutEngine(
             lineBreaker = LookaheadLineBreaker(),
             textShaper = shaper,
@@ -239,7 +235,7 @@ private fun layoutParagraph(
         textStyle = TextStyle(fontSize = BODY_FONT_SIZE),
         paragraphStyle = ParagraphStyle(
             lineHeight = BODY_LINE_HEIGHT,
-            firstLineIndent = 2.ic,
+            firstLineIndent = Ic(2f),
         ),
         constraints = LayoutConstraints(maxWidth = MEASURE),
         inlineObjects = formulas.flatMap { formula -> formula.pieces.map { it.inlineObject } },
@@ -284,7 +280,7 @@ private fun buildInlineFormula(
             globalRange.start + localRange.first,
             globalRange.start + localRange.last + 1,
         )
-        val geometry = fragmentRangeInkTight(result, group)
+        val plan = MathRenderPlan.fragmentRangeInkTight(result, group, INLINE_INK_LEADING)
         val isFirst = groupIndex == 0
         val isLast = groupIndex == groups.lastIndex
         val trailingFragment = result.fragments[group.last]
@@ -292,14 +288,14 @@ private fun buildInlineFormula(
         MathPiece(
             range = globalPieceRange,
             fragmentIndices = group,
-            boxes = geometry.boxes,
+            plan = plan,
             trailingFragment = trailingFragment,
             inlineObject = InlineObjectSpan(
                 range = globalPieceRange,
-                advance = geometry.width,
-                ascent = geometry.ascent,
-                descent = geometry.descent,
-                leadingBoundary = if (isFirst) outerBoundary else InlineObjectBoundaryAdjustment.Fixed,
+                advance = plan.width,
+                ascent = plan.firstBaseline,
+                descent = (plan.height - plan.firstBaseline).coerceAtLeast(0f),
+                leadingBoundary = if (isFirst) outerBoundary else InlineObjectBoundaryAdjustment.fixed(),
                 trailingBoundary = if (isLast) outerBoundary else trailingFragment.toTiqianBoundary(),
             ),
         )
@@ -337,32 +333,6 @@ private fun MathLayoutResult.partitionSource(expression: String): List<TextRange
     return starts.zipWithNext { start, end -> TextRange(start, end) }
 }
 
-private fun fragmentRangeInkTight(result: MathLayoutResult, range: IntRange): MathPieceGeometry {
-    var logicalX = 0f
-    var visualLeft = 0f
-    var visualRight = 0f
-    var inkTop = 0f
-    var inkBottom = 0f
-    val boxes = ArrayList<PositionedMathBox>()
-    for (index in range) {
-        val fragment = result.fragments[index]
-        logicalX += fragment.leadingKernPx
-        boxes += PositionedMathBox(fragment.box, logicalX)
-        visualLeft = minOf(visualLeft, logicalX + fragment.box.inkBounds.left)
-        visualRight = maxOf(visualRight, logicalX + fragment.box.inkBounds.right)
-        inkTop = minOf(inkTop, fragment.box.inkBounds.top)
-        inkBottom = maxOf(inkBottom, fragment.box.inkBounds.bottom)
-        logicalX += fragment.box.width + fragment.trailingAdvancePx
-        visualRight = maxOf(visualRight, logicalX)
-    }
-    return MathPieceGeometry(
-        boxes = boxes.map { it.copy(x = it.x - visualLeft) },
-        width = visualRight - visualLeft,
-        ascent = (-inkTop).coerceAtLeast(0f) + INLINE_INK_LEADING,
-        descent = inkBottom.coerceAtLeast(0f) + INLINE_INK_LEADING,
-    )
-}
-
 private fun MathInlineFragment.toTiqianBoundary(): InlineObjectBoundaryAdjustment {
     val opportunity = breakAfter
     val isPunctuationBreak = opportunity?.kind == MathBreakKind.PunctuationTrailing
@@ -398,6 +368,9 @@ private fun verifySample(first: ParagraphLayout, display: MathLayoutResult, seco
     val allMath = first.formulas.map { it.result } + display + second.formulas.map { it.result }
     check(allMath.all { result -> result.diagnostics.none { it.severity.name == "Error" } })
     check(allMath.all { result -> result.box.glyphs.all { it.glyphId.toInt() != 0 } })
+    check(allMath.all { result ->
+        result.box.hostTextRuns.isEmpty() && result.fragments.all { it.box.hostTextRuns.isEmpty() }
+    }) { "README sample formulas must not contain opaque host text runs" }
     check(first.result.debug.shapingDecisions.sumOf { it.missingGlyphs } == 0)
     check(second.result.debug.shapingDecisions.sumOf { it.missingGlyphs } == 0)
     check(first.result.lines.size >= 3 && second.result.lines.size >= 3) {
@@ -478,8 +451,8 @@ private fun renderSvg(
     second: ParagraphLayout,
     inkColor: Int,
 ): ByteArray {
-    val displayHeight = display.lineMetrics.logicalHeightPx
-    val contentHeight = first.result.size.height + DISPLAY_MARGIN + displayHeight +
+    val displayPlan = MathRenderPlan.unbroken(display)
+    val contentHeight = first.result.size.height + DISPLAY_MARGIN + displayPlan.height +
         DISPLAY_MARGIN + second.result.size.height
     val width = MEASURE + CANVAS_PADDING * 2f
     val height = contentHeight + CANVAS_PADDING * 2f
@@ -490,6 +463,7 @@ private fun renderSvg(
         convertTextToPaths = true,
         prettyXML = true,
     )
+    val mathRenderer = SkiaMathRenderer(replayCatalog)
     val ink = Paint().apply { color = inkColor }
     val cjkFont = Font(SkiaSystemTypefaces.cjk, BODY_FONT_SIZE)
     val latinFont = Font(bodyLatinTypeface, BODY_FONT_SIZE)
@@ -497,18 +471,27 @@ private fun renderSvg(
     try {
         var top = CANVAS_PADDING
         drawParagraph(
-            canvas, replayCatalog, paragraphShaper, cjkFont, latinFont,
+            canvas, mathRenderer, paragraphShaper, cjkFont, latinFont,
             ink, first, CANVAS_PADDING, top, inkColor,
         )
         top += first.result.size.height + DISPLAY_MARGIN
 
-        val displayX = (width - display.box.visualWidth) / 2f - display.box.visualLeft
-        val displayBaseline = top + display.lineMetrics.logicalAscentPx
-        drawMathBox(canvas, replayCatalog, display.box, displayX, displayBaseline, inkColor)
-        top += displayHeight + DISPLAY_MARGIN
+        val displaySave = canvas.save()
+        try {
+            canvas.translate((width - displayPlan.width) / 2f, top)
+            mathRenderer.drawPlan(
+                canvas = canvas,
+                plan = displayPlan,
+                color = inkColor,
+                glyphMode = SkiaGlyphRenderMode.OutlinePath,
+            )
+        } finally {
+            canvas.restoreToCount(displaySave)
+        }
+        top += displayPlan.height + DISPLAY_MARGIN
 
         drawParagraph(
-            canvas, replayCatalog, paragraphShaper, cjkFont, latinFont,
+            canvas, mathRenderer, paragraphShaper, cjkFont, latinFont,
             ink, second, CANVAS_PADDING, top, inkColor,
         )
     } finally {
@@ -529,7 +512,7 @@ private fun renderSvg(
 
 private fun drawParagraph(
     canvas: Canvas,
-    mathFace: SkiaReplayCatalog,
+    mathRenderer: SkiaMathRenderer,
     paragraphShaper: Shaper,
     cjkFont: Font,
     latinFont: Font,
@@ -553,39 +536,22 @@ private fun drawParagraph(
         val positioned = paragraph.result.positionedClusters().associateBy { it.range }
         paragraph.formulas.flatMap { it.pieces }.forEach { piece ->
             val placement = positioned.getValue(piece.range)
-            piece.boxes.forEach { box ->
-                drawMathBox(
+            val pieceSave = canvas.save()
+            try {
+                canvas.translate(placement.drawX, placement.baseline - piece.plan.firstBaseline)
+                mathRenderer.drawPlan(
                     canvas = canvas,
-                    catalog = mathFace,
-                    box = box.box,
-                    originX = placement.drawX + box.x,
-                    baseline = placement.baseline,
-                    formulaColor = inkColor,
+                    plan = piece.plan,
+                    color = inkColor,
+                    glyphMode = SkiaGlyphRenderMode.OutlinePath,
                 )
+            } finally {
+                canvas.restoreToCount(pieceSave)
             }
         }
     } finally {
         canvas.restoreToCount(saveCount)
     }
-}
-
-private fun drawMathBox(
-    canvas: Canvas,
-    catalog: SkiaReplayCatalog,
-    box: MathBox,
-    originX: Float,
-    baseline: Float,
-    formulaColor: Int,
-) {
-    check(box.hostTextRuns.isEmpty()) { "README sample formulas must not contain host text runs" }
-    SkiaMathRenderer(catalog).drawBox(
-        canvas = canvas,
-        box = box,
-        originX = originX,
-        baselineFromTop = baseline,
-        color = formulaColor,
-        glyphMode = SkiaGlyphRenderMode.OutlinePath,
-    )
 }
 
 private fun withAccessibilityMetadata(svg: ByteArray): ByteArray {
@@ -791,19 +757,10 @@ private data class InlineFormula(
 private data class MathPiece(
     val range: TextRange,
     val fragmentIndices: IntRange,
-    val boxes: List<PositionedMathBox>,
+    val plan: MathRenderPlan,
     val trailingFragment: MathInlineFragment,
     val inlineObject: InlineObjectSpan,
 )
-
-private data class MathPieceGeometry(
-    val boxes: List<PositionedMathBox>,
-    val width: Float,
-    val ascent: Float,
-    val descent: Float,
-)
-
-private data class PositionedMathBox(val box: MathBox, val x: Float)
 
 private data class InternalBreak(
     val formula: InlineFormula,
