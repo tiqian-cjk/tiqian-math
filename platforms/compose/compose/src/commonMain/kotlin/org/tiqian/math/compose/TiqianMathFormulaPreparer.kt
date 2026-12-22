@@ -9,6 +9,7 @@ import org.tiqian.math.font.MathTextRunProvider
 import org.tiqian.math.layout.MathAuthorColorAdapter
 import org.tiqian.math.layout.MathFormulaCapabilityEngine
 import org.tiqian.math.layout.MathLayoutOptions
+import org.tiqian.math.layout.withDensityScaledLatexDimensions
 
 /**
  * Prepares replayable formulas outside composition.
@@ -47,7 +48,6 @@ class TiqianMathFormulaPreparer internal constructor(
         authorColorBackdrop: Color = Color.Unspecified,
     ): TiqianMathFormula {
         require(fontSizePx.isFinite() && fontSizePx > 0f) { "fontSizePx must be finite and positive" }
-        val absoluteDimensions = density.resolveLatexAbsoluteDimensions()
         val requestedWeight = MathFontWeight.nearest(fontWeight)
         val face = faces.getOrPut(requestedWeight) {
             familyFace.selectWeight(requestedWeight) as? MathReplayableFontFace
@@ -69,7 +69,7 @@ class TiqianMathFormulaPreparer internal constructor(
                     textLocale = textLocale,
                     displayWidthPx = displayWidthPx,
                     softWrapDisplay = softWrapDisplay,
-                ).withLatexAbsoluteDimensions(absoluteDimensions),
+                ).withDensityScaledLatexDimensions(density.density),
             )
         }
         return TiqianMathFormula(

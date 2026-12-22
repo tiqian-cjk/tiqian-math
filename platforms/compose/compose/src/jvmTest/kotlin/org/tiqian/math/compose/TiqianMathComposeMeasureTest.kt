@@ -45,6 +45,7 @@ import org.tiqian.math.font.skia.SkiaReplayCatalog
 import org.tiqian.math.font.skia.SkiaReplayFace
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.MathLayoutOptions
+import org.tiqian.math.layout.MathRenderPlan
 import org.tiqian.math.layout.breakIntoLines
 import org.tiqian.math.layout.breakResponsiveDisplayLines
 import kotlin.math.abs
@@ -61,7 +62,7 @@ class TiqianMathComposeMeasureTest {
     fun renderPlanMeasuresInkOverhangAndUsesSafeLogicalBaseline() {
         SkiaMathFontFace(LeteSansMath.load()).use { face ->
             val result = MathLayoutEngine(face).layout("x", MathLayoutOptions(MathMode.Inline, 40f))
-            val plan = RenderPlan.unbroken(result)
+            val plan = MathRenderPlan.unbroken(result)
             assertNear(result.box.visualWidth, plan.width)
             assertNear(-result.box.visualLeft, plan.boxes.single().x)
             assertNear(result.lineMetrics.logicalAscentPx, plan.firstBaseline)

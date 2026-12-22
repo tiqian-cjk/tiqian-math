@@ -11,6 +11,7 @@ dependencies {
     implementation(project(":engine"))
     implementation("org.tiqian:tiqian-engine:${rootProject.version}")
     implementation("org.tiqian:tiqian-jvm-skia:${rootProject.version}")
+    runtimeOnly(rootProject.extra["skikoAwtRuntime"] as String)
 }
 
 val blackSvg = rootProject.layout.projectDirectory.file("docs/images/sample-formulas-black.svg")

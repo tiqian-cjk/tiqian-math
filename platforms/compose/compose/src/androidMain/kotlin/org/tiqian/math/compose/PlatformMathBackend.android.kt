@@ -21,7 +21,9 @@ import org.tiqian.math.font.android.AndroidMathRenderer
 import org.tiqian.math.font.android.AndroidReplayCatalog
 import org.tiqian.math.font.android.androidFormulaCapabilityEngine
 import org.tiqian.math.font.android.combineAndroidReplayCatalogs
+import org.tiqian.math.font.opentype.loadPackagedMathFontFamilySpec
 import org.tiqian.math.layout.MathFormulaCapabilityEngine
+import org.tiqian.math.layout.MathRenderPlan
 
 @Composable
 internal actual fun rememberPlatformLeteMathFontFace(): MathReplayableFontFace {
@@ -86,31 +88,26 @@ internal actual fun platformFormulaCapabilityEngine(
 internal actual fun DrawScope.drawPlatformMathPlan(
     face: MathReplayableFontFace,
     textRunProvider: MathTextRunProvider?,
-    plan: RenderPlan,
+    plan: MathRenderPlan,
     color: Color,
 ) {
     tiqianMathTraceSection("TiqianMath.paint") {
         val mathCatalog = face as? AndroidReplayCatalog ?: error("Android Compose requires a replayable face catalog")
         val textCatalog = textRunProvider as? AndroidReplayCatalog
-        val androidFaces = combineAndroidReplayCatalogs(mathCatalog, textCatalog)
-        val renderer = AndroidMathRenderer(androidFaces)
+        val renderer = AndroidMathRenderer(combineAndroidReplayCatalogs(mathCatalog, textCatalog))
         drawIntoCanvas { canvas ->
-            plan.boxes.forEach { positioned ->
-                renderer.drawBox(
-                    canvas.nativeCanvas,
-                    positioned.box,
-                    positioned.x,
-                    positioned.baselineFromTop,
-                    color.toArgb(),
-                    drawHostText = {
-                        canvas.drawComposeMathTextRuns(
-                            textRunProvider,
-                            listOf(positioned),
-                            color,
-                        )
-                    },
-                )
-            }
+            renderer.drawPlan(
+                canvas = canvas.nativeCanvas,
+                plan = plan,
+                color = color.toArgb(),
+                drawHostText = { positioned ->
+                    canvas.drawComposeMathTextRuns(
+                        textRunProvider,
+                        listOf(positioned),
+                        color,
+                    )
+                },
+            )
         }
     }
 }

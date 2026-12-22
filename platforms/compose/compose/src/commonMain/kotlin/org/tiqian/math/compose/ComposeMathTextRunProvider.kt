@@ -20,6 +20,7 @@ import org.tiqian.math.font.MathHostTextBoxReplayCatalog
 import org.tiqian.math.font.MathTextRunProvider
 import org.tiqian.math.font.MathTextRunProviderResult
 import org.tiqian.math.font.MathTextRunRequest
+import org.tiqian.math.layout.MathPositionedBox
 
 /** Compose-owned replay catalog for opaque host text boxes. */
 internal interface ComposeMathTextReplayCatalog : MathHostTextBoxReplayCatalog {
@@ -30,7 +31,7 @@ internal interface ComposeMathTextReplayCatalog : MathHostTextBoxReplayCatalog {
 
 internal fun Canvas.drawComposeMathTextRuns(
     provider: MathTextRunProvider?,
-    boxes: List<PositionedBox>,
+    boxes: List<MathPositionedBox>,
     formulaColor: Color,
 ) {
     val catalog = provider as? ComposeMathTextReplayCatalog ?: return

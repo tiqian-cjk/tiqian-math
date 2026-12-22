@@ -7,6 +7,7 @@ import org.tiqian.math.core.MathFontFamilySpec
 import org.tiqian.math.font.MathReplayableFontFace
 import org.tiqian.math.font.MathTextRunProvider
 import org.tiqian.math.layout.MathFormulaCapabilityEngine
+import org.tiqian.math.layout.MathRenderPlan
 
 @Composable
 internal expect fun rememberPlatformLeteMathFontFace(): MathReplayableFontFace
@@ -28,6 +29,6 @@ internal expect fun platformFormulaCapabilityEngine(
 internal expect fun DrawScope.drawPlatformMathPlan(
     face: MathReplayableFontFace,
     textRunProvider: MathTextRunProvider?,
-    plan: RenderPlan,
+    plan: MathRenderPlan,
     color: Color,
 )

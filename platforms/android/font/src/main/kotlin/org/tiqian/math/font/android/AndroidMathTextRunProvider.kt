@@ -12,7 +12,6 @@ import org.tiqian.math.font.MathTextRunRequest
 import org.tiqian.math.font.MeasuredMathGlyph
 import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.restrictedStandaloneTextCapabilityIssue
-import org.tiqian.math.layout.*
 
 /** API 23+ host-text adapter whose primary typeface comes from caller-supplied font bytes. */
 class AndroidMathTextRunProvider private constructor(

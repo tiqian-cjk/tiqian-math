@@ -129,6 +129,34 @@ fun packagedMathFontFamilyResourcePath(familyId: String): String {
     return "$PackagedMathFontResourceRoot/$familyId"
 }
 
+/** Resolves a prebaked font family bundle packaged by `org.tiqian.math.fonts` via [readResource]. */
+fun loadPackagedMathFontFamilySpec(
+    requestedFamilyId: String,
+    readResource: (String) -> ByteArray,
+): PrebakedOpenTypeMathFamilySpec {
+    val basePath = packagedMathFontFamilyResourcePath(requestedFamilyId)
+    val manifest = PackagedOpenTypeMathManifestCodec.decode(
+        readResource("$basePath/$PackagedMathFontManifestName"),
+    )
+    require(manifest.familyId == requestedFamilyId) {
+        "packaged math font manifest belongs to ${manifest.familyId}, requested $requestedFamilyId"
+    }
+    return PrebakedOpenTypeMathFamilySpec(
+        familyId = manifest.familyId,
+        fontClass = manifest.fontClass,
+        faces = manifest.faces.map { face ->
+            PrebakedOpenTypeMathFaceSpec(
+                faceId = MathFaceId("${manifest.familyId}-${face.faceId}"),
+                fontBytes = readResource("$basePath/${face.fontFileName}"),
+                snapshotBytes = readResource("$basePath/${face.snapshotFileName}"),
+                expectedSha256 = face.fontSha256,
+                fontClass = manifest.fontClass,
+                weight = face.weight,
+            )
+        },
+    )
+}
+
 fun requirePackagedMathFontId(value: String, label: String) {
     require(value.isNotEmpty() && value.first() in 'a'..'z' && value.all {
         it in 'a'..'z' || it in '0'..'9' || it == '-' || it == '_'

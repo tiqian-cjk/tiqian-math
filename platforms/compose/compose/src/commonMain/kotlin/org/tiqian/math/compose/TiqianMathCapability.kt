@@ -14,8 +14,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import org.tiqian.math.core.MathFontWeight
 import org.tiqian.math.core.MathLayoutResult
@@ -28,6 +26,7 @@ import org.tiqian.math.layout.MathFormulaCapabilityResult
 import org.tiqian.math.layout.MathFormulaStrictException
 import org.tiqian.math.layout.MathLayoutOptions
 import org.tiqian.math.layout.adaptAuthorColors
+import org.tiqian.math.layout.withDensityScaledLatexDimensions
 
 /** Test seam: injects layout corruption before the real production preflight and branch. */
 @Composable
@@ -163,45 +162,7 @@ internal data class ResolvedFormulaCapability(
     val displayWidthPx: Float?,
 )
 
-/**
- * Breathing leading (per edge, in em) added to a formula's ink extent when it is embedded inline in
- * a host paragraph, so a superscript's ink top does not touch the line above without paying for the
- * math font's full line box on every formula-bearing line.
- */
-internal const val InlineInkLeadingEm = 0.05f
 private const val ErrorSourcePresentationLimit = 2000
-private const val CssPixelsPerInch = 96f
-private const val TeXPointsPerInch = 72.27f
-private const val TeXPointAtDensityOne = CssPixelsPerInch / TeXPointsPerInch
-
-internal data class ResolvedLatexAbsoluteDimensions(
-    val cancelPicturePointPx: Float,
-    val fboxSeparationPx: Float,
-    val fboxRuleThicknessPx: Float,
-    val arrayRuleThicknessPx: Float,
-    val cancelLineThicknessPx: Float,
-)
-
-internal fun Density.resolveLatexAbsoluteDimensions(): ResolvedLatexAbsoluteDimensions {
-    val pointPx = TeXPointAtDensityOne.dp.toPx()
-    return ResolvedLatexAbsoluteDimensions(
-        cancelPicturePointPx = pointPx,
-        fboxSeparationPx = 3f * pointPx,
-        fboxRuleThicknessPx = 0.4f * pointPx,
-        arrayRuleThicknessPx = 0.4f * pointPx,
-        cancelLineThicknessPx = 0.4f * pointPx,
-    )
-}
-
-internal fun MathLayoutOptions.withLatexAbsoluteDimensions(
-    dimensions: ResolvedLatexAbsoluteDimensions,
-) = copy(
-    fboxSeparationPx = dimensions.fboxSeparationPx,
-    fboxRuleThicknessPx = dimensions.fboxRuleThicknessPx,
-    arrayRuleThicknessPx = dimensions.arrayRuleThicknessPx,
-    cancelLineThicknessPx = dimensions.cancelLineThicknessPx,
-    cancelPicturePointPx = dimensions.cancelPicturePointPx,
-)
 
 @Composable
 internal fun rememberResolvedFormulaCapability(
@@ -232,9 +193,7 @@ internal fun rememberResolvedFormulaCapability(
     } else {
         null
     }
-    // Resolve fbox, array-rule, and cancel lengths once at the Compose boundary. Layout and replay
-    // thereafter operate only in physical pixels, independently of TextStyle fontScale.
-    val absoluteDimensions = density.resolveLatexAbsoluteDimensions()
+    val densityScale = density.density
     val composeTextRunProvider = rememberComposeMathTextRunProvider(style, density)
     val resolvedTextRunProvider = textRunProvider ?: composeTextRunProvider
     val resolvedColor = when {
@@ -261,7 +220,7 @@ internal fun rememberResolvedFormulaCapability(
         scriptSpacePx,
         delimiterFactor,
         delimiterShortfallPx,
-        absoluteDimensions,
+        densityScale,
         textLocale,
         displayWidthPx,
         softWrapDisplay,
@@ -280,7 +239,7 @@ internal fun rememberResolvedFormulaCapability(
                     textLocale = textLocale,
                     displayWidthPx = displayWidthPx,
                     softWrapDisplay = softWrapDisplay,
-                ).withLatexAbsoluteDimensions(absoluteDimensions),
+                ).withDensityScaledLatexDimensions(densityScale),
             )
         }
     }

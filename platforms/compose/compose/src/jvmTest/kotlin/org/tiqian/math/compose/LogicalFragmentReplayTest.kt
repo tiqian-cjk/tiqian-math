@@ -13,6 +13,7 @@ import org.tiqian.math.font.skia.LeteSansMath
 import org.tiqian.math.font.skia.SkiaMathFontFace
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.MathLayoutOptions
+import org.tiqian.math.layout.MathRenderPlan
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -24,7 +25,7 @@ class LogicalFragmentReplayTest {
             val result = MathLayoutEngine(face).layout("a=\\!b", MathLayoutOptions(fontSizePx = 24f))
             var x = 0f
             val glyphs = listOf(0..0, 1..1, 2..3).flatMap { range ->
-                val plan = RenderPlan.fragmentRangeLogical(result, range, 0f)
+                val plan = MathRenderPlan.fragmentRangeLogical(result, range, 0f)
                 val positioned = plan.boxes.flatMap { box -> box.box.glyphs.map { glyph ->
                     glyph.copy(x = x + box.x + glyph.x, baselineY = box.baselineFromTop - plan.firstBaseline + glyph.baselineY)
                 } }

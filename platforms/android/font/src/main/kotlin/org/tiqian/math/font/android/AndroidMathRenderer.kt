@@ -7,11 +7,31 @@ import org.tiqian.math.core.MathPaintColor
 import org.tiqian.math.core.MathPaintLayer
 import org.tiqian.math.core.MathRulePaintRole
 import org.tiqian.math.core.MathReplayFaceOwnership
+import org.tiqian.math.layout.MathPositionedBox
+import org.tiqian.math.layout.MathRenderPlan
 
 /** Replays one immutable layout box without remeasuring or resolving any glyph. */
 class AndroidMathRenderer(
     private val faces: AndroidReplayCatalog,
 ) {
+    fun drawPlan(
+        canvas: Canvas,
+        plan: MathRenderPlan,
+        color: Int,
+        drawHostText: ((MathPositionedBox) -> Unit)? = null,
+    ) {
+        plan.boxes.forEach { positioned ->
+            drawBox(
+                canvas = canvas,
+                box = positioned.box,
+                originX = positioned.x,
+                baselineFromTop = positioned.baselineFromTop,
+                color = color,
+                drawHostText = drawHostText?.let { callback -> { callback(positioned) } },
+            )
+        }
+    }
+
     fun drawBox(
         canvas: Canvas,
         box: MathBox,

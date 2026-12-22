@@ -135,6 +135,29 @@ class MathResourceLimitsBreakTest {
         assertEquals(0f, resolution.defaultIndentPx)
     }
 
+    @Test
+    fun everyResourceDiagnosticHasTheResourceLimitCapabilityCategory() {
+        val resourceCodes = listOf(
+            DiagnosticCode.SourceLengthLimitExceeded,
+            DiagnosticCode.TokenCountLimitExceeded,
+            DiagnosticCode.AstNodeCountLimitExceeded,
+            DiagnosticCode.RecursionDepthLimitExceeded,
+            DiagnosticCode.BreakpointCountLimitExceeded,
+            DiagnosticCode.ExtenderCountLimitExceeded,
+            DiagnosticCode.InvalidResolvedDimension,
+            DiagnosticCode.MacroExpansionDepthExceeded,
+            DiagnosticCode.MacroExpansionBudgetExceeded,
+        )
+
+        resourceCodes.forEach { code ->
+            assertEquals(
+                MathFormulaCapabilityCategory.ResourceLimitExceeded,
+                MathFormulaCapabilityClassifier.category(code),
+                code.name,
+            )
+        }
+    }
+
     private fun fragment(
         index: Int,
         atomClass: MathAtomClass,
