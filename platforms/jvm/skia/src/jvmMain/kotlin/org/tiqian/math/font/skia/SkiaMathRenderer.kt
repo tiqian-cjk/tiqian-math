@@ -249,24 +249,26 @@ class SkiaMathRenderer(
     ) {
         boxes.forEach { positioned ->
             positioned.box.glyphs.filter { it.constructionGroupId == null }.forEach { glyph ->
-                check(faces.replayFaceOwnership(glyph.faceId) == MathReplayFaceOwnership.Unique) {
-                    "Replay face ownership is not unique for ${glyph.faceId}"
+                check(faces.replayFaceOwnership(glyph.faceId) != MathReplayFaceOwnership.Conflict) {
+                    "Replay face ownership conflict for ${glyph.faceId}"
                 }
                 val replayFace = checkNotNull(faces.replayFace(glyph.faceId)) {
                     "No Skia replay face ${glyph.faceId}"
                 }
-                val path = checkNotNull(replayFace.glyphPath(glyph.glyphId, glyph.fontSizePx)) {
-                    "No outline for glyph ${glyph.glyphId} in ${glyph.faceId}"
-                }
-                path.use {
-                    val saveCount = canvas.save()
-                    try {
-                        canvas.translate(positioned.x + glyph.x, positioned.baselineFromTop + glyph.baselineY)
-                        paint.color = resolvedMathPaintArgb(glyph.paintColor, color)
-                        canvas.drawPath(path, paint)
-                    } finally {
-                        canvas.restoreToCount(saveCount)
+                when (val outline = replayFace.glyphOutline(glyph.glyphId, glyph.fontSizePx)) {
+                    is SkiaGlyphOutline.PathOutline -> outline.path.use { path ->
+                        val saveCount = canvas.save()
+                        try {
+                            canvas.translate(positioned.x + glyph.x, positioned.baselineFromTop + glyph.baselineY)
+                            paint.color = resolvedMathPaintArgb(glyph.paintColor, color)
+                            canvas.drawPath(path, paint)
+                        } finally {
+                            canvas.restoreToCount(saveCount)
+                        }
                     }
+                    SkiaGlyphOutline.Blank -> Unit
+                    SkiaGlyphOutline.Unavailable ->
+                        error("No vector outline for glyph ${glyph.glyphId} in ${glyph.faceId}")
                 }
             }
         }

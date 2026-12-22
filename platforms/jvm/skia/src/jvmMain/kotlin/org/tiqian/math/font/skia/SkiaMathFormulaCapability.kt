@@ -14,11 +14,17 @@ import org.tiqian.math.layout.MathFormulaCapabilityEngine
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.constructionPaintOwnershipDiagnostics
 
-/** Closes every construction path needed by unbroken and broken replay before Compose drawing. */
+/** Closes every glyph and construction path needed by unbroken and broken replay before drawing. */
 class SkiaMathFormulaRenderPreflight(
     private val faces: SkiaReplayCatalog,
     private val hostTextBoxes: MathHostTextBoxReplayCatalog? = null,
+    private val glyphMode: SkiaGlyphRenderMode = SkiaGlyphRenderMode.TextBlob,
 ) : MathFormulaRenderPreflight {
+    constructor(
+        faces: SkiaReplayCatalog,
+        hostTextBoxes: MathHostTextBoxReplayCatalog? = null,
+    ) : this(faces, hostTextBoxes, SkiaGlyphRenderMode.TextBlob)
+
     override fun inspect(layoutResult: MathLayoutResult): List<MathDiagnostic> {
         val boxes = buildList {
             add(layoutResult.box)
@@ -67,15 +73,39 @@ class SkiaMathFormulaRenderPreflight(
             "No Skia replay catalog owns text/math face ${missingReplay.faceId}",
             missingReplay.sourceRange,
         ))
-        val invalidReplay = box.glyphs.firstOrNull { glyph ->
-            glyph.constructionGroupId == null &&
-                faces.replayFace(glyph.faceId)?.canReplayGlyph(glyph.glyphId) != true
+        when (glyphMode) {
+            SkiaGlyphRenderMode.TextBlob -> {
+                val invalidReplay = box.glyphs.firstOrNull { glyph ->
+                    glyph.constructionGroupId == null &&
+                        faces.replayFace(glyph.faceId)?.canReplayGlyph(glyph.glyphId) != true
+                }
+                if (invalidReplay != null) return listOf(MathDiagnostic(
+                    DiagnosticCode.MissingGlyphOutlineEvidence,
+                    "Skia replay face ${invalidReplay.faceId} cannot replay glyph ${invalidReplay.glyphId}",
+                    invalidReplay.sourceRange,
+                ))
+            }
+            SkiaGlyphRenderMode.OutlinePath -> {
+                val unoutlined = box.glyphs
+                    .filter { it.constructionGroupId == null }
+                    .distinctBy { Triple(it.faceId, it.glyphId, it.fontSizePx) }
+                    .firstOrNull { glyph ->
+                        when (val outline = faces.replayFace(glyph.faceId)?.glyphOutline(glyph.glyphId, glyph.fontSizePx)) {
+                            is SkiaGlyphOutline.PathOutline -> {
+                                outline.path.close()
+                                false
+                            }
+                            SkiaGlyphOutline.Blank -> false
+                            null, SkiaGlyphOutline.Unavailable -> true
+                        }
+                    }
+                if (unoutlined != null) return listOf(MathDiagnostic(
+                    DiagnosticCode.MissingGlyphOutlineEvidence,
+                    "Skia replay face ${unoutlined.faceId} has no vector outline for glyph ${unoutlined.glyphId}",
+                    unoutlined.sourceRange,
+                ))
+            }
         }
-        if (invalidReplay != null) return listOf(MathDiagnostic(
-            DiagnosticCode.MissingGlyphOutlineEvidence,
-            "Skia replay face ${invalidReplay.faceId} cannot replay glyph ${invalidReplay.glyphId}",
-            invalidReplay.sourceRange,
-        ))
         return box.constructionPaintGroups.mapNotNull { group ->
             val constructionFace = faces.constructionFace(group.faceId)
                 ?: return@mapNotNull MathDiagnostic(
@@ -132,6 +162,11 @@ fun combineSkiaReplayCatalogs(
 
 fun MathReplayableFontFace.formulaCapabilityEngine(
     textRunProvider: MathTextRunProvider? = null,
+): MathFormulaCapabilityEngine = formulaCapabilityEngine(textRunProvider, SkiaGlyphRenderMode.TextBlob)
+
+fun MathReplayableFontFace.formulaCapabilityEngine(
+    textRunProvider: MathTextRunProvider?,
+    glyphMode: SkiaGlyphRenderMode,
 ): MathFormulaCapabilityEngine {
     val mathCatalog = this as? SkiaReplayCatalog ?: error("Skia math face is not replayable")
     val textCatalog = textRunProvider as? SkiaReplayCatalog
@@ -139,8 +174,9 @@ fun MathReplayableFontFace.formulaCapabilityEngine(
     return MathFormulaCapabilityEngine(
         pipeline = MathLayoutEngine(this, textRunProvider = textRunProvider),
         renderPreflight = SkiaMathFormulaRenderPreflight(
-            catalog,
-            textRunProvider as? MathHostTextBoxReplayCatalog,
+            faces = catalog,
+            hostTextBoxes = textRunProvider as? MathHostTextBoxReplayCatalog,
+            glyphMode = glyphMode,
         ),
     )
 }
