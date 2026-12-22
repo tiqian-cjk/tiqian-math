@@ -80,6 +80,26 @@ extra["leteJvmResources"] = preparedLeteResources?.map { it.destinationDir } ?: 
 extra["leteSourceRegularFont"] =
     leteSourceResources.file("org/tiqian/math/fonts/LeteSansMath-Regular.otf").asFile.absolutePath
 
+fun skikoRuntimeClassifier(): String {
+    val osName = System.getProperty("os.name").lowercase()
+    val archName = System.getProperty("os.arch").lowercase()
+    val arch = when (archName) {
+        "x86_64", "amd64" -> "x64"
+        "aarch64", "arm64" -> "arm64"
+        else -> error("skiko has no runtime artifact for host architecture '$archName'")
+    }
+    return when {
+        osName.startsWith("linux") -> "linux-$arch"
+        osName.startsWith("mac") -> "macos-$arch"
+        osName.startsWith("windows") -> "windows-$arch"
+        else -> error("skiko has no runtime artifact for host OS '$osName'")
+    }
+}
+
+val skikoVersion = "0.144.6"
+extra["skikoAwt"] = "org.jetbrains.skiko:skiko-awt:$skikoVersion"
+extra["skikoAwtRuntime"] = "org.jetbrains.skiko:skiko-awt-runtime-${skikoRuntimeClassifier()}:$skikoVersion"
+
 data class PublishedModule(
     val artifactId: String,
     val displayName: String,

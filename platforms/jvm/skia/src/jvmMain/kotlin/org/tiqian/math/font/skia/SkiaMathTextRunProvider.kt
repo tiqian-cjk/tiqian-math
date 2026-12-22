@@ -10,7 +10,6 @@ import org.tiqian.math.font.MathTextRunRequest
 import org.tiqian.math.font.MeasuredMathGlyph
 import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.restrictedStandaloneTextCapabilityIssue
-import org.tiqian.math.layout.*
 import kotlin.math.max
 
 /** Explicit standalone/provider-test adapter. It owns one host-selected text face, not fallback. */

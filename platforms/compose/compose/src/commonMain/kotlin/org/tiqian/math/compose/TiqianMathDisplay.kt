@@ -16,6 +16,7 @@ import org.tiqian.math.font.MathReplayableFontFace
 import org.tiqian.math.font.MathTextRunProvider
 import org.tiqian.math.layout.MathFormulaCapabilityResult
 import org.tiqian.math.layout.MathFormulaStrictException
+import org.tiqian.math.layout.MathRenderPlan
 import org.tiqian.math.layout.breakResponsiveDisplayLines
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -36,7 +37,7 @@ internal fun ScrollableDisplayTiqianMath(
     onMathLayout: (MathLayoutResult) -> Unit,
     fallback: (@Composable (MathFormulaCapabilityResult.FallbackRequired) -> Unit)?,
 ) {
-    val unbroken = RenderPlan.unbroken(result, requestedLineHeightPx)
+    val unbroken = MathRenderPlan.unbroken(result, requestedLineHeightPx)
     val contentWidth = displayContentWidthPx ?: unbroken.width
     // The multi-tier break is the most expensive step on the measure path; recompute it only
     // when the formula or the width actually changes, not on every recomposition.
@@ -57,7 +58,7 @@ internal fun ScrollableDisplayTiqianMath(
     // PinnedClauseLikeTag: when the block must scroll, its fitting clause lines anchor to the
     // viewport like an equation tag instead of traveling with the scrolled content.
     val plans = if (broken != null) {
-        RenderPlan.brokenWithPinnedClauses(result, broken, requestedLineHeightPx, contentWidth)
+        MathRenderPlan.brokenWithPinnedClauses(result, broken, requestedLineHeightPx, contentWidth)
     } else {
         unbroken.centeredIn(contentWidth) to null
     }
@@ -125,68 +126,15 @@ internal fun TaggedDisplayTiqianMath(
     modifier: Modifier,
 ) {
     val replay = checkNotNull(result.taggedDisplayReplay)
-    val whole = RenderPlan.unbroken(result, requestedLineHeightPx)
-    val rawVisualLeft = replay.bodyLogicalX + replay.body.visualLeft
-    val rawVisualRight = replay.bodyLogicalX + replay.body.visualRight
-    val contentVisualLeft = if (rawVisualLeft >= -DisplayGeometryEpsilonPx) 0f else rawVisualLeft
-    val contentVisualRight = if (rawVisualRight <= replay.viewportWidthPx + DisplayGeometryEpsilonPx) {
-        replay.viewportWidthPx
-    } else {
-        rawVisualRight
-    }
-    val rawBodyPlan = RenderPlan(
-        boxes = listOf(
-            PositionedBox(
-                box = replay.body,
-                x = replay.bodyLogicalX - contentVisualLeft,
-                baselineFromTop = whole.firstBaseline,
-            ),
-        ),
-        width = contentVisualRight - contentVisualLeft,
-        height = whole.height,
-        firstBaseline = whole.firstBaseline,
-    )
-    val bodyPlan = rawBodyPlan.insetHorizontally(horizontalInsetPx)
-    // The tag is a navigation label and may carry its own secondary color; pinned clauses are
-    // formula content and always keep the formula color, so the two anchor layers paint apart.
-    val overlayWidth = replay.viewportWidthPx + horizontalInsetPx * 2f
-    val tagPlan = RenderPlan(
-        boxes = replay.tags.map { tag ->
-            PositionedBox(
-                box = tag.box,
-                x = horizontalInsetPx + tag.logicalX,
-                baselineFromTop = whole.firstBaseline + tag.baselineY,
-            )
-        },
-        width = overlayWidth,
-        height = whole.height,
-        firstBaseline = whole.firstBaseline,
-    )
-    val pinnedClausePlan = if (replay.pinnedClauses.isEmpty()) {
-        null
-    } else {
-        RenderPlan(
-            boxes = replay.pinnedClauses.map { clause ->
-                // PinnedClauseLikeTag: the clause anchors to the viewport with the tag while the
-                // body scrolls beneath it.
-                PositionedBox(
-                    box = clause.box,
-                    x = horizontalInsetPx + clause.logicalX,
-                    baselineFromTop = whole.firstBaseline + clause.baselineY,
-                )
-            },
-            width = overlayWidth,
-            height = whole.height,
-            firstBaseline = whole.firstBaseline,
-        )
-    }
+    val plans = MathRenderPlan.taggedDisplay(result, requestedLineHeightPx, horizontalInsetPx)
+    val overlayWidth = plans.overlayWidthPx
     // NoScrollForSubpixelExcess: see ScrollableDisplayTiqianMath.
-    val bodyFits = rawVisualLeft >= -PhantomScrollTolerancePx &&
-        rawVisualRight <= replay.viewportWidthPx + PhantomScrollTolerancePx
+    val bodyFits = plans.rawBodyVisualLeftPx >= -PhantomScrollTolerancePx &&
+        plans.rawBodyVisualRightPx <= replay.viewportWidthPx + PhantomScrollTolerancePx
     val boundedBodyPlan = if (bodyFits) {
-        bodyPlan.copy(width = minOf(bodyPlan.width, floor(replay.viewportWidthPx + horizontalInsetPx * 2f)))
+        plans.body.copy(width = minOf(plans.body.width, floor(overlayWidth)))
     } else {
-        bodyPlan
+        plans.body
     }
     val resolvedTagColor = if (tagColor == Color.Unspecified) color else tagColor
     Layout(
@@ -195,22 +143,22 @@ internal fun TaggedDisplayTiqianMath(
             Box(Modifier.horizontalScroll(scrollState)) {
                 FixedTiqianMathPlan(boundedBodyPlan, Modifier, color, face, textRunProvider)
             }
-            FixedTiqianMathPlan(tagPlan, Modifier, resolvedTagColor, face, textRunProvider)
-            if (pinnedClausePlan != null) {
-                FixedTiqianMathPlan(pinnedClausePlan, Modifier, color, face, textRunProvider)
+            FixedTiqianMathPlan(plans.tags, Modifier, resolvedTagColor, face, textRunProvider)
+            plans.pinnedClauses?.let { pinnedPlan ->
+                FixedTiqianMathPlan(pinnedPlan, Modifier, color, face, textRunProvider)
             }
         },
     ) { measurables, constraints ->
         val width = ceil(overlayWidth)
             .toInt().coerceIn(constraints.minWidth, constraints.maxWidth)
-        val height = ceil(whole.height).toInt().coerceIn(constraints.minHeight, constraints.maxHeight)
+        val height = ceil(plans.body.height).toInt().coerceIn(constraints.minHeight, constraints.maxHeight)
         val bodyWidth = ceil(overlayWidth).toInt().coerceIn(0, width)
         val body = measurables[0].measure(Constraints.fixed(bodyWidth, height))
         val overlays = measurables.drop(1).map { it.measure(Constraints.fixed(width, height)) }
         layout(
             width,
             height,
-            alignmentLines = mapOf(FirstBaseline to whole.firstBaseline.toInt()),
+            alignmentLines = mapOf(FirstBaseline to plans.body.firstBaseline.toInt()),
         ) {
             body.place(0, 0)
             overlays.forEach { it.place(0, 0) }
@@ -218,5 +166,4 @@ internal fun TaggedDisplayTiqianMath(
     }
 }
 
-private const val DisplayGeometryEpsilonPx = 0.01f
 private const val PhantomScrollTolerancePx = 0.5f

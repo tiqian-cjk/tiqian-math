@@ -51,6 +51,7 @@ import org.tiqian.math.font.skia.SkiaReplayCatalog
 import org.tiqian.math.font.skia.SkiaReplayFace
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.MathLayoutOptions
+import org.tiqian.math.layout.MathRenderPlan
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -224,7 +225,7 @@ class TiqianMathDisplayRenderTest {
                     assertEquals("false", separation.details["responsiveMultilineBody"])
                     assertEquals(8f, separation.details.getValue("resolvedCompletedBoxGapPx").toFloat(), 0.01f)
 
-                    val plan = RenderPlan.unbroken(result)
+                    val plan = MathRenderPlan.unbroken(result)
                     val bodyBottom = ceil(
                         plan.firstBaseline + maxOf(replay.body.descent, replay.body.inkBounds.bottom),
                     ).toInt()
@@ -283,7 +284,7 @@ class TiqianMathDisplayRenderTest {
                         "the promoted tag must be replayed by the display equation",
                     )
                     assertTrue(scrollState.maxValue > 100, "body must expose real horizontal overflow")
-                    val whole = RenderPlan.unbroken(result)
+                    val whole = MathRenderPlan.unbroken(result)
                     val separation = result.decisions.single {
                         it.name == "ShiftedEquationTagVerticalSeparation"
                     }
@@ -464,7 +465,7 @@ class TiqianMathDisplayRenderTest {
                     assertEquals(MathEquationTagPlacement.ShiftedBelowRight, tag.placement)
                     val frameRules = replay.body.rules.filter { it.sourceRange == SourceRange(0, 6) }
                     assertEquals(4, frameRules.size)
-                    val plan = RenderPlan.unbroken(result)
+                    val plan = MathRenderPlan.unbroken(result)
                     val frameBottom = ceil(plan.firstBaseline + frameRules.maxOf { it.bottom }).toInt()
                     val tagTop = floor(plan.firstBaseline + tag.baselineY + tag.box.inkBounds.top).toInt()
                     assertTrue(tagTop - frameBottom >= 7, "frameBottom=$frameBottom tagTop=$tagTop")

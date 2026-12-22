@@ -7,6 +7,7 @@ import org.tiqian.math.font.opentype.PackagedOpenTypeMathFaceManifest
 import org.tiqian.math.font.opentype.PackagedOpenTypeMathFamilyManifest
 import org.tiqian.math.font.opentype.PackagedOpenTypeMathManifestCodec
 import org.tiqian.math.font.opentype.VerifiedOpenTypeMathSnapshotLoader
+import org.tiqian.math.font.opentype.loadPackagedMathFontFamilySpec
 import org.tiqian.math.font.opentype.packagedMathFontFamilyResourcePath
 import org.tiqian.math.font.skia.LeteSansMath
 import org.tiqian.math.font.skia.SkiaMathFontFamily

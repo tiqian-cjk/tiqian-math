@@ -28,7 +28,6 @@ import org.tiqian.math.font.ResolvedMathSymbolWithRequiredGlyph
 import org.tiqian.math.font.opentype.OpenTypeMathReader
 import org.tiqian.math.font.opentype.PrebakedOpenTypeMathFamilySpec
 import org.tiqian.math.font.opentype.VerifiedOpenTypeMathSnapshotLoader
-import org.tiqian.math.layout.*
 import kotlin.math.max
 
 /** Desktop implementation of one class-safe, replayable OpenType MATH family. */

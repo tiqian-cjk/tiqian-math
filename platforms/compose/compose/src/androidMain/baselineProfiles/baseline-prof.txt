@@ -16,10 +16,6 @@ HSPLorg/tiqian/math/compose/TiqianMathCapabilityKt;->**(**)**
 Lorg/tiqian/math/compose/TiqianMathCapabilityKt;
 HSPLorg/tiqian/math/compose/TiqianMathRenderPlanKt;->**(**)**
 Lorg/tiqian/math/compose/TiqianMathRenderPlanKt;
-HSPLorg/tiqian/math/compose/RenderPlan;->**(**)**
-Lorg/tiqian/math/compose/RenderPlan;
-HSPLorg/tiqian/math/compose/RenderPlan$Companion;->**(**)**
-Lorg/tiqian/math/compose/RenderPlan$Companion;
 HSPLorg/tiqian/math/compose/TiqianMathDisplayKt;->**(**)**
 Lorg/tiqian/math/compose/TiqianMathDisplayKt;
 HSPLorg/tiqian/math/compose/TiqianMathLineBreakContentKt;->**(**)**
@@ -38,6 +34,8 @@ HSPLorg/tiqian/math/font/android/AndroidMathFontFace;->**(**)**
 Lorg/tiqian/math/font/android/AndroidMathFontFace;
 HSPLorg/tiqian/math/font/android/AndroidMathFontFamily;->**(**)**
 Lorg/tiqian/math/font/android/AndroidMathFontFamily;
+HSPLorg/tiqian/math/font/android/AndroidMathRenderer;->**(**)**
+Lorg/tiqian/math/font/android/AndroidMathRenderer;
 HSPLorg/tiqian/math/font/android/AndroidMathRendererKt;->**(**)**
 Lorg/tiqian/math/font/android/AndroidMathRendererKt;
 HSPLorg/tiqian/math/layout/MathAuthorColorAdaptationKt;->**(**)**
@@ -82,6 +80,12 @@ HSPLorg/tiqian/math/layout/MathLayoutTextSymbolsKt;->**(**)**
 Lorg/tiqian/math/layout/MathLayoutTextSymbolsKt;
 HSPLorg/tiqian/math/layout/MathLineBreakerKt;->**(**)**
 Lorg/tiqian/math/layout/MathLineBreakerKt;
+HSPLorg/tiqian/math/layout/MathPositionedBox;->**(**)**
+Lorg/tiqian/math/layout/MathPositionedBox;
+HSPLorg/tiqian/math/layout/MathRenderPlan;->**(**)**
+Lorg/tiqian/math/layout/MathRenderPlan;
+HSPLorg/tiqian/math/layout/MathRenderPlan$Companion;->**(**)**
+Lorg/tiqian/math/layout/MathRenderPlan$Companion;
 HSPLorg/tiqian/math/layout/MathResolvedDimensionsKt;->**(**)**
 Lorg/tiqian/math/layout/MathResolvedDimensionsKt;
 HSPLorg/tiqian/math/layout/MathResponsiveDisplayBreakKt;->**(**)**

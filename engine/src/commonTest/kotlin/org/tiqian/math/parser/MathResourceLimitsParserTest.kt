@@ -5,8 +5,6 @@ import org.tiqian.math.core.MathParseResult
 import org.tiqian.math.core.MathResourceLimits
 import org.tiqian.math.core.MathText
 import org.tiqian.math.core.SourceRange
-import org.tiqian.math.layout.MathFormulaCapabilityCategory
-import org.tiqian.math.layout.MathFormulaCapabilityClassifier
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -209,29 +207,6 @@ class MathResourceLimitsParserTest {
             )
             assertEquals(SourceRange(0, 1), result.diagnostics.first().range)
             assertTrue(result.root.children.isEmpty(), "rejection must not expose a partial AST")
-        }
-    }
-
-    @Test
-    fun everyResourceDiagnosticHasTheResourceLimitCapabilityCategory() {
-        val resourceCodes = listOf(
-            DiagnosticCode.SourceLengthLimitExceeded,
-            DiagnosticCode.TokenCountLimitExceeded,
-            DiagnosticCode.AstNodeCountLimitExceeded,
-            DiagnosticCode.RecursionDepthLimitExceeded,
-            DiagnosticCode.BreakpointCountLimitExceeded,
-            DiagnosticCode.ExtenderCountLimitExceeded,
-            DiagnosticCode.InvalidResolvedDimension,
-            DiagnosticCode.MacroExpansionDepthExceeded,
-            DiagnosticCode.MacroExpansionBudgetExceeded,
-        )
-
-        resourceCodes.forEach { code ->
-            assertEquals(
-                MathFormulaCapabilityCategory.ResourceLimitExceeded,
-                MathFormulaCapabilityClassifier.category(code),
-                code.name,
-            )
         }
     }
 

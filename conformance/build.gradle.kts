@@ -14,6 +14,7 @@ dependencies {
     testImplementation(project(":platforms:jvm:skia"))
     testImplementation(project(":font:stix"))
     testImplementation(kotlin("test-junit5"))
+    testRuntimeOnly(rootProject.extra["skikoAwtRuntime"] as String)
 }
 
 tasks.test {

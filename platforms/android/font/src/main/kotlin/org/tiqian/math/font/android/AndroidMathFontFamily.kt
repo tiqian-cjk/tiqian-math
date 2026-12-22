@@ -17,7 +17,6 @@ import org.tiqian.math.font.opentype.MathVerticalAssemblyPolicy
 import org.tiqian.math.font.opentype.MathVerticalConstructionRequest
 import org.tiqian.math.font.opentype.OpenTypeMathException
 import org.tiqian.math.font.opentype.PrebakedOpenTypeMathFamilySpec
-import org.tiqian.math.layout.*
 import kotlin.math.abs
 
 /** API 23+ HarfBuzz/FreeType family: every placement keeps the native face that produced it. */

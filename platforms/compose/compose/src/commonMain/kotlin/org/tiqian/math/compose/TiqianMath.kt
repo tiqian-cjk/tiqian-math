@@ -17,8 +17,10 @@ import org.tiqian.math.core.MathLayoutResult
 import org.tiqian.math.core.MathMode
 import org.tiqian.math.font.MathReplayableFontFace
 import org.tiqian.math.font.MathTextRunProvider
+import org.tiqian.math.layout.DefaultInlineInkLeadingEm
 import org.tiqian.math.layout.MathAuthorColorAdapter
 import org.tiqian.math.layout.MathFormulaCapabilityResult
+import org.tiqian.math.layout.MathRenderPlan
 
 /** Loads Tiqian's platform-native product-default Lete face and owns its native lifetime. */
 @Composable
@@ -58,18 +60,18 @@ class TiqianMathFormula internal constructor(
     /**
      * Exact canvas geometry for the whole formula or one engine-owned inline fragment, embedded in
      * a host paragraph. The host owns line height, so this reports the formula's true ink extent
-     * plus a small breathing [InlineInkLeadingEm] leading — NOT the math font's full line box.
+     * plus a small breathing [DefaultInlineInkLeadingEm] leading — NOT the math font's full line box.
      * Reporting the font box here propped up every host line that carried a formula even when its
      * ink (e.g. a plain polynomial) fit the body line; see the standalone [ReadyTiqianMath] path,
      * which still fills its own requested line height.
      */
     fun presentationMetrics(fragmentIndex: Int? = null): TiqianMathPresentationMetrics? {
         val result = layoutResult ?: return null
-        val leadingPx = InlineInkLeadingEm * resolved.resolvedFontSizePx
+        val leadingPx = DefaultInlineInkLeadingEm * resolved.resolvedFontSizePx
         val plan = if (fragmentIndex == null) {
-            RenderPlan.unbrokenInkTight(result, leadingPx)
+            MathRenderPlan.unbrokenInkTight(result, leadingPx)
         } else {
-            RenderPlan.fragmentInkTight(result, fragmentIndex, leadingPx)
+            MathRenderPlan.fragmentInkTight(result, fragmentIndex, leadingPx)
         }
         return TiqianMathPresentationMetrics(plan.width, plan.height, plan.firstBaseline)
     }
@@ -77,16 +79,16 @@ class TiqianMathFormula internal constructor(
     /** Presentation metrics for a contiguous fragment group drawn as one inline unit. */
     fun presentationMetrics(fragmentIndices: IntRange): TiqianMathPresentationMetrics? {
         val result = layoutResult ?: return null
-        val leadingPx = InlineInkLeadingEm * resolved.resolvedFontSizePx
-        val plan = RenderPlan.fragmentRangeInkTight(result, fragmentIndices, leadingPx)
+        val leadingPx = DefaultInlineInkLeadingEm * resolved.resolvedFontSizePx
+        val plan = MathRenderPlan.fragmentRangeInkTight(result, fragmentIndices, leadingPx)
         return TiqianMathPresentationMetrics(plan.width, plan.height, plan.firstBaseline)
     }
 
     /** Logical inline advance; ink may overhang it. The matching canvas replays without clipping. */
     fun logicalFragmentMetrics(fragmentIndices: IntRange): TiqianMathPresentationMetrics? {
         val result = layoutResult ?: return null
-        val plan = RenderPlan.fragmentRangeLogical(result, fragmentIndices,
-            InlineInkLeadingEm * resolved.resolvedFontSizePx)
+        val plan = MathRenderPlan.fragmentRangeLogical(result, fragmentIndices,
+            DefaultInlineInkLeadingEm * resolved.resolvedFontSizePx)
         return TiqianMathPresentationMetrics(plan.width, plan.height, plan.firstBaseline)
     }
 }
@@ -152,11 +154,11 @@ fun TiqianMathFormulaCanvas(
     val result = formula.layoutResult ?: return
     // Draw with the same ink-tight geometry presentationMetrics measured, so host embedding keeps
     // measure and paint identical.
-    val leadingPx = InlineInkLeadingEm * formula.resolved.resolvedFontSizePx
+    val leadingPx = DefaultInlineInkLeadingEm * formula.resolved.resolvedFontSizePx
     val plan = if (fragmentIndex == null) {
-        RenderPlan.unbrokenInkTight(result, leadingPx)
+        MathRenderPlan.unbrokenInkTight(result, leadingPx)
     } else {
-        RenderPlan.fragmentInkTight(result, fragmentIndex, leadingPx)
+        MathRenderPlan.fragmentInkTight(result, fragmentIndex, leadingPx)
     }
     FixedTiqianMathPlan(
         plan = plan,
@@ -175,9 +177,9 @@ fun TiqianMathFormulaCanvas(
     modifier: Modifier = Modifier,
 ) {
     val result = formula.layoutResult ?: return
-    val leadingPx = InlineInkLeadingEm * formula.resolved.resolvedFontSizePx
+    val leadingPx = DefaultInlineInkLeadingEm * formula.resolved.resolvedFontSizePx
     FixedTiqianMathPlan(
-        plan = RenderPlan.fragmentRangeInkTight(result, fragmentIndices, leadingPx),
+        plan = MathRenderPlan.fragmentRangeInkTight(result, fragmentIndices, leadingPx),
         modifier = modifier,
         color = formula.resolved.color,
         face = formula.resolved.face,
@@ -194,8 +196,8 @@ fun TiqianMathLogicalFragmentCanvas(
 ) {
     val result = formula.layoutResult ?: return
     FixedTiqianMathPlan(
-        plan = RenderPlan.fragmentRangeLogical(result, fragmentIndices,
-            InlineInkLeadingEm * formula.resolved.resolvedFontSizePx),
+        plan = MathRenderPlan.fragmentRangeLogical(result, fragmentIndices,
+            DefaultInlineInkLeadingEm * formula.resolved.resolvedFontSizePx),
         modifier = modifier,
         color = formula.resolved.color,
         face = formula.resolved.face,

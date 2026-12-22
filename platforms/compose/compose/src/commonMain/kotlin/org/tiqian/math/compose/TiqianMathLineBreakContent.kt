@@ -15,6 +15,7 @@ import org.tiqian.math.font.MathTextRunProvider
 import org.tiqian.math.layout.MathFormulaCapabilityClassifier
 import org.tiqian.math.layout.MathFormulaCapabilityResult
 import org.tiqian.math.layout.MathFormulaStrictException
+import org.tiqian.math.layout.MathRenderPlan
 import org.tiqian.math.layout.breakIntoLines
 
 /** A Ready result can acquire blocking diagnostics when the host width becomes known. */
@@ -53,9 +54,9 @@ internal fun InlineTiqianMath(
             }.single()
         } else {
             val plan = if (broken == null) {
-                RenderPlan.unbroken(result, requestedLineHeightPx)
+                MathRenderPlan.unbroken(result, requestedLineHeightPx)
             } else {
-                RenderPlan.broken(result, broken, requestedLineHeightPx)
+                MathRenderPlan.broken(result, broken, requestedLineHeightPx)
             }
             subcompose(InlineFormulaSlot.Math) {
                 SideEffect { onMathLayout(result) }

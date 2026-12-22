@@ -59,9 +59,10 @@ import org.tiqian.math.font.MathTextRunProviderResult
 import org.tiqian.math.font.MathTextRunRequest
 import org.tiqian.math.font.MeasuredMathGlyph
 import org.tiqian.math.font.MeasuredMathRun
-import org.tiqian.math.font.skia.MathConstructionOutlineResult
+import org.tiqian.math.font.skia.SkiaGlyphRenderMode
 import org.tiqian.math.font.skia.SkiaMathFontFace
 import org.tiqian.math.font.skia.SkiaMathFontFamily
+import org.tiqian.math.font.skia.SkiaMathRenderer
 import org.tiqian.math.font.skia.SkiaReplayCatalog
 import org.tiqian.math.font.skia.SkiaReplayFace
 import org.tiqian.math.font.skia.combineSkiaReplayCatalogs
@@ -577,115 +578,15 @@ private fun drawMathBox(
     formulaColor: Int,
 ) {
     check(box.hostTextRuns.isEmpty()) { "README sample formulas must not contain host text runs" }
-    val paint = Paint().apply {
-        color = formulaColor
-        isAntiAlias = true
-    }
-    try {
-        box.rules.filter { it.constructionGroupId == null && it.paintLayer == MathPaintLayer.Background }
-            .forEach { rule ->
-                paint.color = resolvedColor(rule.paintColor, formulaColor)
-                canvas.drawRect(Rect.makeLTRB(
-                    originX + rule.left,
-                    baseline + rule.top,
-                    originX + rule.right,
-                    baseline + rule.bottom,
-                ), paint)
-            }
-
-        box.glyphs.filter { it.constructionGroupId == null }.forEach { glyph ->
-            check(catalog.replayFaceOwnership(glyph.faceId) == MathReplayFaceOwnership.Unique)
-            val replayFace = checkNotNull(catalog.replayFace(glyph.faceId))
-            val path = checkNotNull(replayFace.glyphPath(glyph.glyphId, glyph.fontSizePx)) {
-                "No outline for glyph ${glyph.glyphId} in ${glyph.faceId}"
-            }
-            path.use {
-                val saveCount = canvas.save()
-                try {
-                    canvas.translate(originX + glyph.x, baseline + glyph.baselineY)
-                    paint.color = resolvedColor(glyph.paintColor, formulaColor)
-                    canvas.drawPath(path, paint)
-                } finally {
-                    canvas.restoreToCount(saveCount)
-                }
-            }
-        }
-
-        box.rules.filter {
-            it.constructionGroupId == null && it.paintLayer == MathPaintLayer.Foreground &&
-                it.paintRole != MathRulePaintRole.Border && it.lineSegment == null
-        }.forEach { rule ->
-            paint.color = resolvedColor(rule.paintColor, formulaColor)
-            canvas.drawRect(Rect.makeLTRB(
-                originX + rule.left,
-                baseline + rule.top,
-                originX + rule.right,
-                baseline + rule.bottom,
-            ), paint)
-        }
-
-        val knownGroupIds = box.constructionPaintGroups.mapTo(mutableSetOf()) { it.id }
-        val referencedGroupIds = buildSet {
-            box.glyphs.mapNotNullTo(this) { it.constructionGroupId }
-            box.rules.mapNotNullTo(this) { it.constructionGroupId }
-        }
-        check(knownGroupIds == referencedGroupIds)
-        box.constructionPaintGroups.forEach { group ->
-            val constructionFace = checkNotNull(catalog.constructionFace(group.faceId))
-            val outline = constructionFace.constructionOutline(box, group)
-            val path = when (outline) {
-                is MathConstructionOutlineResult.Available -> outline.path
-                is MathConstructionOutlineResult.Unavailable -> error(
-                    "Construction ${group.id} cannot be replayed: ${outline.reason}",
-                )
-            }
-            val saveCount = canvas.save()
-            try {
-                canvas.translate(originX, baseline)
-                paint.color = resolvedColor(group.paintColor, formulaColor)
-                canvas.drawPath(path, paint)
-            } finally {
-                canvas.restoreToCount(saveCount)
-            }
-        }
-
-        box.rules.filter {
-            it.constructionGroupId == null && it.paintLayer == MathPaintLayer.Foreground &&
-                it.lineSegment != null
-        }.forEach { rule ->
-            val line = checkNotNull(rule.lineSegment)
-            paint.color = resolvedColor(rule.paintColor, formulaColor)
-            paint.mode = PaintMode.STROKE
-            paint.strokeWidth = line.thickness
-            canvas.drawLine(
-                originX + line.startX,
-                baseline + line.startY,
-                originX + line.endX,
-                baseline + line.endY,
-                paint,
-            )
-            paint.mode = PaintMode.FILL
-        }
-
-        box.rules.filter {
-            it.constructionGroupId == null && it.paintLayer == MathPaintLayer.Foreground &&
-                it.paintRole == MathRulePaintRole.Border
-        }.forEach { rule ->
-            paint.color = resolvedColor(rule.paintColor, formulaColor)
-            canvas.drawRect(Rect.makeLTRB(
-                originX + rule.left,
-                baseline + rule.top,
-                originX + rule.right,
-                baseline + rule.bottom,
-            ), paint)
-        }
-    } finally {
-        paint.close()
-    }
+    SkiaMathRenderer(catalog).drawBox(
+        canvas = canvas,
+        box = box,
+        originX = originX,
+        baselineFromTop = baseline,
+        color = formulaColor,
+        glyphMode = SkiaGlyphRenderMode.OutlinePath,
+    )
 }
-
-private fun resolvedColor(explicit: MathPaintColor?, formulaColor: Int): Int =
-    explicit?.modulatedArgb(formulaColor) ?: formulaColor
 
 private fun withAccessibilityMetadata(svg: ByteArray): ByteArray {
     val documentBuilderFactory = DocumentBuilderFactory.newInstance().apply {
