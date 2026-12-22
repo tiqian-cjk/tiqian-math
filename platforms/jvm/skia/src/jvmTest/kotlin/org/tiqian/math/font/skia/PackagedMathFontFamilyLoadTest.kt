@@ -1,4 +1,4 @@
-package org.tiqian.math.compose
+package org.tiqian.math.font.skia
 
 import org.tiqian.math.core.MathFontClass
 import org.tiqian.math.core.MathFontWeight
@@ -9,12 +9,10 @@ import org.tiqian.math.font.opentype.PackagedOpenTypeMathManifestCodec
 import org.tiqian.math.font.opentype.VerifiedOpenTypeMathSnapshotLoader
 import org.tiqian.math.font.opentype.loadPackagedMathFontFamilySpec
 import org.tiqian.math.font.opentype.packagedMathFontFamilyResourcePath
-import org.tiqian.math.font.skia.LeteSansMath
-import org.tiqian.math.font.skia.SkiaMathFontFamily
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class PackagedMathFontResourcesTest {
+class PackagedMathFontFamilyLoadTest {
     @Test
     fun restoresVerifiedFamilyFromHostResourceBundle() {
         val base = packagedMathFontFamilyResourcePath("sample")
