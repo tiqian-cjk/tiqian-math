@@ -38,6 +38,24 @@ import java.util.LinkedHashMap
 import kotlin.math.max
 
 /**
+ * Vector-outline classification for one glyph in [SkiaGlyphRenderMode.OutlinePath].
+ *
+ * Skia's `Font.getPath` returns `null` both for valid zero-contour glyphs (such as space) and for
+ * bitmap-only glyphs (such as color emoji). Querying the font's own reported glyph bounds separates
+ * genuine blank glyphs from non-outline glyphs without guessing from layout boxes.
+ */
+sealed interface SkiaGlyphOutline {
+    /** Caller-owned non-empty vector outline; callers must close [path] after use. */
+    class PathOutline(val path: Path) : SkiaGlyphOutline
+
+    /** Replayable zero-contour glyph whose font-reported bounds are empty; nothing to paint. */
+    data object Blank : SkiaGlyphOutline
+
+    /** Unreplayable glyph id or raster-only glyph that has ink bounds without a vector outline. */
+    data object Unavailable : SkiaGlyphOutline
+}
+
+/**
  * A formula-wide face: one sfnt, one MATH table, and one Skia typeface. There is
  * intentionally no fallback font manager in the shaping path.
  */
@@ -48,6 +66,21 @@ interface SkiaReplayFace {
     fun glyphPath(glyphId: UShort, fontSizePx: Float): Path?
     /** Valid outline-less glyphs such as spaces remain replayable; invalid ids do not. */
     fun canReplayGlyph(glyphId: UShort): Boolean
+
+    fun glyphOutline(glyphId: UShort, fontSizePx: Float): SkiaGlyphOutline {
+        if (!canReplayGlyph(glyphId)) return SkiaGlyphOutline.Unavailable
+        val path = glyphPath(glyphId, fontSizePx)
+        if (path != null) {
+            return if (path.isEmpty) {
+                path.close()
+                SkiaGlyphOutline.Blank
+            } else {
+                SkiaGlyphOutline.PathOutline(path)
+            }
+        }
+        val bounds = font(fontSizePx).use { it.getBounds(shortArrayOf(glyphId.toShort())).single() }
+        return if (bounds.isEmpty) SkiaGlyphOutline.Blank else SkiaGlyphOutline.Unavailable
+    }
 }
 
 interface SkiaReplayCatalog {
