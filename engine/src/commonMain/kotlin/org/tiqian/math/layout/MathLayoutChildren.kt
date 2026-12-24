@@ -11,12 +11,35 @@ internal class LayoutChild private constructor(
     val box: MathBox,
     val x: Float,
     val baseline: Float,
-    val alreadyPositioned: Boolean,
+    private val alreadyPositioned: Boolean,
+    private val inset: InsetTranslation?,
 ) {
-    constructor(box: MathBox, x: Float, baseline: Float = 0f) : this(box, x, baseline, false)
+    constructor(box: MathBox, x: Float, baseline: Float = 0f, insetX: Float? = null) : this(
+        box, x, baseline, false, insetX?.let { InsetTranslation(x, baseline, it) },
+    )
 
     /** Keep existing coordinates, including the sign of zero, for an untranslated nucleus. */
-    constructor(box: MathBox) : this(box, 0f, 0f, true)
+    constructor(box: MathBox) : this(box, 0f, 0f, true, null)
+
+    fun appendPaint(
+        glyphs: MutableList<MathGlyphPlacement>,
+        rules: MutableList<MathRulePlacement>,
+        hosts: MutableList<MathHostTextPlacement>,
+    ) {
+        if (alreadyPositioned) {
+            if (box.glyphs.isNotEmpty()) glyphs.addAll(box.glyphs)
+            if (box.rules.isNotEmpty()) rules.addAll(box.rules)
+            if (box.hostTextRuns.isNotEmpty()) hosts.addAll(box.hostTextRuns)
+        } else if (inset != null) {
+            box.glyphs.mapTo(glyphs) { inset.glyph(it) }
+            if (box.rules.isNotEmpty()) box.rules.mapTo(rules, inset::rule)
+            if (box.hostTextRuns.isNotEmpty()) box.hostTextRuns.mapTo(hosts, inset::host)
+        } else {
+            box.glyphs.mapTo(glyphs) { it.translated(x, baseline) }
+            if (box.rules.isNotEmpty()) box.rules.mapTo(rules) { it.translated(x, baseline) }
+            if (box.hostTextRuns.isNotEmpty()) box.hostTextRuns.mapTo(hosts) { it.translated(x, baseline) }
+        }
+    }
 }
 
 /** Complete the parent from the positioned logical and clean metrics of its children. */
@@ -51,16 +74,7 @@ internal inline fun List<LayoutChild>.placeChildren(
     val rules = ArrayList<MathRulePlacement>(ruleCount)
     val hosts = ArrayList<MathHostTextPlacement>(hostCount)
     for (child in this) {
-        val box = child.box
-        if (child.alreadyPositioned) {
-            if (box.glyphs.isNotEmpty()) glyphs.addAll(box.glyphs)
-            if (box.rules.isNotEmpty()) rules.addAll(box.rules)
-            if (box.hostTextRuns.isNotEmpty()) hosts.addAll(box.hostTextRuns)
-        } else {
-            box.glyphs.mapTo(glyphs) { it.translated(child.x, child.baseline) }
-            if (box.rules.isNotEmpty()) box.rules.mapTo(rules) { it.translated(child.x, child.baseline) }
-            if (box.hostTextRuns.isNotEmpty()) box.hostTextRuns.mapTo(hosts) { it.translated(child.x, child.baseline) }
-        }
+        child.appendPaint(glyphs, rules, hosts)
     }
     if (trailingRules.isNotEmpty()) rules.addAll(trailingRules)
     return complete(glyphs, rules, hosts)

@@ -58,35 +58,65 @@ internal fun MathGlyphPlacement.translated(
         !inkBounds.left.isNegativeZero() && !inkBounds.top.isNegativeZero() &&
         !inkBounds.right.isNegativeZero() && !inkBounds.bottom.isNegativeZero()
     ) return this
-    return copy(
-        constructionGroupId = constructionGroupId,
-        x = x + dx,
-        baselineY = baselineY + dy,
-        inkBounds = inkBounds.translated(dx, dy),
-    )
+    return moved({ it + dx }, { it + dy }, constructionGroupId)
 }
 
 private fun Float.isNegativeZero(): Boolean = this == 0f && toRawBits() == Int.MIN_VALUE
 
-internal fun MathRulePlacement.translated(dx: Float, dy: Float) = copy(
-    left = left + dx,
-    right = right + dx,
-    top = top + dy,
-    bottom = bottom + dy,
+internal fun MathRulePlacement.translated(dx: Float, dy: Float) = moved({ it + dx }, { it + dy })
+
+internal fun MathHostTextPlacement.translated(dx: Float, dy: Float) = moved({ it + dx }, { it + dy })
+
+/**
+ * Position a child in a stack, then inset the stack. Grouping the offsets changes Float
+ * rounding. Apply both additions per coordinate, including the outer +0 on the baseline,
+ * without creating a second set of glyphs, rules and host runs.
+ */
+internal class InsetTranslation(private val dx: Float, private val dy: Float, private val inset: Float) {
+    private fun horizontal(value: Float): Float = value + dx + inset
+    private fun vertical(value: Float): Float = value + dy + 0f
+
+    fun glyph(placement: MathGlyphPlacement, group: Int? = placement.constructionGroupId) =
+        placement.moved(::horizontal, ::vertical, group)
+
+    fun rule(placement: MathRulePlacement) = placement.moved(::horizontal, ::vertical)
+
+    fun host(placement: MathHostTextPlacement) = placement.moved(::horizontal, ::vertical)
+}
+
+private inline fun MathRect.moved(horizontal: (Float) -> Float, vertical: (Float) -> Float) =
+    MathRect(horizontal(left), vertical(top), horizontal(right), vertical(bottom))
+
+private inline fun MathGlyphPlacement.moved(
+    horizontal: (Float) -> Float,
+    vertical: (Float) -> Float,
+    group: Int?,
+) = copy(
+    constructionGroupId = group,
+    x = horizontal(x),
+    baselineY = vertical(baselineY),
+    inkBounds = inkBounds.moved(horizontal, vertical),
+)
+
+private inline fun MathRulePlacement.moved(horizontal: (Float) -> Float, vertical: (Float) -> Float) = copy(
+    left = horizontal(left),
+    right = horizontal(right),
+    top = vertical(top),
+    bottom = vertical(bottom),
     lineSegment = lineSegment?.let { line ->
         line.copy(
-            startX = line.startX + dx,
-            startY = line.startY + dy,
-            endX = line.endX + dx,
-            endY = line.endY + dy,
+            startX = horizontal(line.startX),
+            startY = vertical(line.startY),
+            endX = horizontal(line.endX),
+            endY = vertical(line.endY),
         )
     },
 )
 
-internal fun MathHostTextPlacement.translated(dx: Float, dy: Float) = copy(
-    x = x + dx,
-    baselineY = baselineY + dy,
-    inkBounds = inkBounds.translated(dx, dy),
+private inline fun MathHostTextPlacement.moved(horizontal: (Float) -> Float, vertical: (Float) -> Float) = copy(
+    x = horizontal(x),
+    baselineY = vertical(baselineY),
+    inkBounds = inkBounds.moved(horizontal, vertical),
 )
 
 /** Preserve the input list when every placement already has the requested properties. */

@@ -22,20 +22,7 @@ internal fun MathLayoutPass.layoutFraction(node: MathFraction, style: MathStyle,
         node,
         "denominator",
     )
-    val display = fractionStyle.level == MathStyleLevel.Display
-    val stack = layoutFractionStack(node, fractionStyle, numerator, denominator, display)
-    val fractionNoad = if (node.origin == MathFractionOrigin.GeneralizedChoose) {
-        // TeX's primitive \choose noad owns real delimiters directly. Null delimiter boxes
-        // belong to \over/\atop and to the inner noad used by LaTeX's \binom wrapper.
-        stack
-    } else {
-        addNullFractionDelimiters(stack, node)
-    }
-    val withDelimiters = if (node.hasParentheses) {
-        addFractionParentheses(fractionNoad, stack, node, fractionStyle)
-    } else {
-        fractionNoad
-    }
+    val withDelimiters = layoutFractionStack(node, fractionStyle, numerator, denominator)
     decisionLog.record("TeXFractionCommand", node.range, capacity = 9) {
         putDetail("origin", node.origin)
         putDetail("commandRange", node.commandRange)
@@ -96,7 +83,11 @@ private fun MathLayoutPass.applyContinuedFractionNumeratorStrut(
 /** Consumes the child's already completed TeX box; no flattened-ink reconstruction. */
 private fun MathLayoutPass.refineFractionChildBox(box: MathBox, node: MathFraction, role: String): MathBox {
     val clean = box.texCleanBoxMetrics
-    val refined = box.copy(ascent = clean.ascent, descent = clean.descent)
+    val refined = if (box.ascent.compareTo(clean.ascent) == 0 && box.descent.compareTo(clean.descent) == 0) {
+        box
+    } else {
+        box.copy(ascent = clean.ascent, descent = clean.descent)
+    }
     decisionLog.record("TeXFractionChildBoxMetrics", node.range, capacity = 14) {
         putDetail("role", role)
         putDetail("policy", "CompletedChildTeXCleanBoxMetrics")
@@ -116,7 +107,7 @@ private fun MathLayoutPass.refineFractionChildBox(box: MathBox, node: MathFracti
     return refined
 }
 
-private fun MathLayoutPass.addNullFractionDelimiters(stack: MathBox, node: MathFraction): MathBox {
+private fun MathLayoutPass.fractionWidthWithNullDelimiters(width: Float, node: MathFraction): Float {
     val rightSpace = if (node.retainRightNullDelimiterSpace) nullDelimiterSpacePx else 0f
     decisionLog.record("TeXFractionNullDelimiters", node.range, capacity = 5) {
         putDetail("leftSpacePx", nullDelimiterSpacePx)
@@ -129,11 +120,7 @@ private fun MathLayoutPass.addNullFractionDelimiters(stack: MathBox, node: MathF
             "AmsmathCfracTrailingNullDelimiterSpaceCancellation"
         })
     }
-    return composeChildren(
-        width = stack.width + nullDelimiterSpacePx + rightSpace,
-        range = node.range,
-        children = listOf(LayoutChild(stack, nullDelimiterSpacePx)),
-    )
+    return width + nullDelimiterSpacePx + rightSpace
 }
 
 /** Shared OpenType MATH vertical kernel for barred fractions and ruleless binomial stacks. */
@@ -142,8 +129,8 @@ private fun MathLayoutPass.layoutFractionStack(
     style: MathStyle,
     numerator: MathBox,
     denominator: MathBox,
-    display: Boolean,
 ): MathBox {
+    val display = style.level == MathStyleLevel.Display
     val contentWidth = max(numerator.width, denominator.width)
     val numeratorX = when (node.numeratorAlignment) {
         MathFractionAlignment.Center -> (contentWidth - numerator.width) / 2f
@@ -152,19 +139,19 @@ private fun MathLayoutPass.layoutFractionStack(
     }
     val denominatorX = (contentWidth - denominator.width) / 2f
     val axisY = -scale(constants.axisHeight, style)
-    var numeratorShift: Float
-    var denominatorShift: Float
-    val rules: List<MathRulePlacement>
+    val numeratorShift: Float
+    val denominatorShift: Float
+    val rule: MathRulePlacement?
 
     if (node.kind == FractionKind.Barred) {
         val thickness = scale(constants.fractionRuleThickness, style)
         val ruleTop = axisY - thickness / 2f
         val ruleBottom = axisY + thickness / 2f
-        numeratorShift = scale(
+        val initialNumeratorShift = scale(
             if (display) constants.fractionNumeratorDisplayStyleShiftUp else constants.fractionNumeratorShiftUp,
             style,
         )
-        denominatorShift = scale(
+        val initialDenominatorShift = scale(
             if (display) constants.fractionDenominatorDisplayStyleShiftDown else constants.fractionDenominatorShiftDown,
             style,
         )
@@ -176,11 +163,11 @@ private fun MathLayoutPass.layoutFractionStack(
             if (display) constants.fractionDenomDisplayStyleGapMin else constants.fractionDenominatorGapMin,
             style.fractionDenominator(),
         )
-        numeratorShift = max(numeratorShift, numerator.descent + numeratorGap - ruleTop)
-        denominatorShift = max(denominatorShift, denominator.ascent + denominatorGap + ruleBottom)
+        numeratorShift = max(initialNumeratorShift, numerator.descent + numeratorGap - ruleTop)
+        denominatorShift = max(initialDenominatorShift, denominator.ascent + denominatorGap + ruleBottom)
         val actualNumeratorGap = ruleTop - (-numeratorShift + numerator.descent)
         val actualDenominatorGap = (denominatorShift - denominator.ascent) - ruleBottom
-        rules = listOf(MathRulePlacement(0f, ruleTop, contentWidth, ruleBottom, node.range))
+        rule = MathRulePlacement(0f, ruleTop, contentWidth, ruleBottom, node.range)
         decisionLog.record("OpenTypeMathFractionStack", node.range, capacity = 14) {
             putDetail("kind", "barred")
             putDetail("style", style)
@@ -203,11 +190,11 @@ private fun MathLayoutPass.layoutFractionStack(
         // FractionNumeratorDisplayStyleShiftUp in display, StackTopShiftUp otherwise,
         // and the corresponding FractionDenominator shift. OpenType's generic
         // StackTopDisplay/StackBottom shifts do not reproduce TeX's `\atop` box.
-        numeratorShift = scale(
+        val initialNumeratorShift = scale(
             if (display) constants.fractionNumeratorDisplayStyleShiftUp else constants.stackTopShiftUp,
             style,
         )
-        denominatorShift = scale(
+        val initialDenominatorShift = scale(
             if (display) constants.fractionDenominatorDisplayStyleShiftDown else constants.fractionDenominatorShiftDown,
             style,
         )
@@ -215,12 +202,13 @@ private fun MathLayoutPass.layoutFractionStack(
             if (display) constants.stackDisplayStyleGapMin else constants.stackGapMin,
             style.fractionDenominator(),
         )
-        val actualGap = (denominatorShift - denominator.ascent) - (-numeratorShift + numerator.descent)
+        val actualGap = (initialDenominatorShift - denominator.ascent) -
+            (-initialNumeratorShift + numerator.descent)
         val missingGap = (minimumGap - actualGap).coerceAtLeast(0f)
-        numeratorShift += missingGap / 2f
-        denominatorShift += missingGap / 2f
+        numeratorShift = initialNumeratorShift + missingGap / 2f
+        denominatorShift = initialDenominatorShift + missingGap / 2f
         val finalGap = (denominatorShift - denominator.ascent) - (-numeratorShift + numerator.descent)
-        rules = emptyList()
+        rule = null
         decisionLog.record("OpenTypeMathFractionStack", node.range, capacity = 12) {
             putDetail("kind", "ruleless")
             putDetail("style", style)
@@ -237,15 +225,42 @@ private fun MathLayoutPass.layoutFractionStack(
         }
     }
 
-    return composeChildren(
-        width = contentWidth,
-        range = node.range,
-        children = listOf(
-            LayoutChild(numerator, numeratorX, -numeratorShift),
-            LayoutChild(denominator, denominatorX, denominatorShift),
-        ),
-        trailingRules = rules,
-    )
+    fun placeStack(width: Float, insetX: Float? = null): MathBox {
+        val bar = if (insetX == null) rule else rule?.translated(insetX, 0f)
+        return composeChildren(
+            width = width,
+            range = node.range,
+            children = listOf(
+                LayoutChild(numerator, numeratorX, -numeratorShift, insetX),
+                LayoutChild(denominator, denominatorX, denominatorShift, insetX),
+            ),
+            trailingRules = listOfNotNull(bar),
+        )
+    }
+
+    // A primitive \choose owns its real delimiters. LaTeX's \binom instead wraps
+    // a fraction with null delimiters and reports coverage of the original stack.
+    val hasNullDelimiters = node.origin != MathFractionOrigin.GeneralizedChoose
+    if (node.hasParentheses) {
+        val stack = placeStack(contentWidth)
+        val noad = if (hasNullDelimiters) {
+            composeChildren(
+                fractionWidthWithNullDelimiters(contentWidth, node),
+                node.range,
+                listOf(LayoutChild(stack, nullDelimiterSpacePx)),
+            )
+        } else {
+            stack
+        }
+        return addFractionParentheses(noad, stack, node, style)
+    }
+    // No delimiter needs an independent stack. Horizontal insets do not affect the
+    // logical child baselines, so place directly in the final noad.
+    return if (hasNullDelimiters) {
+        placeStack(fractionWidthWithNullDelimiters(contentWidth, node), nullDelimiterSpacePx)
+    } else {
+        placeStack(contentWidth)
+    }
 }
 
 private fun MathLayoutPass.addFractionParentheses(
