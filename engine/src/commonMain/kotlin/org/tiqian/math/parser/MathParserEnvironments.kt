@@ -279,13 +279,7 @@ internal fun ParserState.parseEquationTag(command: MathToken): MathEquationTag {
     val star = peek().takeIf { it.kind == MathTokenKind.Symbol && it.text == "*" }?.also { advance() }
     skipIgnored()
     val next = peek()
-    if (next.kind in setOf(
-            MathTokenKind.End,
-            MathTokenKind.CloseGroup,
-            MathTokenKind.Superscript,
-            MathTokenKind.Subscript,
-        )
-    ) {
+    if (next.isArgumentBoundary()) {
         diagnostics += MathDiagnostic(
             DiagnosticCode.MissingEquationTagArgument,
             "Command \\tag requires a text token or braced tag",

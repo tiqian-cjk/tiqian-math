@@ -15,9 +15,7 @@ internal data class TeXMathSymbolSpec(
  * callers never infer TeX family semantics from Unicode letter categories or blocks.
  */
 internal object TeXMathSymbolTable {
-    fun literal(text: String): TeXMathSymbolSpec {
-        val scalar = text.singleUnicodeScalarOrNull()
-            ?: return fixedLiteral(0xFFFD)
+    fun literal(scalar: Int): TeXMathSymbolSpec {
         decodeMathAlphabetScalar(scalar)?.let { return explicitAlphabetSymbol(it) }
         if (scalar in 'A'.code..'Z'.code || scalar in 'a'.code..'z'.code) {
             return variableLatin(scalar.toChar())

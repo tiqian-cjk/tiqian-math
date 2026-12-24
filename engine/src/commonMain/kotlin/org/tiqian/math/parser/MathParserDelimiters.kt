@@ -4,7 +4,6 @@ import org.tiqian.math.core.*
 import org.tiqian.math.parser.ParserState.Companion.commandDelimiters
 import org.tiqian.math.parser.ParserState.Companion.controlSymbolDelimiters
 import org.tiqian.math.parser.ParserState.Companion.delimiterBoundaryCommands
-import org.tiqian.math.parser.ParserState.Companion.delimiterMissingKinds
 import org.tiqian.math.parser.ParserState.Companion.literalDelimiters
 import org.tiqian.math.parser.ParserState.FixedDelimiterCommand
 
@@ -67,15 +66,16 @@ internal fun ParserState.parseStrayDelimiterCommand(command: MathToken, side: Ma
     return MathErrorNode(sourceSlice(delimiter.range), delimiter.range)
 }
 
+private fun MathToken.isDelimiterBoundary(): Boolean =
+    isArgumentBoundary() || (kind == MathTokenKind.ControlWord && text in delimiterBoundaryCommands)
+
 internal fun ParserState.parseFixedDelimiter(
     command: MathToken,
     fixed: FixedDelimiterCommand,
 ): MathFixedDelimiter {
     skipIgnored()
     val token = peek()
-    if (token.kind in delimiterMissingKinds ||
-        (token.kind == MathTokenKind.ControlWord && token.text in delimiterBoundaryCommands)
-    ) {
+    if (token.isDelimiterBoundary()) {
         diagnostics += MathDiagnostic(
             DiagnosticCode.MissingDelimiterAfterFixedSizeCommand,
             "Command \\${command.text} must be followed by a delimiter token",
@@ -126,9 +126,7 @@ private fun ParserState.parseDelimiterSpec(
 ): MathDelimiterSpec {
     skipIgnored()
     val token = peek()
-    if (token.kind in delimiterMissingKinds ||
-        (token.kind == MathTokenKind.ControlWord && token.text in delimiterBoundaryCommands)
-    ) {
+    if (token.isDelimiterBoundary()) {
         diagnostics += MathDiagnostic(
             when (side) {
                 MathDelimiterSide.Left -> DiagnosticCode.MissingDelimiterAfterLeft

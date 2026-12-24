@@ -121,13 +121,7 @@ internal fun ParserState.parseControlWord(token: MathToken): MathNode {
         }
         skipIgnored()
         val next = peek()
-        if (next.kind in setOf(
-                MathTokenKind.End,
-                MathTokenKind.CloseGroup,
-                MathTokenKind.Superscript,
-                MathTokenKind.Subscript,
-            )
-        ) {
+        if (next.isArgumentBoundary()) {
             val errorRange = interveningSpaces.lastOrNull()?.let { token.range.cover(it.range) } ?: token.range
             diagnostics += MathDiagnostic(
                 DiagnosticCode.MissingNegatedAtom,

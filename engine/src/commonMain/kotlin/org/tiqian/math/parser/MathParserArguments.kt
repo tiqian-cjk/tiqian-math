@@ -190,13 +190,7 @@ private fun ParserState.parseTextArgumentUnchecked(
     skipIgnored()
     val opening = peek()
     if (opening.kind != MathTokenKind.OpenGroup) {
-        if (opening.kind !in setOf(
-                MathTokenKind.End,
-                MathTokenKind.CloseGroup,
-                MathTokenKind.Superscript,
-                MathTokenKind.Subscript,
-            )
-        ) {
+        if (!opening.isArgumentBoundary()) {
             val token = advance()
             val text = when (token.kind) {
                 MathTokenKind.ControlSymbol -> textControlSymbols[token.text]
@@ -337,7 +331,7 @@ private fun coalesceTextSegments(segments: List<MathTextSegment>): List<MathText
 internal fun ParserState.parseRequiredArgument(command: MathToken, role: String): MathNode {
     skipIgnored()
     val next = peek()
-    if (next.kind in setOf(MathTokenKind.End, MathTokenKind.CloseGroup, MathTokenKind.Superscript, MathTokenKind.Subscript)) {
+    if (next.isArgumentBoundary()) {
         diagnostics += MathDiagnostic(
             DiagnosticCode.MissingCommandArgument,
             "Command \\${command.text} is missing its $role",
@@ -516,7 +510,7 @@ internal fun ParserState.binRelClass(node: MathNode): MathAtomClass = when (node
 internal fun ParserState.parseRadicalRadicand(command: MathToken): MathNode {
     skipIgnored()
     val next = peek()
-    if (next.kind in setOf(MathTokenKind.End, MathTokenKind.CloseGroup, MathTokenKind.Superscript, MathTokenKind.Subscript)) {
+    if (next.isArgumentBoundary()) {
         diagnostics += MathDiagnostic(
             DiagnosticCode.MissingRadicalRadicand,
             "Command \\sqrt is missing its radicand",

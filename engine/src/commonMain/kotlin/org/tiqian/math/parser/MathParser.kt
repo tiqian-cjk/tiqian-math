@@ -14,26 +14,33 @@ class MathParser(
     expansionLimits: MacroExpansionLimits? = null,
 ) : MathFormulaParser {
     private val tokenizer = MathTokenizer()
-    private val macroExpander = MathMacroExpander(macros, expansionLimits)
+
+    // Without host macros or a separate output budget the tokenizer already supplies the
+    // complete, bounded token stream, including its single trailing End.
+    private val macroExpander = if (macros.isEmpty() && expansionLimits == null) {
+        null
+    } else {
+        MathMacroExpander(macros, expansionLimits)
+    }
 
     override fun parse(source: String, resourceLimits: MathResourceLimits): MathParseResult {
         val tokenized = tokenizer.tokenize(source, resourceLimits)
         tokenized.diagnostics.firstOrNull { it.code.isResourceLimitCode() }?.let { diagnostic ->
             return rejectedParseResult(source, tokenized.diagnostics, diagnostic)
         }
-        val expanded = macroExpander.expand(tokenized.tokens, resourceLimits)
-        expanded.diagnostics.firstOrNull { it.code.isResourceLimitCode() }?.let { diagnostic ->
-            return rejectedParseResult(
-                source,
-                tokenized.diagnostics + expanded.diagnostics,
-                diagnostic,
-            )
-        }
-        val diagnostics = (tokenized.diagnostics + expanded.diagnostics).toMutableList()
+        val diagnostics = tokenized.diagnostics.toMutableList()
+        val tokens = macroExpander?.let { expander ->
+            val expanded = expander.expand(tokenized.tokens, resourceLimits)
+            diagnostics += expanded.diagnostics
+            expanded.diagnostics.firstOrNull { it.code.isResourceLimitCode() }?.let { diagnostic ->
+                return rejectedParseResult(source, diagnostics, diagnostic)
+            }
+            expanded.tokens
+        } ?: tokenized.tokens
         return try {
             val result = ParserState(
                 source = source,
-                tokens = expanded.tokens,
+                tokens = tokens,
                 diagnostics = diagnostics,
                 resourceLimits = resourceLimits,
             ).parse()
@@ -74,6 +81,13 @@ private fun DiagnosticCode.isResourceLimitCode(): Boolean = when (this) {
 private class ParserResourceLimitSignal(
     val diagnostic: MathDiagnostic,
 ) : RuntimeException()
+
+private fun MathToken.isScriptMarker(): Boolean =
+    kind == MathTokenKind.Superscript || kind == MathTokenKind.Subscript
+
+// Leave these tokens for the enclosing list or script parser when an argument is missing.
+internal fun MathToken.isArgumentBoundary(): Boolean =
+    kind == MathTokenKind.End || kind == MathTokenKind.CloseGroup || isScriptMarker()
 
 internal class ParserState(
     internal val source: String,
@@ -331,7 +345,7 @@ internal class ParserState(
 
     internal fun parseAtomWithScripts(): MathNode? {
         val first = peek()
-        if (first.kind == MathTokenKind.Superscript || first.kind == MathTokenKind.Subscript) {
+        if (first.isScriptMarker()) {
             advance()
             diagnostics += MathDiagnostic(
                 DiagnosticCode.MissingScriptBase,
@@ -391,7 +405,7 @@ internal class ParserState(
                 totalRange = totalRange.cover(marker.range)
                 continue
             }
-            if (marker.kind != MathTokenKind.Superscript && marker.kind != MathTokenKind.Subscript) break
+            if (!marker.isScriptMarker()) break
             advance()
             if (base is MathDisplayEnvironment) {
                 diagnostics += MathDiagnostic(
@@ -433,7 +447,7 @@ internal class ParserState(
     private fun parseScriptArgument(marker: MathToken): MathNode {
         skipIgnored()
         val next = peek()
-        if (next.kind in setOf(MathTokenKind.End, MathTokenKind.CloseGroup, MathTokenKind.Superscript, MathTokenKind.Subscript)) {
+        if (next.isArgumentBoundary()) {
             diagnostics += MathDiagnostic(
                 DiagnosticCode.MissingScriptArgument,
                 "Script marker requires an argument",
@@ -452,69 +466,63 @@ internal class ParserState(
         return withResourceRecursion(nextRange) {
             val token = advance()
             when (token.kind) {
-            MathTokenKind.Symbol -> if (token.text == "&") {
-                diagnostics += MathDiagnostic(
-                    DiagnosticCode.UnexpectedAlignmentTab,
-                    "Alignment tab & is only valid inside a supported table environment",
-                    token.range,
-                )
-                MathErrorNode(token.text, token.range)
-            } else if (token.text.scalarValues().all { it.isCjkMathTextScalar() }) {
-                // Consume the complete contiguous run once. Merging one token at a time by
-                // repeatedly copying the growing segment list makes a long CJK run quadratic.
-                val segments = mutableListOf(MathTextSegment(token.text, token.range))
-                var contentRange = token.range
-                while (allowImplicitCjkRun) {
-                    val following = peek()
-                    if (
-                        following.kind != MathTokenKind.Symbol ||
-                        following.range.start != contentRange.endExclusive ||
-                        !following.text.scalarValues().all { it.isCjkMathTextScalar() }
-                    ) {
-                        break
-                    }
-                    // Preserve TeX script binding: in `中文^2`, the script belongs to `文`, not
-                    // to a greedily merged `中文` text atom. Ignored tokens are skipped by the
-                    // script parser, so include them in this look-ahead without consuming them.
-                    var afterFollowing = index + 1
-                    var followingKind = tokens.getOrElse(afterFollowing) { tokens.last() }.kind
-                    while (followingKind == MathTokenKind.Space || followingKind == MathTokenKind.Comment) {
-                        afterFollowing += 1
-                        followingKind = tokens.getOrElse(afterFollowing) { tokens.last() }.kind
-                    }
-                    if (followingKind == MathTokenKind.Superscript || followingKind == MathTokenKind.Subscript) {
-                        break
-                    }
-                    advance()
-                    segments += MathTextSegment(following.text, following.range)
-                    contentRange = contentRange.cover(following.range)
+                MathTokenKind.Symbol -> parseSymbol(token, allowImplicitCjkRun)
+                MathTokenKind.ControlSymbol -> parseControlSymbol(token)
+                MathTokenKind.ControlWord -> parseControlWord(token)
+                MathTokenKind.OpenGroup -> parseGroup(token)
+                MathTokenKind.Parameter -> {
+                    diagnostics += MathDiagnostic(
+                        DiagnosticCode.InvalidParameterMarker,
+                        "Parameter marker is only valid inside a registered macro replacement",
+                        token.range,
+                    )
+                    MathErrorNode(token.text, token.range)
                 }
-                MathText(
-                    segments = segments,
-                    commandRange = SourceRange(token.range.start, token.range.start),
-                    contentRange = contentRange,
-                    range = contentRange,
-                    origin = MathTextOrigin.ImplicitCjk,
-                )
-            } else {
-                symbolNode(token, TeXMathSymbolTable.literal(token.text))
-            }
-            MathTokenKind.ControlSymbol -> parseControlSymbol(token)
-            MathTokenKind.ControlWord -> parseControlWord(token)
-            MathTokenKind.OpenGroup -> parseGroup(token)
-            MathTokenKind.Parameter -> {
-                diagnostics += MathDiagnostic(
-                    DiagnosticCode.InvalidParameterMarker,
-                    "Parameter marker is only valid inside a registered macro replacement",
-                    token.range,
-                )
-                MathErrorNode(token.text, token.range)
-            }
-            MathTokenKind.CloseGroup, MathTokenKind.End -> null
-            MathTokenKind.Superscript, MathTokenKind.Subscript -> null
-            MathTokenKind.Space, MathTokenKind.Comment -> null
+                MathTokenKind.CloseGroup, MathTokenKind.End -> null
+                MathTokenKind.Superscript, MathTokenKind.Subscript -> null
+                MathTokenKind.Space, MathTokenKind.Comment -> null
             }
         }
+    }
+
+    private fun parseSymbol(token: MathToken, allowImplicitCjkRun: Boolean): MathNode {
+        if (token.text == "&") {
+            diagnostics += MathDiagnostic(
+                DiagnosticCode.UnexpectedAlignmentTab,
+                "Alignment tab & is only valid inside a supported table environment",
+                token.range,
+            )
+            return MathErrorNode(token.text, token.range)
+        }
+        // Symbol tokens contain a single scalar. Preserve the literal fallback for invalid UTF-16.
+        val scalar = token.text.singleUnicodeScalarOrNull() ?: 0xFFFD
+        if (!scalar.isCjkMathTextScalar()) return symbolNode(token, TeXMathSymbolTable.literal(scalar))
+
+        val segments = mutableListOf(MathTextSegment(token.text, token.range))
+        var lastRange = token.range
+        while (allowImplicitCjkRun) {
+            val following = peek()
+            if (
+                following.kind != MathTokenKind.Symbol ||
+                following.range.start != lastRange.endExclusive ||
+                following.text.singleUnicodeScalarOrNull()?.isCjkMathTextScalar() != true
+            ) {
+                break
+            }
+            // In 中文^2 the script belongs to 文, even with spaces or comments before ^.
+            if (tokens[nextSignificantIndex(index + 1)].isScriptMarker()) break
+            advance()
+            segments += MathTextSegment(following.text, following.range)
+            lastRange = following.range
+        }
+        val contentRange = if (segments.size == 1) token.range else token.range.cover(lastRange)
+        return MathText(
+            segments = segments,
+            commandRange = SourceRange(token.range.start, token.range.start),
+            contentRange = contentRange,
+            range = contentRange,
+            origin = MathTextOrigin.ImplicitCjk,
+        )
     }
 
     internal fun <T> withResourceRecursion(range: SourceRange, block: () -> T): T {
@@ -567,18 +575,14 @@ internal class ParserState(
         -> MathDelimiterSide.Middle
     }
 
-    private fun String.scalarValues(): List<Int> = buildList {
-        var offset = 0
-        while (offset < length) {
-            val first = this@scalarValues[offset]
-            val scalar = if (first.isHighSurrogate() && offset + 1 < length && this@scalarValues[offset + 1].isLowSurrogate()) {
-                ((first.code - 0xD800) shl 10) + (this@scalarValues[offset + 1].code - 0xDC00) + 0x10000
-            } else {
-                first.code
-            }
-            add(scalar)
-            offset += if (scalar > 0xFFFF) 2 else 1
+    private fun nextSignificantIndex(start: Int): Int {
+        var cursor = start
+        while (cursor < tokens.lastIndex) {
+            val kind = tokens[cursor].kind
+            if (kind != MathTokenKind.Space && kind != MathTokenKind.Comment) break
+            cursor++
         }
+        return cursor
     }
 
     internal fun symbolNode(token: MathToken, spec: TeXMathSymbolSpec): MathSymbol = MathSymbol(
@@ -592,7 +596,7 @@ internal class ParserState(
     )
 
     internal fun skipIgnored() {
-        while (peek().kind == MathTokenKind.Space || peek().kind == MathTokenKind.Comment) index++
+        index = nextSignificantIndex(index)
     }
 
     internal fun peek(): MathToken = tokens.getOrElse(index) { tokens.last() }
@@ -697,9 +701,6 @@ internal class ParserState(
             "limits", "nolimits",
             "matrix", "cases", "newcommand", "def",
         )
-
-        /** Commands whose single braced argument reads `#` as a hex color, not a macro marker. */
-        val hexColorArgumentCommands = setOf("color")
 
         /** LaTeX 10pt-class size switches as em ratios (MathJax renders the same table). */
         val latexSizeScales = mapOf(
@@ -902,12 +903,6 @@ internal class ParserState(
 
         val limitsModifiers = setOf("limits", "nolimits")
 
-        val delimiterMissingKinds = setOf(
-            MathTokenKind.End,
-            MathTokenKind.CloseGroup,
-            MathTokenKind.Superscript,
-            MathTokenKind.Subscript,
-        )
         val delimiterBoundaryCommands = setOf("left", "middle", "right")
         val literalDelimiters = mapOf(
             "(" to MathDelimiterIdentity.LeftParenthesis,

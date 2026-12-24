@@ -97,7 +97,7 @@ class MathTokenizer {
                             SourceRange(start, index),
                         )
                         awaitingBboxOptions = name == "bbox"
-                        awaitingColorArgument = name in ParserState.hexColorArgumentCommands
+                        awaitingColorArgument = name == "color"
                     } else {
                         index = source.nextCodePointIndex(index)
                         tokens += MathToken(
