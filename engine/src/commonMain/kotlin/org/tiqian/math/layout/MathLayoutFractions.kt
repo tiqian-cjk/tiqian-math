@@ -2,10 +2,8 @@ package org.tiqian.math.layout
 
 import org.tiqian.math.core.*
 import org.tiqian.math.font.MathConstructionOutlineCapability
-import org.tiqian.math.font.MeasuredMathRun
-import org.tiqian.math.font.MeasuredOutlineConstructionRun
 import org.tiqian.math.font.opentype.MathConstructionKind
-import org.tiqian.math.font.opentype.MathVerticalConstruction
+import org.tiqian.math.font.opentype.MathVerticalAssemblyPolicy
 import org.tiqian.math.layout.MathLayoutPass.LaidNode
 import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
 import kotlin.math.max
@@ -301,33 +299,21 @@ private fun MathLayoutPass.addFractionParentheses(
     val delimiterFontSize = fontSize(delimiterStyle)
     val axisY = -scale(constants.axisHeight, delimiterStyle)
 
-    fun construction(baseRun: MeasuredMathRun): MathVerticalConstruction? {
-        val baseGlyphId = baseRun.glyphs.singleOrNull()?.glyphId
-        val selected = baseGlyphId?.let {
-            selectVerticalConstruction(
-                baseGlyphId = it,
-                normalRun = baseRun,
-                targetHeight = targetHeight,
-                size = delimiterFontSize,
-                style = delimiterStyle,
-                range = delimiterSourceRange,
-            )
-        }
-        return selected
-    }
+    fun chooseDelimiter(text: String) = selectVerticalCandidate<Float>(
+        text, delimiterFontSize, delimiterStyle, delimiterSourceRange,
+        MathVerticalAssemblyPolicy.MathMLCoreUniformOverlap,
+        height = { it },
+        targetFor = { _, _ -> targetHeight },
+    ) ?: VerticalConstructionCandidate(
+        glyphSource.shapeOutlineConstructionBase(text, delimiterFontSize, delimiterSourceRange),
+        targetHeight,
+        null,
+    )
 
-    fun chooseDelimiter(text: String): Pair<MeasuredOutlineConstructionRun, MathVerticalConstruction?> {
-        val candidates = constructionBaseCandidates(text, delimiterFontSize, delimiterSourceRange)
-            .filter { !it.run.missingGlyph && it.run.glyphs.size == 1 }
-            .map { it to construction(it.run) }
-        return candidates.firstOrNull { it.second?.reachesTarget == true }
-            ?: candidates.firstOrNull()
-            ?: (glyphSource.shapeOutlineConstructionBase(text, delimiterFontSize, delimiterSourceRange) to null)
-    }
-    val (leftBaseMeasurement, leftConstruction) = chooseDelimiter("(")
-    val (rightBaseMeasurement, rightConstruction) = chooseDelimiter(")")
-    listOf("left" to leftConstruction, "right" to rightConstruction).forEach { (side, selected) ->
-        if (selected == null) {
+    val left = chooseDelimiter("(")
+    val right = chooseDelimiter(")")
+    fun checkDelimiter(side: String, selected: VerticalConstructionCandidate<Float>) {
+        if (selected.construction == null) {
             diagnostics += MathDiagnostic(
                 DiagnosticCode.MissingMathConstruction,
                 "The $side parenthesis has no MATH construction covering ${targetHeight}px",
@@ -335,11 +321,12 @@ private fun MathLayoutPass.addFractionParentheses(
             )
         }
     }
-    fun delimiterBox(
-        side: String,
-        construction: MathVerticalConstruction?,
-        baseMeasurement: MeasuredOutlineConstructionRun,
-    ): MathBox {
+    checkDelimiter("left", left)
+    checkDelimiter("right", right)
+
+    fun delimiterBox(side: String, selected: VerticalConstructionCandidate<Float>): MathBox {
+        val baseMeasurement = selected.measurement
+        val construction = selected.construction
         val baseRun = baseMeasurement.run
         val baseGlyphId = baseRun.glyphs.singleOrNull()?.glyphId
         val delimiterFaceId = baseRun.glyphs.singleOrNull()?.faceId ?: glyphSource.faceId
@@ -483,8 +470,8 @@ private fun MathLayoutPass.addFractionParentheses(
         return box
     }
 
-    val leftBox = delimiterBox("left", leftConstruction, leftBaseMeasurement)
-    val rightBox = delimiterBox("right", rightConstruction, rightBaseMeasurement)
+    val leftBox = delimiterBox("left", left)
+    val rightBox = delimiterBox("right", right)
     if (generalizedChoose) {
         // A primitive \choose fraction noad owns real left/right delimiters directly; unlike
         // LaTeX's genfrac wrapper, there are no synthetic null delimiters or cancellation kerns.

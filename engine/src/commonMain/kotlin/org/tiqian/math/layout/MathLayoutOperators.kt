@@ -7,8 +7,6 @@ import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.opentype.MathConstructionKind
 import org.tiqian.math.font.opentype.MathVerticalAssemblyPolicy
 import org.tiqian.math.font.opentype.MathVerticalConstruction
-import org.tiqian.math.font.opentype.MathVerticalConstructionRequest
-import org.tiqian.math.font.opentype.OpenTypeMathException
 import org.tiqian.math.layout.MathLayoutPass.LaidNode
 import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
 import kotlin.math.max
@@ -496,49 +494,6 @@ private fun MathLayoutPass.operatorOutlineRun(
         descent = glyphs.maxOf { (it.inkBounds.bottom + it.baselineOffsetPx).coerceAtLeast(0f) },
         boundsSource = boundsSource,
     )
-}
-
-/** One normal-glyph-first entry point shared by operators, radicals, and delimiters. */
-internal fun MathLayoutPass.selectVerticalConstruction(
-    baseGlyphId: UShort,
-    normalRun: MeasuredMathRun,
-    targetHeight: Float,
-    size: Float,
-    style: MathStyle,
-    range: SourceRange,
-    assemblyPolicy: MathVerticalAssemblyPolicy = MathVerticalAssemblyPolicy.MathMLCoreUniformOverlap,
-): MathVerticalConstruction? {
-    val resolvedTargetHeight = validatedResolvedDimension(
-        sourceText = "verticalConstructionTargetPx",
-        resolvedPx = targetHeight,
-        range = range,
-    ) ?: return null
-    val faceId = normalRun.glyphs.singleOrNull()?.faceId ?: glyphSource.faceId
-    val mathFont = mathFontForFace(faceId)
-    return try {
-        mathFont.verticalConstruction(
-            request = MathVerticalConstructionRequest(
-                baseGlyphId = baseGlyphId,
-                targetSizePx = resolvedTargetHeight,
-                fontSizePx = size,
-                normalGlyphHeightPx = normalRun.glyphs.maxOfOrNull { it.inkBounds.height } ?: 0f,
-                normalGlyphAdvanceWidthPx = normalRun.width,
-                assemblyPolicy = assemblyPolicy,
-                resourceLimits = limitsForNextConstruction(),
-            ),
-            glyphVerticalExtentPx = { glyphId ->
-                measureGlyphOutlineForFace(faceId, glyphId, size, style, range)
-                    .glyphs.singleOrNull()?.inkBounds?.height
-                    ?: measureGlyphForFace(faceId, glyphId, size, style, range)
-                        .let { it.ascent + it.descent }
-            },
-        ) { glyphId ->
-            measureGlyphForFace(faceId, glyphId, size, style, range).width
-        }
-    } catch (failure: OpenTypeMathException) {
-        recordConstructionFailure(failure, range)
-        null
-    }?.takeIf { consumeConstructionExtenders(it, range) }
 }
 
 private fun MathLayoutPass.operatorConstructionBox(

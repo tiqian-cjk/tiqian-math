@@ -130,32 +130,30 @@ internal fun MathLayoutPass.layoutDelimited(
             },
         ),
     )
-    decision(
-        "TeXContentDrivenDelimitedGroup",
-        node.range,
-        "atomClass" to MathAtomClass.Inner,
-        "sizePolicy" to node.sizePolicy,
-        "innerCleanAscentPx" to innerCleanAscent,
-        "innerCleanDescentPx" to innerCleanDescent,
-        "axisHeightPx" to axisHeight,
-        "maxAxisDistancePx" to maxAxisDistance,
-        "delimiterFactor" to delimiterFactor,
-        "delimiterShortfallPx" to delimiterShortfallPx,
-        "factorTargetPx" to factorTarget,
-        "shortfallTargetPx" to shortfallTarget,
-        "targetPx" to target,
-        "middleCount" to middles.size,
-        "groupBreakPolicy" to "UnbreakableContentDrivenFencedInnerNoad",
-        "internalBreaksExported" to false,
-        "packingPolicy" to "TeXLeftMiddleRightNoInternalMathGlue",
-        "delimiterPaintStatePolicy" to "XeTeXColorStateCoversFollowingMiddleOrRightDelimiterOnly",
-        "completedBoxPolicy" to "XeTeXCompletedDelimiterNoadMaxOfInnerCleanAndDelimiterLogicalExtents",
-        "completedLogicalAscentPx" to completedAscent,
-        "completedLogicalDescentPx" to completedDescent,
-        "logicalAdvancePx" to box.width,
-        "cleanAscentPx" to box.texCleanBoxMetrics.ascent,
-        "cleanDescentPx" to box.texCleanBoxMetrics.descent,
-    )
+    decisionLog.record("TeXContentDrivenDelimitedGroup", node.range, capacity = 22) {
+        putDetail("atomClass", MathAtomClass.Inner)
+        putDetail("sizePolicy", node.sizePolicy)
+        putDetail("innerCleanAscentPx", innerCleanAscent)
+        putDetail("innerCleanDescentPx", innerCleanDescent)
+        putDetail("axisHeightPx", axisHeight)
+        putDetail("maxAxisDistancePx", maxAxisDistance)
+        putDetail("delimiterFactor", delimiterFactor)
+        putDetail("delimiterShortfallPx", delimiterShortfallPx)
+        putDetail("factorTargetPx", factorTarget)
+        putDetail("shortfallTargetPx", shortfallTarget)
+        putDetail("targetPx", target)
+        putDetail("middleCount", middles.size)
+        putDetail("groupBreakPolicy", "UnbreakableContentDrivenFencedInnerNoad")
+        putDetail("internalBreaksExported", false)
+        putDetail("packingPolicy", "TeXLeftMiddleRightNoInternalMathGlue")
+        putDetail("delimiterPaintStatePolicy", "XeTeXColorStateCoversFollowingMiddleOrRightDelimiterOnly")
+        putDetail("completedBoxPolicy", "XeTeXCompletedDelimiterNoadMaxOfInnerCleanAndDelimiterLogicalExtents")
+        putDetail("completedLogicalAscentPx", completedAscent)
+        putDetail("completedLogicalDescentPx", completedDescent)
+        putDetail("logicalAdvancePx", box.width)
+        putDetail("cleanAscentPx", box.texCleanBoxMetrics.ascent)
+        putDetail("cleanDescentPx", box.texCleanBoxMetrics.descent)
+    }
     return LaidNode(
         node = node,
         box = box,
@@ -245,13 +243,13 @@ internal fun MathLayoutPass.layoutFixedDelimiter(
         groupBreakPolicy = "SingleFixedSizeDelimiterAtom",
         invisibleAdvancePx = 0f,
         targetForFace = targetsByFace::get,
-        extraDecisionDetails = mapOf(
-            "entryStyle" to entryStyle,
-            "measurementStyle" to measurementStyle,
-            "role" to node.role,
-            "atomClass" to node.atomClass,
-            "contentDriven" to false,
-        ),
+        extraDecisionDetails = {
+            putDetail("entryStyle", entryStyle)
+            putDetail("measurementStyle", measurementStyle)
+            putDetail("role", node.role)
+            putDetail("atomClass", node.atomClass)
+            putDetail("contentDriven", false)
+        },
     )
     val selectedFaceId = delimiterBox.glyphs.firstOrNull()?.faceId
     val selectedTarget = selectedFaceId?.let(targetsByFace::get) ?: fallbackTarget
@@ -267,31 +265,29 @@ internal fun MathLayoutPass.layoutFixedDelimiter(
             evidence = delimiterBox.texCleanBoxMetrics.evidence + MathTeXCleanBoxEvidence.CompletedChildBox,
         ),
     )
-    decision(
-        "AmsmathFixedDelimiterNoad",
-        node.range,
-        "command" to node.size.commandStem,
-        "role" to node.role,
-        "atomClass" to node.atomClass,
-        "entryStyle" to entryStyle,
-        "measurementStyle" to measurementStyle,
-        "measurementFontSizePx" to measurementSize,
-        "constructionFaceId" to selectedFaceId,
-        "mathStrutAscentPx" to selectedTarget.mathStrutAscentPx,
-        "mathStrutDescentPx" to selectedTarget.mathStrutDescentPx,
-        "bigSizeScale" to AMSMATH_BIG_SIZE_SCALE,
-        "bigSizePx" to selectedTarget.bigSizePx,
-        "amsmathFactor" to node.size.amsmathFactor,
-        "requestedExtentPx" to selectedTarget.requestedExtentPx,
-        "vcenterAscentPx" to selectedTarget.vcenterAscentPx,
-        "vcenterDescentPx" to selectedTarget.vcenterDescentPx,
-        "targetPx" to selectedTarget.targetPx,
-        "targetPolicy" to selectedTarget.targetPolicy,
-        "logicalAdvancePx" to box.width,
-        "logicalAscentPx" to box.ascent,
-        "logicalDescentPx" to box.descent,
-        "contentDriven" to false,
-    )
+    decisionLog.record("AmsmathFixedDelimiterNoad", node.range, capacity = 21) {
+        putDetail("command", node.size.commandStem)
+        putDetail("role", node.role)
+        putDetail("atomClass", node.atomClass)
+        putDetail("entryStyle", entryStyle)
+        putDetail("measurementStyle", measurementStyle)
+        putDetail("measurementFontSizePx", measurementSize)
+        putDetail("constructionFaceId", selectedFaceId)
+        putDetail("mathStrutAscentPx", selectedTarget.mathStrutAscentPx)
+        putDetail("mathStrutDescentPx", selectedTarget.mathStrutDescentPx)
+        putDetail("bigSizeScale", AMSMATH_BIG_SIZE_SCALE)
+        putDetail("bigSizePx", selectedTarget.bigSizePx)
+        putDetail("amsmathFactor", node.size.amsmathFactor)
+        putDetail("requestedExtentPx", selectedTarget.requestedExtentPx)
+        putDetail("vcenterAscentPx", selectedTarget.vcenterAscentPx)
+        putDetail("vcenterDescentPx", selectedTarget.vcenterDescentPx)
+        putDetail("targetPx", selectedTarget.targetPx)
+        putDetail("targetPolicy", selectedTarget.targetPolicy)
+        putDetail("logicalAdvancePx", box.width)
+        putDetail("logicalAscentPx", box.ascent)
+        putDetail("logicalDescentPx", box.descent)
+        putDetail("contentDriven", false)
+    }
     return LaidNode(
         node = node,
         box = box,
@@ -310,78 +306,45 @@ internal fun MathLayoutPass.layoutDelimiter(
     groupBreakPolicy: String = "UnbreakableContentDrivenFencedInnerNoad",
     invisibleAdvancePx: Float = nullDelimiterSpacePx,
     targetForFace: ((MathFaceId) -> DelimiterTargetEvidence?)? = null,
-    extraDecisionDetails: Map<String, Any?> = emptyMap(),
+    extraDecisionDetails: (DecisionFields.() -> Unit)? = null,
 ): MathBox {
     val identity = spec.identity
     if (identity == null || identity == MathDelimiterIdentity.Invisible) {
         val nullSpace = if (identity == MathDelimiterIdentity.Invisible) invisibleAdvancePx else 0f
-        decision(
-            decisionName,
-            spec.range,
-            "sourceSpelling" to spec.sourceText,
-            "commandRange" to spec.commandRange,
-            "delimiterRange" to spec.delimiterRange,
-            "scalar" to null,
-            "identity" to (identity?.debugName ?: "unsupported"),
-            "side" to spec.side,
-            "style" to style,
-            "fontSizePx" to fontSize(style),
-            "innerCleanAscentPx" to target.innerCleanAscentPx,
-            "innerCleanDescentPx" to target.innerCleanDescentPx,
-            "axisHeightPx" to target.axisHeightPx,
-            "delimiterFactor" to target.factor,
-            "delimiterShortfallPx" to target.shortfallPx,
-            "factorTargetPx" to target.factorTargetPx,
-            "shortfallTargetPx" to target.shortfallTargetPx,
-            "targetPx" to target.targetPx,
-            "targetPolicy" to target.targetPolicy,
-            "delimitedSubFormulaMinHeightUsed" to false,
-            "construction" to "None",
-            "glyphIds" to "",
-            "componentOffsetsDesignUnits" to "",
-            "achievedAdvancePx" to 0f,
-            "centerShiftPx" to 0f,
-            "logicalAdvancePx" to 0f,
-            "nullDelimiterSpacePx" to nullSpace,
-            "packedAdvancePx" to nullSpace,
-            "capability" to if (identity == MathDelimiterIdentity.Invisible) {
+        decisionLog.record(decisionName, spec.range, capacity = 29) {
+            putDelimiterTarget(spec, null, style, fontSize(style), target)
+            putDetail("delimitedSubFormulaMinHeightUsed", false)
+            putDetail("construction", "None")
+            putDetail("glyphIds", "")
+            putDetail("componentOffsetsDesignUnits", "")
+            putDetail("achievedAdvancePx", 0f)
+            putDetail("centerShiftPx", 0f)
+            putDetail("logicalAdvancePx", 0f)
+            putDetail("nullDelimiterSpacePx", nullSpace)
+            putDetail("packedAdvancePx", nullSpace)
+            putDetail("capability", if (identity == MathDelimiterIdentity.Invisible) {
                 "SupportedInvisibleDelimiter"
             } else {
                 "UnsupportedDelimiterRecovery"
-            },
-            "fallback" to false,
-            "groupBreakPolicy" to groupBreakPolicy,
-            *extraDecisionDetails.map { it.key to it.value }.toTypedArray(),
-        )
+            })
+            putDetail("fallback", false)
+            putDetail("groupBreakPolicy", groupBreakPolicy)
+            extraDecisionDetails?.invoke(this)
+        }
         return emptyBox(spec.range).copy(width = nullSpace)
     }
 
     val size = fontSize(style)
     val text = unicodeScalarString(checkNotNull(identity.scalar))
-    val delimiterCandidates = constructionBaseCandidates(text, size, spec.range)
-        .mapNotNull { measurement ->
-            val glyph = measurement.run.glyphs.singleOrNull() ?: return@mapNotNull null
-            if (measurement.run.missingGlyph) return@mapNotNull null
-            val candidateTarget = if (targetForFace == null) {
-                target
-            } else {
-                targetForFace(glyph.faceId) ?: return@mapNotNull null
-            }
-            Triple(measurement, candidateTarget, selectVerticalConstruction(
-                baseGlyphId = glyph.glyphId,
-                normalRun = measurement.run,
-                targetHeight = candidateTarget.targetPx,
-                size = size,
-                style = style,
-                range = spec.range,
-                assemblyPolicy = MathVerticalAssemblyPolicy.TectonicXeTeXStretchGlue,
-            ))
-        }
-    val selectedDelimiter = delimiterCandidates.firstOrNull { it.third?.reachesTarget == true }
-        ?: delimiterCandidates.firstOrNull()
-    val baseMeasurement = selectedDelimiter?.first
+    val selectedDelimiter = selectVerticalCandidate<DelimiterTargetEvidence>(
+        text, size, style, spec.range,
+        MathVerticalAssemblyPolicy.TectonicXeTeXStretchGlue,
+        height = { it.targetPx },
+        targetFor = { _, face -> if (targetForFace == null) target else targetForFace(face) },
+    )
+    val baseMeasurement = selectedDelimiter?.measurement
         ?: glyphSource.shapeOutlineConstructionBase(text, size, spec.range)
-    val effectiveTarget = selectedDelimiter?.second
+    val effectiveTarget = selectedDelimiter?.target
         ?: baseMeasurement.run.glyphs.singleOrNull()?.faceId?.let { targetForFace?.invoke(it) }
         ?: target
     val baseRun = baseMeasurement.run
@@ -395,7 +358,7 @@ internal fun MathLayoutPass.layoutDelimiter(
             spec.delimiterRange,
         )
     }
-    val construction = selectedDelimiter?.third ?: baseGlyphId?.let {
+    val construction = selectedDelimiter?.construction ?: baseGlyphId?.let {
         selectVerticalConstruction(
             baseGlyphId = it,
             normalRun = baseRun,
@@ -515,74 +478,82 @@ internal fun MathLayoutPass.layoutDelimiter(
     }
     val assemblyValidation = construction?.assemblyValidation
         ?: baseGlyphId?.let(constructionMathFont::verticalAssemblyValidation)
-    decision(
-        decisionName,
-        spec.range,
-        "sourceSpelling" to spec.sourceText,
-        "commandRange" to spec.commandRange,
-        "delimiterRange" to spec.delimiterRange,
-        "scalar" to unicodeLabel(checkNotNull(identity.scalar)),
-        "identity" to identity.debugName,
-        "side" to spec.side,
-        "style" to style,
-        "fontSizePx" to size,
-        "innerCleanAscentPx" to effectiveTarget.innerCleanAscentPx,
-        "innerCleanDescentPx" to effectiveTarget.innerCleanDescentPx,
-        "axisHeightPx" to effectiveTarget.axisHeightPx,
-        "delimiterFactor" to effectiveTarget.factor,
-        "delimiterShortfallPx" to effectiveTarget.shortfallPx,
-        "factorTargetPx" to effectiveTarget.factorTargetPx,
-        "shortfallTargetPx" to effectiveTarget.shortfallTargetPx,
-        "targetPx" to effectiveTarget.targetPx,
-        "targetPolicy" to effectiveTarget.targetPolicy,
-        "fixedSize" to effectiveTarget.fixedSize,
-        "amsmathFactor" to effectiveTarget.amsmathFactor,
-        "mathStrutAscentPx" to effectiveTarget.mathStrutAscentPx,
-        "mathStrutDescentPx" to effectiveTarget.mathStrutDescentPx,
-        "bigSizePx" to effectiveTarget.bigSizePx,
-        "requestedExtentPx" to effectiveTarget.requestedExtentPx,
-        "vcenterAscentPx" to effectiveTarget.vcenterAscentPx,
-        "vcenterDescentPx" to effectiveTarget.vcenterDescentPx,
-        "delimitedSubFormulaMinHeightUsed" to false,
-        "baseGlyphId" to baseGlyphId,
-        "constructionFaceId" to constructionFaceId,
-        "fontClass" to baseRun.glyphs.firstOrNull()?.fontClass,
-        "requestedWeight" to baseRun.glyphs.firstOrNull()?.requestedWeight,
-        "resolvedWeight" to baseRun.glyphs.firstOrNull()?.resolvedWeight,
-        "fallbackReason" to baseRun.glyphs.firstOrNull()?.fallbackReason,
-        "construction" to (construction?.kind ?: "NormalGlyphFallback"),
-        "constructionPolicy" to construction?.constructionPolicy,
-        "glyphIds" to groupedGlyphs.joinToString(",") { it.glyphId.toString() },
-        "componentOffsetsDesignUnits" to construction?.components?.joinToString(",") { it.offset.toString() },
-        "componentBaselineOriginsPx" to placed?.componentBaselineOriginsPx?.joinToString(","),
-        "componentBottomOriginsPx" to placed?.componentBottomOriginsPx?.joinToString(","),
-        "componentHorizontalOriginsPx" to placed?.componentHorizontalOriginsPx?.joinToString(","),
-        "connectorOverlapsDesignUnits" to construction?.connectorOverlaps,
-        "extenderRepetitions" to construction?.extenderRepetitions,
-        "achievedAdvancePx" to achievedAdvance,
-        "reachesTarget" to reachesTarget,
-        "centeringMetric" to if (construction?.kind == MathConstructionKind.Assembly) {
+    decisionLog.record(decisionName, spec.range, capacity = 60) {
+        putDelimiterTarget(spec, unicodeLabel(checkNotNull(identity.scalar)), style, size, effectiveTarget)
+        putDetail("fixedSize", effectiveTarget.fixedSize)
+        putDetail("amsmathFactor", effectiveTarget.amsmathFactor)
+        putDetail("mathStrutAscentPx", effectiveTarget.mathStrutAscentPx)
+        putDetail("mathStrutDescentPx", effectiveTarget.mathStrutDescentPx)
+        putDetail("bigSizePx", effectiveTarget.bigSizePx)
+        putDetail("requestedExtentPx", effectiveTarget.requestedExtentPx)
+        putDetail("vcenterAscentPx", effectiveTarget.vcenterAscentPx)
+        putDetail("vcenterDescentPx", effectiveTarget.vcenterDescentPx)
+        putDetail("delimitedSubFormulaMinHeightUsed", false)
+        putDetail("baseGlyphId", baseGlyphId)
+        putDetail("constructionFaceId", constructionFaceId)
+        putDetail("fontClass", baseRun.glyphs.firstOrNull()?.fontClass)
+        putDetail("requestedWeight", baseRun.glyphs.firstOrNull()?.requestedWeight)
+        putDetail("resolvedWeight", baseRun.glyphs.firstOrNull()?.resolvedWeight)
+        putDetail("fallbackReason", baseRun.glyphs.firstOrNull()?.fallbackReason)
+        putDetail("construction", construction?.kind ?: "NormalGlyphFallback")
+        putDetail("constructionPolicy", construction?.constructionPolicy)
+        putDetail("glyphIds", groupedGlyphs.joinToString(",") { it.glyphId.toString() })
+        putDetail("componentOffsetsDesignUnits", construction?.components?.joinToString(",") { it.offset.toString() })
+        putDetail("componentBaselineOriginsPx", placed?.componentBaselineOriginsPx?.joinToString(","))
+        putDetail("componentBottomOriginsPx", placed?.componentBottomOriginsPx?.joinToString(","))
+        putDetail("componentHorizontalOriginsPx", placed?.componentHorizontalOriginsPx?.joinToString(","))
+        putDetail("connectorOverlapsDesignUnits", construction?.connectorOverlaps)
+        putDetail("extenderRepetitions", construction?.extenderRepetitions)
+        putDetail("achievedAdvancePx", achievedAdvance)
+        putDetail("reachesTarget", reachesTarget)
+        putDetail("centeringMetric", if (construction?.kind == MathConstructionKind.Assembly) {
             "XeTeXAssemblyNominalAdvance"
         } else {
             "ExactGlyphBoundingBox"
-        },
-        "centerShiftPx" to centerShift,
-        "logicalAdvancePx" to box.width,
-        "logicalAscentPx" to box.ascent,
-        "logicalDescentPx" to box.descent,
-        "inkTopPx" to box.inkBounds.top,
-        "inkBottomPx" to box.inkBounds.bottom,
-        "outlineEvidence" to outlineMeasurements.joinToString(",") { it.evidence.evidenceLabel() },
-        "outlineCapability" to outlineMeasurements.joinToString(",") { it.outlineCapability.toString() },
-        "capability" to if (outlineAvailable) "ReplayableOutlineUnion" else "OutlineEvidenceUnavailable",
-        "fallback" to (construction == null),
-        "assemblyValid" to assemblyValidation?.valid,
-        "assemblyInvalidReasons" to assemblyValidation?.invalidReasons,
-        "assemblyValidationPolicy" to assemblyValidation?.validationPolicy,
-        "assemblySpecificationDivergence" to assemblyValidation?.specificationDivergence,
-        "assemblyPolicy" to MathVerticalAssemblyPolicy.TectonicXeTeXStretchGlue,
-        "groupBreakPolicy" to groupBreakPolicy,
-        *extraDecisionDetails.map { it.key to it.value }.toTypedArray(),
-    )
+        })
+        putDetail("centerShiftPx", centerShift)
+        putDetail("logicalAdvancePx", box.width)
+        putDetail("logicalAscentPx", box.ascent)
+        putDetail("logicalDescentPx", box.descent)
+        putDetail("inkTopPx", box.inkBounds.top)
+        putDetail("inkBottomPx", box.inkBounds.bottom)
+        putDetail("outlineEvidence", outlineMeasurements.joinToString(",") { it.evidence.evidenceLabel() })
+        putDetail("outlineCapability", outlineMeasurements.joinToString(",") { it.outlineCapability.toString() })
+        putDetail("capability", if (outlineAvailable) "ReplayableOutlineUnion" else "OutlineEvidenceUnavailable")
+        putDetail("fallback", construction == null)
+        putDetail("assemblyValid", assemblyValidation?.valid)
+        putDetail("assemblyInvalidReasons", assemblyValidation?.invalidReasons)
+        putDetail("assemblyValidationPolicy", assemblyValidation?.validationPolicy)
+        putDetail("assemblySpecificationDivergence", assemblyValidation?.specificationDivergence)
+        putDetail("assemblyPolicy", MathVerticalAssemblyPolicy.TectonicXeTeXStretchGlue)
+        putDetail("groupBreakPolicy", groupBreakPolicy)
+        extraDecisionDetails?.invoke(this)
+    }
     return box
+}
+
+private fun DecisionFields.putDelimiterTarget(
+    spec: MathDelimiterSpec,
+    scalar: String?,
+    style: MathStyle,
+    size: Float,
+    target: DelimiterTargetEvidence,
+) {
+    putDetail("sourceSpelling", spec.sourceText)
+    putDetail("commandRange", spec.commandRange)
+    putDetail("delimiterRange", spec.delimiterRange)
+    putDetail("scalar", scalar)
+    putDetail("identity", spec.identity?.debugName ?: "unsupported")
+    putDetail("side", spec.side)
+    putDetail("style", style)
+    putDetail("fontSizePx", size)
+    putDetail("innerCleanAscentPx", target.innerCleanAscentPx)
+    putDetail("innerCleanDescentPx", target.innerCleanDescentPx)
+    putDetail("axisHeightPx", target.axisHeightPx)
+    putDetail("delimiterFactor", target.factor)
+    putDetail("delimiterShortfallPx", target.shortfallPx)
+    putDetail("factorTargetPx", target.factorTargetPx)
+    putDetail("shortfallTargetPx", target.shortfallTargetPx)
+    putDetail("targetPx", target.targetPx)
+    putDetail("targetPolicy", target.targetPolicy)
 }

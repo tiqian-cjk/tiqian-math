@@ -3,10 +3,9 @@ package org.tiqian.math.layout
 import org.tiqian.math.core.*
 import org.tiqian.math.font.MathConstructionOutlineEvidence
 import org.tiqian.math.font.MathGlyphBoundsSource
-import org.tiqian.math.font.MeasuredOutlineConstructionRun
+import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.opentype.MathConstructionKind
 import org.tiqian.math.font.opentype.MathVerticalAssemblyPolicy
-import org.tiqian.math.font.opentype.MathVerticalConstruction
 import org.tiqian.math.font.opentype.OpenTypeMathFont
 import org.tiqian.math.layout.MathLayoutPass.LaidNode
 import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
@@ -42,6 +41,15 @@ private fun MathLayoutPass.refineRadicalCleanBox(box: MathBox, node: MathRadical
     return refined
 }
 
+private class RadicalTarget(
+    val mathFont: OpenTypeMathFont,
+    val gapMin: Float,
+    val ruleThickness: Float,
+    val extraAscender: Float,
+    val targetHeight: Float,
+    val baseBox: MathBox,
+)
+
 internal fun MathLayoutPass.layoutRadical(
     node: MathRadical,
     style: MathStyle,
@@ -55,68 +63,38 @@ internal fun MathLayoutPass.layoutRadical(
     val degreeStyle = MathStyle.ScriptScript
     val degree = node.degree?.let { layoutNode(it, degreeStyle, alphabetOverride).box }
     val size = fontSize(style)
-    data class RadicalFaceCandidate(
-        val measurement: MeasuredOutlineConstructionRun,
-        val faceId: MathFaceId,
-        val mathFont: OpenTypeMathFont,
-        val gapMin: Float,
-        val ruleThickness: Float,
-        val extraAscender: Float,
-        val targetHeight: Float,
-        val baseBox: MathBox,
-        val construction: MathVerticalConstruction?,
-    )
-    val faceCandidates = constructionBaseCandidates(
-        RADICAL_SIGN,
-        size,
-        node.commandRange,
-    ).mapNotNull { measurement ->
-        val run = measurement.run
-        val glyph = run.glyphs.singleOrNull() ?: return@mapNotNull null
-        if (run.missingGlyph) return@mapNotNull null
-        val faceMathFont = mathFontForFace(glyph.faceId)
-        val faceConstants = faceMathFont.constants
-        val candidateGap = faceMathFont.scaleDesignUnits(
-            if (style.level == MathStyleLevel.Display) {
-                faceConstants.radicalDisplayStyleVerticalGap
-            } else {
-                faceConstants.radicalVerticalGap
-            },
+    fun targetFor(run: MeasuredMathRun, faceId: MathFaceId): RadicalTarget {
+        val mathFont = mathFontForFace(faceId)
+        val constants = mathFont.constants
+        val gap = mathFont.scaleDesignUnits(
+            if (style.level == MathStyleLevel.Display) constants.radicalDisplayStyleVerticalGap
+            else constants.radicalVerticalGap,
             size,
         )
-        val candidateRule = faceMathFont.scaleDesignUnits(faceConstants.radicalRuleThickness, size)
-        val candidateExtra = faceMathFont.scaleDesignUnits(faceConstants.radicalExtraAscender, size)
-        val candidateTarget = radicand.height + candidateGap + candidateRule
-        val candidateBox = measuredRunBox(run, node.commandRange, style, size)
-        RadicalFaceCandidate(
-            measurement,
-            glyph.faceId,
-            faceMathFont,
-            candidateGap,
-            candidateRule,
-            candidateExtra,
-            candidateTarget,
-            candidateBox,
-            selectVerticalConstruction(
-                baseGlyphId = glyph.glyphId,
-                normalRun = run,
-                targetHeight = candidateTarget,
-                size = size,
-                style = style,
-                range = node.commandRange,
-                assemblyPolicy = MathVerticalAssemblyPolicy.TectonicXeTeXStretchGlue,
-            ),
+        val rule = mathFont.scaleDesignUnits(constants.radicalRuleThickness, size)
+        // XeTeX selects the sign from the completed clean_box height and depth.
+        // Nested roots can carry a logical reserve outside their painted outlines.
+        return RadicalTarget(
+            mathFont = mathFont,
+            gapMin = gap,
+            ruleThickness = rule,
+            extraAscender = mathFont.scaleDesignUnits(constants.radicalExtraAscender, size),
+            targetHeight = radicand.height + gap + rule,
+            baseBox = measuredRunBox(run, node.commandRange, style, size),
         )
     }
-    val selectedFace = faceCandidates.firstOrNull { it.construction?.reachesTarget == true }
-        ?: faceCandidates.firstOrNull()
+    val selectedFace = selectVerticalCandidate<RadicalTarget>(
+        RADICAL_SIGN, size, style, node.commandRange,
+        MathVerticalAssemblyPolicy.TectonicXeTeXStretchGlue,
+        height = { it.targetHeight },
+        targetFor = ::targetFor,
+    )
     val baseMeasurement = selectedFace?.measurement
         ?: glyphSource.shapeOutlineConstructionBase(RADICAL_SIGN, size, node.commandRange)
     val baseRun = baseMeasurement.run
-    val constructionFaceId = selectedFace?.faceId
-        ?: baseRun.glyphs.singleOrNull()?.faceId
-        ?: glyphSource.faceId
-    val constructionMathFont = selectedFace?.mathFont ?: mathFontForFace(constructionFaceId)
+    val constructionFaceId = baseRun.glyphs.singleOrNull()?.faceId ?: glyphSource.faceId
+    val target = selectedFace?.target ?: targetFor(baseRun, constructionFaceId)
+    val constructionMathFont = target.mathFont
     val constructionConstants = constructionMathFont.constants
     val baseGlyphId = baseRun.glyphs.singleOrNull()?.glyphId
     if (baseRun.missingGlyph || baseGlyphId == null) {
@@ -127,21 +105,11 @@ internal fun MathLayoutPass.layoutRadical(
         )
     }
 
-    val gapMin = selectedFace?.gapMin ?: constructionMathFont.scaleDesignUnits(
-        if (style.level == MathStyleLevel.Display) constructionConstants.radicalDisplayStyleVerticalGap
-        else constructionConstants.radicalVerticalGap,
-        size,
-    )
-    val ruleThickness = selectedFace?.ruleThickness
-        ?: constructionMathFont.scaleDesignUnits(constructionConstants.radicalRuleThickness, size)
-    val extraAscender = selectedFace?.extraAscender
-        ?: constructionMathFont.scaleDesignUnits(constructionConstants.radicalExtraAscender, size)
-    // XeTeX make_radical selects the delimiter from clean_box height + depth. A leaf native
-    // math glyph contributes its exact glyph bbox to that box, while a compound nucleus
-    // contributes the already-completed logical box (including an inner radical's reserve).
-    // The painted subtree ink union is deliberately not a substitute for clean_box.
-    val targetHeight = selectedFace?.targetHeight ?: radicand.height + gapMin + ruleThickness
-    val baseRadical = selectedFace?.baseBox ?: measuredRunBox(baseRun, node.commandRange, style, size)
+    val gapMin = target.gapMin
+    val ruleThickness = target.ruleThickness
+    val extraAscender = target.extraAscender
+    val targetHeight = target.targetHeight
+    val baseRadical = target.baseBox
     val baseGlyphHeight = baseRadical.inkBounds.height
     val construction = selectedFace?.construction ?: baseGlyphId?.let {
         selectVerticalConstruction(it, baseRun, targetHeight, size, style, node.commandRange,
