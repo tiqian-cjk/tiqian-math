@@ -56,11 +56,23 @@ class MathMacroExpander(
     private val limits: MacroExpansionLimits? = null,
 ) {
     private val tokenizer = MathTokenizer()
-    private val definitionsByName = definitions.associateBy { it.name }
-    private val replacements = definitionsByName.mapValues { (_, definition) ->
-        lazy {
-            tokenizer.tokenize(definition.replacement, hostReplacementTokenizationLimits)
+    private val macros = definitions.associateBy({ it.name }, { HostMacro(it, tokenizer) })
+
+    private class HostMacro(definition: MathMacroDefinition, tokenizer: MathTokenizer) {
+        val name = definition.name
+        val parameterCount = definition.parameterCount
+        val replacement by lazy {
+            Replacement(tokenizer.tokenize(definition.replacement, hostReplacementTokenizationLimits))
         }
+    }
+
+    private class Replacement(result: TokenizationResult) {
+        val resourceDiagnostic = result.diagnostics.firstOrNull {
+            it.code == DiagnosticCode.SourceLengthLimitExceeded || it.code == DiagnosticCode.TokenCountLimitExceeded
+        }
+        // Only the tokenizer's trailing End is framing. Discard a rejected body entirely.
+        val tokens = if (resourceDiagnostic == null) result.tokens.dropLast(1) else emptyList()
+        val hasParameters = tokens.any { it.kind == MathTokenKind.Parameter }
     }
 
     fun expand(
@@ -98,20 +110,16 @@ class MathMacroExpander(
             maximumIntermediateWork = hostReplacementTokenizationLimits.maximumTokenCount.toLong(),
             diagnosticCode = outputDiagnosticCode,
         )
-        expandTokens(input.filterNot { it.kind == MathTokenKind.End }, emptyList(), state)
+        expandTokens(input.filterNot { it.kind == MathTokenKind.End }, state)
         val endRange = input.lastOrNull()?.range ?: SourceRange.Empty
         state.output += MathToken(MathTokenKind.End, "", SourceRange(endRange.endExclusive, endRange.endExclusive))
         return MacroExpansionResult(state.output, state.diagnostics)
     }
 
-    // Frames share only the output and budgets. A nested macro cannot read an
-    // argument from the parent frame's unconsumed suffix.
-    private fun expandTokens(
-        input: List<MathToken>,
-        stack: List<String>,
-        state: ExpansionState,
-    ) {
-        if (stack.size > state.maximumDepth) {
+    // Each frame consumes only its own input. An argument cannot extend into
+    // the parent frame's unconsumed suffix.
+    private fun expandTokens(input: List<MathToken>, state: ExpansionState) {
+        if (state.depth > state.maximumDepth) {
             val range = input.firstOrNull()?.range ?: SourceRange.Empty
             state.report(DiagnosticCode.MacroExpansionDepthExceeded, range, number = state.maximumDepth) {
                 "Macro expansion exceeded depth ${state.maximumDepth}"
@@ -120,90 +128,113 @@ class MathMacroExpander(
             return
         }
 
-        var reader: MacroArgumentReader? = null
+        var reader: InvocationReader? = null
+        var cyclePath: List<String>? = null
         var index = 0
         while (index < input.size && !state.exhausted) {
             val token = input[index]
-            val definition = if (token.kind == MathTokenKind.ControlWord) definitionsByName[token.text] else null
-            if (definition == null) {
+            val macro = if (token.kind == MathTokenKind.ControlWord) macros[token.text] else null
+            if (macro == null) {
                 if (!state.emit(token)) break
                 index++
                 continue
             }
-            if (definition.name in stack) {
-                state.report(DiagnosticCode.RecursiveMacro, token.range, definition.name, stack = stack) {
-                    "Recursive macro expansion: ${(stack + definition.name).joinToString(" -> ")}"
+            if (state.isActive(macro.name)) {
+                // Sibling calls can change the active set. The message cache needs an
+                // immutable, ordered key, shared by all cycles in this frame.
+                val stack = cyclePath ?: state.snapshotPath().also { cyclePath = it }
+                state.report(DiagnosticCode.RecursiveMacro, token.range, macro.name, stack = stack) {
+                    "Recursive macro expansion: ${(stack + macro.name).joinToString(" -> ")}"
                 }
                 if (!state.emit(token)) break
                 index++
                 continue
             }
 
-            val arguments = ArrayList<List<MathToken>>(definition.parameterCount)
-            var cursor = index + 1
-            var invocationRange = token.range
-            var missing = false
-            repeat(definition.parameterCount) { argumentIndex ->
-                while (cursor < input.size && input[cursor].kind in ignoredKinds) cursor++
-                if (cursor >= input.size) {
-                    state.report(DiagnosticCode.MissingMacroArgument, invocationRange, definition.name, argumentIndex + 1) {
-                        "Macro \\${definition.name} is missing argument ${argumentIndex + 1}"
-                    }
-                    arguments.add(emptyList())
-                    missing = true
-                } else {
-                    val argumentsInStream = reader ?: MacroArgumentReader(input).also { reader = it }
-                    val argument = argumentsInStream.read(cursor)
-                    arguments += argument.tokens
-                    cursor = argument.nextIndex
-                    invocationRange = invocationRange.cover(argument.range)
-                }
-            }
-            if (missing) {
+            val invocation = if (macro.parameterCount > 0) {
+                reader ?: InvocationReader(input).also { reader = it }
+            } else null
+            if (invocation != null && !invocation.read(index, macro, state)) {
                 if (!state.emit(token)) break
                 index++
                 continue
             }
 
-            val tokenizedReplacement = replacements.getValue(definition.name).value
-            val replacementResourceDiagnostic = tokenizedReplacement.diagnostics.firstOrNull {
-                it.code == DiagnosticCode.SourceLengthLimitExceeded ||
-                    it.code == DiagnosticCode.TokenCountLimitExceeded
+            val substituted = macro.substitute(invocation?.arguments.orEmpty(), invocation?.range ?: token.range, state)
+                ?: break
+            state.withMacro(macro.name) {
+                expandTokens(substituted, state)
             }
-            if (replacementResourceDiagnostic != null) {
-                state.abort(
-                    replacementResourceDiagnostic.copy(
-                        message = "Macro \\${definition.name} replacement: " +
-                            replacementResourceDiagnostic.message,
-                        range = invocationRange,
-                    ),
-                )
-                break
-            }
-
-            val substituted = mutableListOf<MathToken>()
-            for (replacementToken in tokenizedReplacement.tokens) {
-                if (replacementToken.kind == MathTokenKind.End) continue
-                if (replacementToken.kind == MathTokenKind.Parameter) {
-                    val argumentIndex = (replacementToken.parameterIndex ?: 1) - 1
-                    val argument = arguments.getOrElse(argumentIndex) {
-                        state.report(DiagnosticCode.InvalidParameterMarker, invocationRange, definition.name, argumentIndex + 1) {
-                            "Macro \\${definition.name} references absent parameter #${argumentIndex + 1}"
-                        }
-                        emptyList()
-                    }
-                    // Even an empty or invalid parameter consumes one unit of work.
-                    if (!state.consumeIntermediate(maxOf(1, argument.size).toLong(), invocationRange)) break
-                    substituted.addAll(argument)
-                } else {
-                    if (!state.consumeIntermediate(1L, invocationRange)) break
-                    substituted += replacementToken.copy(range = invocationRange)
-                }
-            }
-            if (state.exhausted) break
-            expandTokens(substituted, stack + definition.name, state)
-            index = cursor
+            index = invocation?.nextIndex ?: index + 1
         }
+    }
+
+    // One reader per frame. Arguments are consumed by substitution before the next read.
+    private class InvocationReader(private val input: List<MathToken>) {
+        private val reader = MacroArgumentReader(input)
+        val arguments = ArrayList<List<MathToken>>()
+        var nextIndex = 0
+            private set
+        var range = SourceRange.Empty
+            private set
+
+        fun read(index: Int, macro: HostMacro, state: ExpansionState): Boolean {
+            arguments.clear()
+            nextIndex = index + 1
+            range = input[index].range
+            for (number in 1..macro.parameterCount) {
+                while (nextIndex < input.size && input[nextIndex].kind in ignoredKinds) nextIndex++
+                if (nextIndex >= input.size) {
+                    state.report(DiagnosticCode.MissingMacroArgument, range, macro.name, number) {
+                        "Macro \\${macro.name} is missing argument $number"
+                    }
+                    continue
+                }
+                val argument = reader.read(nextIndex)
+                arguments.add(argument.tokens)
+                nextIndex = argument.nextIndex
+                range = range.cover(argument.range)
+            }
+            return arguments.size == macro.parameterCount
+        }
+    }
+
+    private fun HostMacro.substitute(
+        arguments: List<List<MathToken>>,
+        range: SourceRange,
+        state: ExpansionState,
+    ): List<MathToken>? {
+        val body = replacement
+        body.resourceDiagnostic?.let {
+            state.abort(it.copy(message = "Macro \\$name replacement: ${it.message}", range = range))
+            return null
+        }
+        if (!body.hasParameters) {
+            if (body.tokens.isEmpty()) return emptyList()
+            if (!state.consumeIntermediate(body.tokens.size.toLong(), range)) return null
+            return body.tokens.map { it.copy(range = range) }
+        }
+
+        // Parameters can report errors before the budget runs out. Charge them in token order.
+        val substituted = mutableListOf<MathToken>()
+        for (token in body.tokens) {
+            if (token.kind == MathTokenKind.Parameter) {
+                val number = token.parameterIndex ?: 1
+                val argument = arguments.getOrElse(number - 1) {
+                    state.report(DiagnosticCode.InvalidParameterMarker, range, name, number) {
+                        "Macro \\$name references absent parameter #$number"
+                    }
+                    emptyList()
+                }
+                // Even an empty or invalid parameter consumes one unit of work.
+                if (!state.consumeIntermediate(maxOf(1, argument.size).toLong(), range)) return null
+                substituted.addAll(argument)
+            } else {
+                if (!state.consumeIntermediate(1L, range)) return null
+                substituted += token.copy(range = range)
+            }
+        }
+        return substituted
     }
 
     private data class MessageKey(
@@ -226,8 +257,35 @@ class MathMacroExpander(
         var exhausted: Boolean = false
             private set
 
-        // Each frame's stack is immutable. Repeated cycles can share even a long path
-        // without retaining every distinct path or suppressing any occurrence.
+        // Keep the common single-level call allocation-free. Deeper calls are
+        // unique on an active path, so one ordered set serves lookup and tracing.
+        private var outermost: String? = null
+        private var nested: LinkedHashSet<String>? = null
+
+        val depth: Int get() = if (outermost == null) 0 else 1 + (nested?.size ?: 0)
+
+        fun isActive(name: String): Boolean = name == outermost || nested?.contains(name) == true
+
+        fun snapshotPath(): List<String> = buildList(depth) {
+            add(checkNotNull(outermost))
+            nested?.let { addAll(it) }
+        }
+
+        inline fun withMacro(name: String, expand: () -> Unit) {
+            val first = outermost == null
+            if (first) {
+                outermost = name
+            } else {
+                val active = nested ?: LinkedHashSet<String>().also { nested = it }
+                active.add(name)
+            }
+            try {
+                expand()
+            } finally {
+                if (first) outermost = null else nested?.remove(name)
+            }
+        }
+
         inline fun report(
             code: DiagnosticCode,
             range: SourceRange,
