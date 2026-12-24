@@ -106,10 +106,10 @@ private class AuthorColorAdaptation(
     fun adaptBox(box: MathBox): MathBox {
         // A nested background sees the adapted color of earlier fills only. Foreground
         // evidence then sees every fill, even when the rules are interleaved in the box.
-        var fills: BackgroundFills? = null
+        var fills: BackgroundFillIndex? = null
         val rules = box.rules.mapIfChanged { rule ->
             if (rule.paintLayer != MathPaintLayer.Background) return@mapIfChanged rule
-            val backgrounds = fills ?: BackgroundFills().also { fills = it }
+            val backgrounds = fills ?: BackgroundFillIndex().also { fills = it }
             val adapted = adaptRule(rule, MathAuthorColorRole.AuthorBackground, backgrounds.beneath(rule))
             backgrounds.add(adapted)
             adapted
@@ -188,53 +188,26 @@ private class AuthorColorAdaptation(
     )
 }
 
-/** Paint order remains authoritative for nested, overlapping and touching fills. */
-private class BackgroundFills {
-    private val rules = ArrayList<MathRulePlacement>()
-    private var separated = true
+private fun BackgroundFillIndex.beneath(rule: MathRulePlacement) =
+    at((rule.left + rule.right) / 2f, (rule.top + rule.bottom) / 2f)
 
-    fun add(rule: MathRulePlacement) {
-        separated = separated && rule.left <= rule.right && (rules.isEmpty() || rules.last().right < rule.left)
-        rules.add(rule)
+/** Construction baselines can lie below a fill. Test the whole outline's ink center. */
+private fun BackgroundFillIndex.beneathGroup(index: MathConstructionPaintIndex, id: Int): MathRulePlacement? {
+    var left = Float.POSITIVE_INFINITY
+    var right = Float.NEGATIVE_INFINITY
+    var top = Float.POSITIVE_INFINITY
+    var bottom = Float.NEGATIVE_INFINITY
+    for (glyph in index.glyphs(id)) {
+        left = minOf(left, glyph.x + glyph.inkBounds.left)
+        right = maxOf(right, glyph.x + glyph.inkBounds.right)
+        top = minOf(top, glyph.baselineY + glyph.inkBounds.top)
+        bottom = maxOf(bottom, glyph.baselineY + glyph.inkBounds.bottom)
     }
-
-    fun beneath(rule: MathRulePlacement) = at((rule.left + rule.right) / 2f, (rule.top + rule.bottom) / 2f)
-
-    fun at(x: Float, y: Float): MathRulePlacement? {
-        if (!separated) return rules.lastOrNull { x >= it.left && x <= it.right && y >= it.top && y <= it.bottom }
-        // Side-by-side boxes have at most one candidate at x.
-        var low = 0
-        var high = rules.lastIndex
-        while (low <= high) {
-            val mid = (low + high) ushr 1
-            val rule = rules[mid]
-            when {
-                x < rule.left -> high = mid - 1
-                x > rule.right -> low = mid + 1
-                else -> return rule.takeIf { !x.isNaN() && y >= it.top && y <= it.bottom }
-            }
-        }
-        return null
+    for (rule in index.rules(id)) {
+        left = minOf(left, rule.left)
+        right = maxOf(right, rule.right)
+        top = minOf(top, rule.top)
+        bottom = maxOf(bottom, rule.bottom)
     }
-
-    /** Construction baselines can lie below a fill. Test the whole outline's ink center. */
-    fun beneathGroup(index: MathConstructionPaintIndex, id: Int): MathRulePlacement? {
-        var left = Float.POSITIVE_INFINITY
-        var right = Float.NEGATIVE_INFINITY
-        var top = Float.POSITIVE_INFINITY
-        var bottom = Float.NEGATIVE_INFINITY
-        for (glyph in index.glyphs(id)) {
-            left = minOf(left, glyph.x + glyph.inkBounds.left)
-            right = maxOf(right, glyph.x + glyph.inkBounds.right)
-            top = minOf(top, glyph.baselineY + glyph.inkBounds.top)
-            bottom = maxOf(bottom, glyph.baselineY + glyph.inkBounds.bottom)
-        }
-        for (rule in index.rules(id)) {
-            left = minOf(left, rule.left)
-            right = maxOf(right, rule.right)
-            top = minOf(top, rule.top)
-            bottom = maxOf(bottom, rule.bottom)
-        }
-        return at((left + right) / 2f, (top + bottom) / 2f)
-    }
+    return at((left + right) / 2f, (top + bottom) / 2f)
 }
