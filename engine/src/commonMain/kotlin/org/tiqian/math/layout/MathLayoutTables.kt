@@ -20,24 +20,22 @@ internal fun tableColumnWidths(rows: List<List<MathBox>>, columnCount: Int): Lis
     return widths
 }
 
+private val MathTable.preservesEntryStyle: Boolean
+    get() = environment == MathTableEnvironment.Aligned || environment == MathTableEnvironment.Split
+
 internal fun MathLayoutPass.layoutTable(
     node: MathTable,
     style: MathStyle,
     alphabetOverride: MathAlphabetOverride?,
-    prelaidCells: Map<MathTableCell, MathBox> = emptyMap(),
 ): LaidNode {
-    val substack = node.environment == MathTableEnvironment.Substack
-    val smallMatrix = node.environment == MathTableEnvironment.SmallMatrix
-    val gathered = node.environment == MathTableEnvironment.Gathered
-    val preservesEntryStyle = node.environment == MathTableEnvironment.Aligned ||
-        node.environment == MathTableEnvironment.Split
+    val preservesEntryStyle = node.preservesEntryStyle
     // SingleRowAlignmentFlattensForResponsiveBreaking: a one-row align has nothing to align its
     // & against — the tab only fences the content into unbreakable cells. When the row cannot
     // fit the electronic viewport, the cells flatten into one list and take the responsive
     // break, whose relation anchor reproduces the align-at-= intent across the broken lines.
     // Multi-row alignments are genuine alignment groups and always keep table layout.
     if (preservesEntryStyle && softWrapDisplay && formulaMode == MathMode.Display &&
-        node.rows.size == 1 && prelaidCells.isEmpty()
+        node.rows.size == 1
     ) {
         val viewport = displayWidthPx
         val row = node.rows.single()
@@ -84,14 +82,11 @@ internal fun MathLayoutPass.layoutTable(
             }
         }
     }
-    val cellStyle = if (substack || smallMatrix) {
-        MathStyle.Script
-    } else if (gathered) {
-        MathStyle.Display
-    } else if (preservesEntryStyle) {
-        style
-    } else {
-        when (style.level) {
+    val cellStyle = when (node.environment) {
+        MathTableEnvironment.Substack, MathTableEnvironment.SmallMatrix -> MathStyle.Script
+        MathTableEnvironment.Gathered -> MathStyle.Display
+        MathTableEnvironment.Aligned, MathTableEnvironment.Split -> style
+        else -> when (style.level) {
             MathStyleLevel.Display, MathStyleLevel.Text -> MathStyle.Text
             MathStyleLevel.Script -> MathStyle.Script
             MathStyleLevel.ScriptScript -> MathStyle.ScriptScript
@@ -99,7 +94,6 @@ internal fun MathLayoutPass.layoutTable(
     }
     val rowLayouts = node.rows.map { row ->
         row.cells.mapIndexed { column, cell ->
-            prelaidCells[cell]?.let { return@mapIndexed it }
             val horizontal = layoutList(cell.body, cellStyle, alphabetOverride)
             val needsAlignedRelationAnchor = preservesEntryStyle && column % 2 == 1
             val preambleGlue = if (needsAlignedRelationAnchor) {
@@ -128,6 +122,20 @@ internal fun MathLayoutPass.layoutTable(
             }
         }
     }
+    return placeTable(node, style, cellStyle, rowLayouts)
+}
+
+/** Completed rows stay in source order. Equal cells from one macro can own different paint groups. */
+private fun MathLayoutPass.placeTable(
+    node: MathTable,
+    style: MathStyle,
+    cellStyle: MathStyle,
+    rowLayouts: List<List<MathBox>>,
+): LaidNode {
+    val substack = node.environment == MathTableEnvironment.Substack
+    val smallMatrix = node.environment == MathTableEnvironment.SmallMatrix
+    val gathered = node.environment == MathTableEnvironment.Gathered
+    val preservesEntryStyle = node.preservesEntryStyle
     val hasTags = node.rows.any { it.tag != null }
     val rowTagLayouts = if (hasTags) {
         node.rows.map { row -> row.tag?.let { layoutEquationTagBox(it, style) } }
@@ -614,12 +622,13 @@ internal fun MathLayoutPass.layoutDisplayRows(
     var carriedStyle: MathStyleDeclaration? = null
     var carriedAlphabet: MathAlphabetDeclaration? = null
     val tableRows = rows.map { row ->
-        val inherited = listOfNotNull(carriedStyle, carriedAlphabet)
         val breakableBody = unwrapWholeFormulaGroups(row.body)
-        val syntheticBody = MathList(
-            children = inherited + breakableBody.children,
-            range = row.body.range,
-        )
+        val children = if (carriedStyle == null && carriedAlphabet == null) {
+            breakableBody.children
+        } else {
+            listOfNotNull(carriedStyle, carriedAlphabet) + breakableBody.children
+        }
+        val syntheticBody = if (children === row.body.children) row.body else MathList(children, row.body.range)
         row.body.children.forEach { child ->
             when (child) {
                 is MathStyleDeclaration -> carriedStyle = child
@@ -646,9 +655,8 @@ internal fun MathLayoutPass.layoutDisplayRows(
         endNameRange = null,
         range = node.range,
     )
-    val prelaidCells = mutableMapOf<MathTableCell, MathBox>()
     var responsiveRowCount = 0
-    tableRows.forEachIndexed { rowIndex, tableRow ->
+    val rowLayouts = tableRows.mapIndexed { rowIndex, tableRow ->
         val cell = tableRow.cells.single()
         // The single tagged row is completed by completeTaggedEquationBox below, which drains
         // pinned clauses; only under that guarantee may nested producers pin.
@@ -704,14 +712,9 @@ internal fun MathLayoutPass.layoutDisplayRows(
                 scriptBaseKind = ScriptBaseKind.CompoundBox,
             )
         }
-        prelaidCells[cell] = resolved
+        listOf(resolved)
     }
-    val table = layoutTable(
-        syntheticTable,
-        MathStyle.Display,
-        alphabetOverride,
-        prelaidCells,
-    )
+    val table = placeTable(syntheticTable, MathStyle.Display, MathStyle.Display, rowLayouts)
     explicitDisplayRowsDecision(node, rows.size, responsiveRowCount)
     return table.copy(
         node = node,
