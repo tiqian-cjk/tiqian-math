@@ -110,6 +110,46 @@ internal class ResponsiveLineSearch(
 }
 
 /**
+ * Every line pays P + W * (width / viewport - 1). For k overflowing lines their
+ * widths sum to at least the unbroken pen advance minus k-1 discarded glues,
+ * apart from rounding. Ignore ink overhangs, raggedness and break penalties on
+ * the split side only. If each extra break still increases this lower bound,
+ * it is enough to beat the two-line bound. A tie always goes to the search.
+ */
+private fun overflowCheaperThanSplitting(
+    width: Float,
+    advance: Float,
+    largestGlue: Float,
+    fragmentCount: Int,
+    viewport: Float,
+): Boolean {
+    val whole = responsiveOverflowCost(width, viewport)
+    if (!whole.isFinite() || !advance.isFinite()) return false
+    val weight = RESPONSIVE_OVERFLOW_EXCESS_WEIGHT.toDouble()
+    val price = weight / viewport
+    val widthStep = floatSpacing(width)
+    val costStep = floatSpacing(whole)
+
+    // Each pen adds at most a kern, advance and glue per fragment. Both the
+    // unbroken pen and every restarted pen stay within the whole visual width.
+    val minimumAdvance = advance - 2.0 * (3.0 * fragmentCount) * widthStep
+    // A competing path can only win if every suffix costs at most 'whole'.
+    // Allow a full float step for storing width, subtraction, division, product,
+    // adding the flat penalty and adding the suffix. JS also stores costs as floats.
+    val lossPerLine = 2.0 * widthStep * price + floatSpacing(width / viewport) * weight + 3.0 * costStep
+    val fixed = RESPONSIVE_UNBREAKABLE_OVERFLOW_PENALTY - weight - lossPerLine
+    if (fixed <= largestGlue * price) return false
+    val splitLowerBound = 2.0 * fixed + (minimumAdvance - largestGlue) * price
+    return splitLowerBound > whole + costStep
+}
+
+/** Spacing above a nonnegative single-precision value, including on JS. */
+private fun floatSpacing(value: Float): Double {
+    val bits = value.toRawBits()
+    return Float.fromBits(bits + 1).toDouble() - Float.fromBits(bits)
+}
+
+/**
  * A fitting, unbroken formula has zero cost. All continuation costs are non-negative, but
  * the first equally good end wins. Preserve that tie rule when a free break (e.g. before a
  * relation) can finish the first line with no raggedness, even after shrinking its glue.
@@ -120,6 +160,10 @@ internal fun canSelectUnbrokenLine(
     maxWidthPx: Float,
     anchorPx: Float,
 ): Boolean {
+    val absorbAll = widths.unbrokenOverflowWins { width, advance, glue, count ->
+        overflowCheaperThanSplitting(width, advance, glue, count, maxWidthPx)
+    }
+    if (absorbAll) return true
     val last = boundaries.lastIndex
     var firstPossibleTie = -1
     widths.forEachFrom(0, maxWidthPx, canSkipOverflow = { true }) { end, minimum, natural ->

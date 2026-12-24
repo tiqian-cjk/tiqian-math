@@ -14,6 +14,7 @@ internal class ResponsiveRangeWidths(
     private val segmentMinimums = FloatArray(boundaries.lastIndex)
     private val lastOverflowEnd: Int
     private val movesForward: Boolean
+    private val allSegmentsOverflow: Boolean
     private val overflowAdvance: Float
     private val overflowRightFromViewport: Float
 
@@ -22,6 +23,7 @@ internal class ResponsiveRangeWidths(
         // fragment is visited once, even for a formula containing several overwide atoms.
         var forward = true
         var lastOverflow = 0
+        var overflowCount = 0
         var smallestAdvance = Float.POSITIVE_INFINITY
         var smallestRight = Float.POSITIVE_INFINITY
         for (start in segmentMinimums.indices) {
@@ -31,7 +33,7 @@ internal class ResponsiveRangeWidths(
             // Apply the previous glue first to exclude the segment's terminal glue.
             var shiftedX = maxWidthPx
             var previousGlue = 0f
-            measureRow(start, lastEnd = start + 1, observeStep = { fragment, advance ->
+            measureRow(start, lastEnd = start + 1, observeStep = { fragment, advance, _ ->
                 if (fragment.leadingKernPx < 0f || fragment.trailingGlue.minimumPx < 0f || advance < 0f) {
                     forward = false
                 }
@@ -42,6 +44,7 @@ internal class ResponsiveRangeWidths(
                 previousGlue = fragment.trailingGlue.minimumPx
             }) { _, minimum, _ -> segmentMinimums[start] = minimum }
             if (segmentMinimums[start] > maxWidthPx + GEOMETRY_EPSILON_PX) {
+                overflowCount++
                 lastOverflow = start + 1
                 smallestAdvance = minOf(smallestAdvance, largestStep)
                 smallestRight = minOf(smallestRight, shiftedX)
@@ -49,6 +52,7 @@ internal class ResponsiveRangeWidths(
         }
         lastOverflowEnd = lastOverflow
         movesForward = forward
+        allSegmentsOverflow = forward && overflowCount == segmentMinimums.size
         // Every indivisible overflow contains at least this much advance in one step.
         // Adding an entire segment's width would double-count overhang or change rounding.
         overflowAdvance = if (forward && lastOverflow > 0) smallestAdvance else 0f
@@ -84,6 +88,28 @@ internal class ResponsiveRangeWidths(
         return widthPx(right - left)
     }
 
+    /**
+     * If even the first indivisible segment of every line overflows, a forward pen can
+     * never recover a fitting line. Supply the selector with the actual whole range,
+     * including ink, and the largest glue that any one break could discard.
+     */
+    inline fun unbrokenOverflowWins(
+        wins: (width: Float, advance: Float, largestGlue: Float, fragmentCount: Int) -> Boolean,
+    ): Boolean {
+        if (!allSegmentsOverflow) return false
+        var advance = 0f
+        var largestGlue = 0f
+        measureRow(0, boundaries.lastIndex, observeStep = { fragment, _, pen ->
+            advance = pen
+            largestGlue = maxOf(largestGlue, fragment.trailingGlue.minimumPx)
+        }) { end, minimum, natural ->
+            if (end == boundaries.lastIndex && natural.isFinite()) {
+                return wins(minimum, advance, largestGlue, fragments.size)
+            }
+        }
+        return false
+    }
+
     /** Only the selector knows when a lower bound on overflow already loses to a visited end. */
     inline fun forEachFrom(
         start: Int,
@@ -101,7 +127,7 @@ internal class ResponsiveRangeWidths(
         requiredEnd: Int = lastEnd,
         fitLimit: Float = Float.POSITIVE_INFINITY,
         canSkipOverflow: (Float) -> Boolean = { false },
-        observeStep: (MathInlineFragment, Float) -> Unit = { _, _ -> },
+        observeStep: (MathInlineFragment, Float, Float) -> Unit = { _, _, _ -> },
         visit: (Int, Float, Float) -> Unit,
     ) {
         var minX = 0f
@@ -130,8 +156,8 @@ internal class ResponsiveRangeWidths(
                 naturalInkRight = maxOf(naturalInkRight, ink.right + naturalX)
             }
             val advance = fragment.box.width + fragment.trailingItalicCorrectionPx
-            observeStep(fragment, advance)
             minX += advance
+            observeStep(fragment, advance, minX)
             naturalX += advance
             if (fragmentIndex + 1 == boundaries[nextBoundary].position) {
                 // The range ending here zeroes this fragment's trailing glue, so record before
