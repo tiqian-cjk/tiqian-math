@@ -51,8 +51,12 @@ internal fun MathLayoutPass.layoutScriptsWithBase(
     val superscriptShift = verticalPlacement.superscriptShiftPx
     val subscriptShift = verticalPlacement.subscriptShiftPx
 
-    val superscriptKern = superscript?.let { superscriptMathKern(base, it, superscriptShift, node.range) } ?: 0f
-    val subscriptKern = subscript?.let { subscriptMathKern(base, it, subscriptShift, node.range) } ?: 0f
+    val superscriptKern = superscript?.let {
+        sideScriptKern(base, it, ScriptSide.Upper, superscriptShift, node.range)
+    } ?: 0f
+    val subscriptKern = subscript?.let {
+        sideScriptKern(base, it, ScriptSide.Lower, subscriptShift, node.range)
+    } ?: 0f
     // XeTeX appends the fixed `\scriptspace` to each completed script field. Adding the
     // same fixed amount after the maximum script edge is algebraically identical and avoids
     // duplicating logical padding when both scripts are present.
@@ -175,114 +179,58 @@ internal fun MathLayoutPass.layoutScriptsWithBase(
     )
 }
 
-private fun MathLayoutPass.superscriptMathKern(
-    base: LaidNode,
-    script: LaidNode,
-    shift: Float,
-    range: SourceRange,
-): Float {
-    if (base.scriptBaseKind == ScriptBaseKind.CompoundBox || script.scriptBaseKind == ScriptBaseKind.CompoundBox) {
-        decision("OpenTypeMathKern", range, "kind" to "superscript", "strategy" to "box-zero", "kernPx" to 0f)
-        return 0f
-    }
-    val baseGlyph = base.box.singleGlyphOrNull()
-    val scriptGlyph = script.box.singleGlyphOrNull()
-    if (baseGlyph == null || scriptGlyph == null) {
-        decision("OpenTypeMathKern", range, "kind" to "superscript", "strategy" to "box-zero", "kernPx" to 0f)
-        return 0f
-    }
-    if (baseGlyph.faceId != scriptGlyph.faceId) {
-        decision("OpenTypeMathKern", range, "kind" to "superscript", "strategy" to "cross-face-zero", "kernPx" to 0f)
-        return 0f
-    }
-    val mathFont = mathFontForFaceOrNull(baseGlyph.faceId) ?: return 0f
-    val first = mathFont.mathKern(
-        baseGlyph.glyphId,
-        MathKernCorner.TopRight,
-        shift - script.box.inkBounds.bottom,
-        baseGlyph.fontSizePx,
-    ) + mathFont.mathKern(
-        scriptGlyph.glyphId,
-        MathKernCorner.BottomLeft,
-        -script.box.inkBounds.bottom,
-        scriptGlyph.fontSizePx,
-    )
-    val second = mathFont.mathKern(
-        baseGlyph.glyphId,
-        MathKernCorner.TopRight,
-        -base.box.inkBounds.top,
-        baseGlyph.fontSizePx,
-    ) + mathFont.mathKern(
-        scriptGlyph.glyphId,
-        MathKernCorner.BottomLeft,
-        -shift - base.box.inkBounds.top,
-        scriptGlyph.fontSizePx,
-    )
-    val kern = minOf(first, second)
-    decision(
-        "OpenTypeMathKern",
-        range,
-        "kind" to "superscript",
-        "strategy" to "two-correction-heights",
-        "candidate1Px" to first,
-        "candidate2Px" to second,
-        "kernPx" to kern,
-    )
-    return kern
+private enum class ScriptSide(
+    val label: String,
+    val nucleusCorner: MathKernCorner,
+    val scriptCorner: MathKernCorner,
+) {
+    Upper("superscript", MathKernCorner.TopRight, MathKernCorner.BottomLeft),
+    Lower("subscript", MathKernCorner.BottomRight, MathKernCorner.TopLeft),
 }
 
-private fun MathLayoutPass.subscriptMathKern(
+private fun LaidNode.kernGlyph(): MathGlyphPlacement? =
+    if (scriptBaseKind == ScriptBaseKind.CompoundBox) null else box.singleGlyphOrNull()
+
+/** Compare the two facing ink edges in each glyph's own baseline coordinates. */
+private fun MathLayoutPass.sideScriptKern(
     base: LaidNode,
     script: LaidNode,
+    side: ScriptSide,
     shift: Float,
     range: SourceRange,
 ): Float {
-    if (base.scriptBaseKind == ScriptBaseKind.CompoundBox || script.scriptBaseKind == ScriptBaseKind.CompoundBox) {
-        decision("OpenTypeMathKern", range, "kind" to "subscript", "strategy" to "box-zero", "kernPx" to 0f)
-        return 0f
-    }
-    val baseGlyph = base.box.singleGlyphOrNull()
-    val scriptGlyph = script.box.singleGlyphOrNull()
-    if (baseGlyph == null || scriptGlyph == null) {
-        decision("OpenTypeMathKern", range, "kind" to "subscript", "strategy" to "box-zero", "kernPx" to 0f)
-        return 0f
-    }
-    if (baseGlyph.faceId != scriptGlyph.faceId) {
-        decision("OpenTypeMathKern", range, "kind" to "subscript", "strategy" to "cross-face-zero", "kernPx" to 0f)
+    val baseGlyph = base.kernGlyph()
+    val scriptGlyph = script.kernGlyph()
+    if (baseGlyph == null || scriptGlyph == null || baseGlyph.faceId != scriptGlyph.faceId) {
+        decisionLog.record("OpenTypeMathKern", range, capacity = 3) {
+            putDetail("kind", side.label)
+            putDetail("strategy", if (baseGlyph == null || scriptGlyph == null) "box-zero" else "cross-face-zero")
+            putDetail("kernPx", 0f)
+        }
         return 0f
     }
     val mathFont = mathFontForFaceOrNull(baseGlyph.faceId) ?: return 0f
+    val upper = side == ScriptSide.Upper
+    val rise = if (upper) shift else -shift
+    val scriptEdge = if (upper) script.box.inkBounds.bottom else script.box.inkBounds.top
+    val baseEdge = if (upper) base.box.inkBounds.top else base.box.inkBounds.bottom
     val first = mathFont.mathKern(
-        baseGlyph.glyphId,
-        MathKernCorner.BottomRight,
-        -shift - script.box.inkBounds.top,
-        baseGlyph.fontSizePx,
+        baseGlyph.glyphId, side.nucleusCorner, rise - scriptEdge, baseGlyph.fontSizePx,
     ) + mathFont.mathKern(
-        scriptGlyph.glyphId,
-        MathKernCorner.TopLeft,
-        -script.box.inkBounds.top,
-        scriptGlyph.fontSizePx,
+        scriptGlyph.glyphId, side.scriptCorner, -scriptEdge, scriptGlyph.fontSizePx,
     )
     val second = mathFont.mathKern(
-        baseGlyph.glyphId,
-        MathKernCorner.BottomRight,
-        -base.box.inkBounds.bottom,
-        baseGlyph.fontSizePx,
+        baseGlyph.glyphId, side.nucleusCorner, -baseEdge, baseGlyph.fontSizePx,
     ) + mathFont.mathKern(
-        scriptGlyph.glyphId,
-        MathKernCorner.TopLeft,
-        shift - base.box.inkBounds.bottom,
-        scriptGlyph.fontSizePx,
+        scriptGlyph.glyphId, side.scriptCorner, -rise - baseEdge, scriptGlyph.fontSizePx,
     )
     val kern = minOf(first, second)
-    decision(
-        "OpenTypeMathKern",
-        range,
-        "kind" to "subscript",
-        "strategy" to "two-correction-heights",
-        "candidate1Px" to first,
-        "candidate2Px" to second,
-        "kernPx" to kern,
-    )
+    decisionLog.record("OpenTypeMathKern", range, capacity = 5) {
+        putDetail("kind", side.label)
+        putDetail("strategy", "two-correction-heights")
+        putDetail("candidate1Px", first)
+        putDetail("candidate2Px", second)
+        putDetail("kernPx", kern)
+    }
     return kern
 }
