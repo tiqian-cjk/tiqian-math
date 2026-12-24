@@ -2,7 +2,6 @@ package org.tiqian.math.layout
 
 import org.tiqian.math.core.DiagnosticCode
 import org.tiqian.math.core.MathAtomClass
-import org.tiqian.math.core.MathBreakKind
 import org.tiqian.math.core.MathBrokenLayout
 import org.tiqian.math.core.MathContinuationAlignment
 import org.tiqian.math.core.MathDiagnostic
@@ -15,13 +14,6 @@ import org.tiqian.math.core.SourceRange
 import org.tiqian.math.core.invalidResolvedDimensionDiagnostic
 import org.tiqian.math.core.mathResourceLimitDiagnostic
 
-internal enum class ResponsiveContinuationIndentTier {
-    None,
-    SemanticOperatorAnchor,
-    DefaultIndent,
-    MaximumCommonFeasibleIndent,
-}
-
 internal data class ResponsiveDisplayBreakResolution(
     val layout: MathBrokenLayout,
     /** Fence depth of each continuation line's starting boundary, aligned with lines[1..]. */
@@ -32,98 +24,6 @@ internal data class ResponsiveDisplayBreakResolution(
     val defaultIndentPx: Float,
     val maximumCommonFeasibleIndentPx: Float,
     val resolvedIndentPx: Float,
-)
-
-/**
- * Indent-independent visual widths for every boundary-pair range, measured once and shared by all
- * indent tiers: the DP's fit and raggedness math needs only these scalars, so no per-candidate
- * placement lists are allocated and no tier re-measures what another tier already measured.
- */
-internal class ResponsiveRangeWidths(
-    fragments: List<MathInlineFragment>,
-    boundaries: List<ResponsiveBoundary>,
-) {
-    // Row i contains only valid ends i + 1 .. lastIndex. The unused diagonal and lower
-    // triangle would otherwise double the memory cost at the breakpoint limit.
-    private val minimumWidths = Array(boundaries.lastIndex) { start -> FloatArray(boundaries.lastIndex - start) }
-    private val naturalWidths = Array(boundaries.lastIndex) { start -> FloatArray(boundaries.lastIndex - start) }
-
-    init {
-        for (startBoundary in 0 until boundaries.lastIndex) {
-            var minX = 0f
-            var naturalX = 0f
-            var minInkLeft = 0f
-            var minInkRight = 0f
-            var minHasInk = false
-            var naturalInkLeft = 0f
-            var naturalInkRight = 0f
-            var naturalHasInk = false
-            var nextBoundary = startBoundary + 1
-            for (fragmentIndex in boundaries[startBoundary].position until boundaries.last().position) {
-                val fragment = fragments[fragmentIndex]
-                minX += fragment.leadingKernPx
-                naturalX += fragment.leadingKernPx
-                val ink = fragment.box.inkBounds
-                val hasOwnInk = ink.width != 0f || ink.height != 0f
-                if (!minHasInk) {
-                    minInkLeft = ink.left + minX
-                    minInkRight = ink.right + minX
-                    minHasInk = hasOwnInk
-                } else {
-                    minInkLeft = minOf(minInkLeft, ink.left + minX)
-                    minInkRight = maxOf(minInkRight, ink.right + minX)
-                }
-                if (!naturalHasInk) {
-                    naturalInkLeft = ink.left + naturalX
-                    naturalInkRight = ink.right + naturalX
-                    naturalHasInk = hasOwnInk
-                } else {
-                    naturalInkLeft = minOf(naturalInkLeft, ink.left + naturalX)
-                    naturalInkRight = maxOf(naturalInkRight, ink.right + naturalX)
-                }
-                minX += fragment.box.width + fragment.trailingItalicCorrectionPx
-                naturalX += fragment.box.width + fragment.trailingItalicCorrectionPx
-                if (fragmentIndex + 1 == boundaries[nextBoundary].position) {
-                    // The range ending here zeroes this fragment's trailing glue, so record before
-                    // adding it; the walk then continues for the longer ranges.
-                    minimumWidths[startBoundary][nextBoundary - startBoundary - 1] =
-                        visualWidth(minX, minInkLeft, minInkRight, minHasInk)
-                    naturalWidths[startBoundary][nextBoundary - startBoundary - 1] =
-                        visualWidth(naturalX, naturalInkLeft, naturalInkRight, naturalHasInk)
-                    if (nextBoundary == boundaries.lastIndex) break
-                    nextBoundary += 1
-                }
-                minX += fragment.trailingGlue.minimumPx
-                naturalX += fragment.trailingGlue.naturalPx
-            }
-        }
-    }
-
-    private fun visualWidth(x: Float, inkLeft: Float, inkRight: Float, hasInk: Boolean): Float {
-        val left = if (hasInk) inkLeft else 0f
-        val right = if (hasInk) inkRight else 0f
-        return maxOf(x, right) - minOf(0f, left)
-    }
-
-    fun minimum(startBoundary: Int, endBoundary: Int): Float =
-        minimumWidths[startBoundary][endBoundary - startBoundary - 1]
-
-    fun natural(startBoundary: Int, endBoundary: Int): Float =
-        naturalWidths[startBoundary][endBoundary - startBoundary - 1]
-}
-
-private data class ResponsiveSelectedLine(
-    val range: IntRange,
-    val startingBoundary: ResponsiveBoundary?,
-    val startBoundaryIndex: Int,
-    val endBoundaryIndex: Int,
-)
-
-private data class ResponsiveFixedIndentSelection(
-    val lines: List<ResponsiveSelectedLine>,
-    val hasIndentInducedOverflow: Boolean,
-    /** An operator continuation whose indivisible segment cannot fit at any indent. */
-    val hasInherentOperatorOverflow: Boolean,
 )
 
 internal fun resolveResponsiveDisplayBreak(
@@ -195,62 +95,18 @@ internal fun resolveResponsiveDisplayBreak(
             diagnostic = diagnostic,
         )
     }
-    val rangeWidths = ResponsiveRangeWidths(fragments, boundaries)
     val anchorRequest = responsiveContinuationAnchor(fragments)
     val alignment = anchorRequest.alignment
     val requestedAnchorWithinBlock = anchorRequest.anchorPx.coerceAtLeast(0f)
-    val maximumCommonFeasibleIndentPx = if (alignment == MathContinuationAlignment.None) {
-        0f
-    } else {
-        maximumFeasibleResponsiveIndent(fragments, boundaries, rangeWidths, maxWidthPx)
-    }
-    fun selectAt(anchorPx: Float): ResponsiveFixedIndentSelection = selectResponsiveLinesAtIndent(
+    val plan = selectResponsiveLines(
         fragments = fragments,
         boundaries = boundaries,
-        rangeWidths = rangeWidths,
         maxWidthPx = maxWidthPx,
-        continuationAnchorWithinBlock = anchorPx,
+        requestedAnchorWithinBlock = requestedAnchorWithinBlock.takeUnless { alignment == MathContinuationAlignment.None },
+        defaultContinuationIndentPx = defaultContinuationIndentPx,
     )
-    // Tiers are tried lazily: each quadratic DP pass runs only after the previous tier is
-    // actually rejected, and the shared range widths keep every pass allocation-free.
-    val (indentTier, continuationAnchorWithinBlock, fixedIndentSelection) = run {
-        if (alignment == MathContinuationAlignment.None) {
-            return@run Triple(ResponsiveContinuationIndentTier.None, 0f, selectAt(0f))
-        }
-        val semanticSelection = selectAt(requestedAnchorWithinBlock)
-        // OverflowingContinuationFallsBackToDefaultIndent: when a selected operator continuation
-        // cannot fit at any indent, a deep semantic anchor only wastes viewport on a line that is
-        // clipped and scrolled anyway — and per-line yielding would break the shared painted-edge
-        // alignment of its sibling continuations. The whole block falls back to the 2em default
-        // (and reoptimizes there) unless the anchor is already within it.
-        val semanticAnchorUsable = !semanticSelection.hasIndentInducedOverflow &&
-            !(semanticSelection.hasInherentOperatorOverflow &&
-                requestedAnchorWithinBlock > defaultContinuationIndentPx + GEOMETRY_EPSILON_PX)
-        if (semanticAnchorUsable) {
-            return@run Triple(
-                ResponsiveContinuationIndentTier.SemanticOperatorAnchor,
-                requestedAnchorWithinBlock,
-                semanticSelection,
-            )
-        }
-        val defaultSelection = selectAt(defaultContinuationIndentPx)
-        if (!defaultSelection.hasIndentInducedOverflow) {
-            return@run Triple(
-                ResponsiveContinuationIndentTier.DefaultIndent,
-                defaultContinuationIndentPx,
-                defaultSelection,
-            )
-        }
-        Triple(
-            ResponsiveContinuationIndentTier.MaximumCommonFeasibleIndent,
-            maximumCommonFeasibleIndentPx,
-            selectAt(maximumCommonFeasibleIndentPx),
-        )
-    }
-    // Line ranges must be optimized for the indent that is actually replayed. Previously the
-    // ranges were selected at the semantic anchor and then replayed after the indent fell back,
-    // leaving avoidable overflow and stale, visibly poor breakpoints.
-    val selected = fixedIndentSelection.lines
+    val selected = plan.lines
+    val continuationAnchorWithinBlock = plan.resolvedIndentPx
 
     var top = 0f
     // PaintedAnchorFollowsResolvedFirstLine: Fit may shrink the first line's glue, moving the
@@ -271,7 +127,7 @@ internal fun resolveResponsiveDisplayBreak(
             stretch = adjustmentMode == MathLineAdjustmentMode.Justify && lineIndex != selected.lastIndex,
         )
         if (lineIndex == 0 &&
-            indentTier == ResponsiveContinuationIndentTier.SemanticOperatorAnchor &&
+            plan.indentTier == ResponsiveContinuationIndentTier.SemanticOperatorAnchor &&
             anchorRequest.anchorFragmentIndex in range
         ) {
             val anchorPlacement = lineGeometry.placements.first {
@@ -349,10 +205,10 @@ internal fun resolveResponsiveDisplayBreak(
             continuationAlignment = alignment,
             continuationAnchorPx = blockOrigin + paintedAnchorWithinBlock,
         ),
-        indentTier = indentTier,
+        indentTier = plan.indentTier,
         requestedSemanticIndentPx = requestedAnchorWithinBlock,
         defaultIndentPx = defaultContinuationIndentPx,
-        maximumCommonFeasibleIndentPx = maximumCommonFeasibleIndentPx,
+        maximumCommonFeasibleIndentPx = plan.maximumCommonFeasibleIndentPx,
         resolvedIndentPx = continuationAnchorWithinBlock,
     )
 }
@@ -382,140 +238,6 @@ private fun rejectedResponsiveResolution(
     )
 }
 
-private fun selectResponsiveLinesAtIndent(
-    fragments: List<MathInlineFragment>,
-    boundaries: List<ResponsiveBoundary>,
-    rangeWidths: ResponsiveRangeWidths,
-    maxWidthPx: Float,
-    continuationAnchorWithinBlock: Float,
-): ResponsiveFixedIndentSelection {
-    val costs = FloatArray(boundaries.size) { Float.POSITIVE_INFINITY }
-    val nextBoundary = IntArray(boundaries.size) { -1 }
-    costs[boundaries.lastIndex] = 0f
-
-    for (startBoundaryIndex in boundaries.lastIndex - 1 downTo 0) {
-        val start = boundaries[startBoundaryIndex].position
-        // Clause lines right-align later and never consume the operator anchor, so they measure
-        // against the full width here.
-        val lineOffset = if (start == 0 || boundaries[startBoundaryIndex].startsClause()) {
-            0f
-        } else {
-            responsiveContinuationLineOffset(fragments[start], continuationAnchorWithinBlock)
-        }
-        val availableWidth = (maxWidthPx - lineOffset).coerceAtLeast(0f)
-        for (endBoundaryIndex in startBoundaryIndex + 1..boundaries.lastIndex) {
-            val end = boundaries[endBoundaryIndex].position
-            val minimumWidth = rangeWidths.minimum(startBoundaryIndex, endBoundaryIndex)
-            val fits = minimumWidth <= availableWidth + GEOMETRY_EPSILON_PX
-            val isSingleIndivisibleSegment = endBoundaryIndex == startBoundaryIndex + 1
-            // OverflowLineAbsorbsLeadingDebris: when the candidate's final segment cannot fit at
-            // any indent, an overflow line is unavoidable — the line may then start at a cleaner
-            // shallower boundary and absorb the segments before the overwide atom, instead of
-            // being forced to begin exactly at the (often fenced) boundary that precedes it.
-            // Skip (not break) other non-fitting candidates: a later end whose final segment
-            // overflows is still a legal absorption target even after a fitting-tail candidate.
-            val finalSegmentOverflows = rangeWidths.minimum(endBoundaryIndex - 1, endBoundaryIndex) >
-                maxWidthPx + GEOMETRY_EPSILON_PX
-            if (!fits && !isSingleIndivisibleSegment && !finalSegmentOverflows) continue
-
-            val naturalWidth = rangeWidths.natural(startBoundaryIndex, endBoundaryIndex)
-            val isFinal = end == fragments.size
-            val slack = (availableWidth - naturalWidth).coerceAtLeast(0f)
-            val raggedness = if (availableWidth <= GEOMETRY_EPSILON_PX) {
-                0f
-            } else {
-                val ratio = slack / availableWidth
-                val weight = if (isFinal && start > 0) {
-                    RESPONSIVE_FINAL_LINE_RAGGEDNESS_WEIGHT
-                } else if (isFinal) {
-                    0f
-                } else {
-                    RESPONSIVE_RAGGEDNESS_WEIGHT
-                }
-                ratio * ratio * weight
-            }
-            // The flat term makes any overflow a last resort; the excess term scales with how
-            // far past the viewport the line reaches, so an unavoidable overflow line absorbs
-            // only the debris it must and never swallows content that could stay readable.
-            val overflowCost = if (fits) {
-                0f
-            } else {
-                RESPONSIVE_UNBREAKABLE_OVERFLOW_PENALTY +
-                    RESPONSIVE_OVERFLOW_EXCESS_WEIGHT * ((minimumWidth - maxWidthPx) / maxWidthPx)
-            }
-            val boundaryPenalty = if (isFinal) 0f else responsiveBreakPenalty(boundaries[endBoundaryIndex])
-            val candidate = raggedness + overflowCost + boundaryPenalty + costs[endBoundaryIndex]
-            if (candidate < costs[startBoundaryIndex]) {
-                costs[startBoundaryIndex] = candidate
-                nextBoundary[startBoundaryIndex] = endBoundaryIndex
-            }
-        }
-    }
-
-    val selected = mutableListOf<ResponsiveSelectedLine>()
-    var boundaryIndex = 0
-    while (boundaryIndex < boundaries.lastIndex) {
-        val next = nextBoundary[boundaryIndex].takeIf { it > boundaryIndex } ?: boundaryIndex + 1
-        selected += ResponsiveSelectedLine(
-            range = boundaries[boundaryIndex].position..(boundaries[next].position - 1),
-            startingBoundary = boundaries[boundaryIndex].takeUnless { boundaryIndex == 0 },
-            startBoundaryIndex = boundaryIndex,
-            endBoundaryIndex = next,
-        )
-        boundaryIndex = next
-    }
-    val hasIndentInducedOverflow = selected.drop(1).any { line ->
-        if (line.startingBoundary.startsClause()) return@any false
-        val minimumWidth = rangeWidths.minimum(line.startBoundaryIndex, line.endBoundaryIndex)
-        val lineOffset = responsiveContinuationLineOffset(
-            fragments[line.range.first],
-            continuationAnchorWithinBlock,
-        )
-        minimumWidth <= maxWidthPx + GEOMETRY_EPSILON_PX &&
-            lineOffset + minimumWidth > maxWidthPx + GEOMETRY_EPSILON_PX
-    }
-    val hasInherentOperatorOverflow = selected.drop(1).any { line ->
-        !line.startingBoundary.startsClause() &&
-            rangeWidths.minimum(line.startBoundaryIndex, line.endBoundaryIndex) >
-            maxWidthPx + GEOMETRY_EPSILON_PX
-    }
-    return ResponsiveFixedIndentSelection(selected, hasIndentInducedOverflow, hasInherentOperatorOverflow)
-}
-
-/** Largest shared anchor that still fits every avoidably-overflowing indivisible continuation. */
-private fun maximumFeasibleResponsiveIndent(
-    fragments: List<MathInlineFragment>,
-    boundaries: List<ResponsiveBoundary>,
-    rangeWidths: ResponsiveRangeWidths,
-    maxWidthPx: Float,
-): Float {
-    val constraints = (1 until boundaries.lastIndex).mapNotNull { startBoundaryIndex ->
-        if (boundaries[startBoundaryIndex].startsClause()) {
-            // Clause lines right-align instead of taking the shared indent, so they never
-            // constrain it.
-            return@mapNotNull null
-        }
-        val start = boundaries[startBoundaryIndex].position
-        val minimumWidth = rangeWidths.minimum(startBoundaryIndex, startBoundaryIndex + 1)
-        if (minimumWidth > maxWidthPx + GEOMETRY_EPSILON_PX) {
-            // This segment overflows even with zero indent; moving every other continuation to the
-            // left edge cannot repair it and must not destroy their common alignment.
-            null
-        } else {
-            val firstInkFromVisualLineLeft = responsiveContinuationOperatorInkFromVisualLeft(fragments[start])
-            (maxWidthPx - minimumWidth + firstInkFromVisualLineLeft).coerceAtLeast(0f)
-        }
-    }
-    return constraints.minOrNull() ?: 0f
-}
-
-internal data class ResponsiveBoundary(
-    val position: Int,
-    val kind: MathBreakKind?,
-    /** Unclosed Opening fences left of this boundary; deeper boundaries cost more to break. */
-    val fenceDepth: Int = 0,
-)
-
 internal fun responsiveLineSourceRanges(
     fragments: List<MathInlineFragment>,
     broken: MathBrokenLayout,
@@ -527,31 +249,6 @@ internal fun responsiveLineSourceRanges(
 
 internal fun responsiveContinuationBreakKinds(broken: MathBrokenLayout): String =
     broken.lines.drop(1).joinToString(",") { checkNotNull(it.breakKind).name }
-
-internal fun responsiveBoundaries(fragments: List<MathInlineFragment>): List<ResponsiveBoundary> = buildList {
-    add(ResponsiveBoundary(0, null))
-    // Plain parentheses do not group in TeX, so their interior operators are top-level fragments.
-    // FenceDepthScaledBreakPenalty tracks how many Opening fences are unclosed at each boundary;
-    // breaking inside a fence leaves it dangling open at the line end, so such boundaries only
-    // win when every same-or-shallower alternative is markedly worse.
-    var fenceDepth = 0
-    for (position in 1 until fragments.size) {
-        val current = fragments[position]
-        val previous = fragments[position - 1]
-        when (previous.atomClass) {
-            MathAtomClass.Opening -> fenceDepth += 1
-            MathAtomClass.Closing -> fenceDepth = (fenceDepth - 1).coerceAtLeast(0)
-            else -> Unit
-        }
-        val kind = when (current.atomClass) {
-            MathAtomClass.Relation -> MathBreakKind.RelationLeading
-            MathAtomClass.Binary -> MathBreakKind.BinaryOperatorLeading
-            else -> previous.breakAfter?.kind?.takeIf { it == MathBreakKind.PunctuationTrailing }
-        }
-        if (kind != null) add(ResponsiveBoundary(position, kind, fenceDepth))
-    }
-    add(ResponsiveBoundary(fragments.size, null))
-}
 
 /*
  * The anchor is measured on the unbroken line, before breaks are chosen. This is safe without a
@@ -569,85 +266,34 @@ private data class ResponsiveAnchorRequest(
 private fun responsiveContinuationAnchor(
     fragments: List<MathInlineFragment>,
 ): ResponsiveAnchorRequest {
-    val fullRange = fragments.indices
-    val geometry = geometry(fragments, fullRange)
-    val candidates = listOf(
-        MathAtomClass.Relation to MathContinuationAlignment.FirstRelation,
-        MathAtomClass.Binary to MathContinuationAlignment.FirstBinaryOperator,
-    )
-    candidates.forEach { (atomClass, alignment) ->
-        val position = fragments.indexOfFirst { it.atomClass == atomClass }
-        if (position > 0) {
-            val placement = geometry.placements.first { it.fragmentIndex == position }
-            val anchor = placement.x + fragments[position].box.inkBounds.left - geometry.visualLeft
-            if (anchor >= 0f) {
-                return ResponsiveAnchorRequest(alignment, anchor, position)
-            }
+    // Only the two candidate ink origins and the full line's visual left edge are needed.
+    val measure = LineMeasure()
+    var relationIndex = -1
+    var relationLeft = 0f
+    var binaryIndex = -1
+    var binaryLeft = 0f
+    for (index in fragments.indices) {
+        val fragment = fragments[index]
+        val x = measure.append(fragment, fragment.trailingGlue.naturalPx)
+        if (fragment.atomClass == MathAtomClass.Relation && relationIndex == -1) {
+            relationIndex = index
+            relationLeft = x + fragment.box.inkBounds.left
         }
+        if (fragment.atomClass == MathAtomClass.Binary && binaryIndex == -1) {
+            binaryIndex = index
+            binaryLeft = x + fragment.box.inkBounds.left
+        }
+    }
+    val relationAnchor = relationLeft - measure.visualLeft
+    if (relationIndex > 0 && relationAnchor >= 0f) {
+        return ResponsiveAnchorRequest(MathContinuationAlignment.FirstRelation, relationAnchor, relationIndex)
+    }
+    val binaryAnchor = binaryLeft - measure.visualLeft
+    if (binaryIndex > 0 && binaryAnchor >= 0f) {
+        return ResponsiveAnchorRequest(MathContinuationAlignment.FirstBinaryOperator, binaryAnchor, binaryIndex)
     }
     return ResponsiveAnchorRequest(MathContinuationAlignment.None, 0f, -1)
 }
-
-/**
- * Visual-line origin needed to put the first painted operator edge on [continuationAnchorPx].
- * Logical side bearings remain intact; they are not discarded from measurement or replay.
- */
-private fun responsiveContinuationLineOffset(
-    firstFragment: MathInlineFragment,
-    continuationAnchorPx: Float,
-): Float {
-    val firstInkFromVisualLineLeft = responsiveContinuationOperatorInkFromVisualLeft(firstFragment)
-    return (continuationAnchorPx - firstInkFromVisualLineLeft).coerceAtLeast(0f)
-}
-
-private fun responsiveContinuationOperatorInkFromVisualLeft(
-    firstFragment: MathInlineFragment,
-): Float {
-    val firstInkLeft = firstFragment.leadingKernPx + firstFragment.box.inkBounds.left
-    return firstInkLeft - minOf(0f, firstInkLeft)
-}
-
-/**
- * A depth-0 punctuation-trailing break starts a new clause (e.g. a domain condition after a
- * comma), not an operator continuation, so its line follows ClauseContinuationRightAligned
- * placement. A comma inside a fence separates function arguments — never a clause.
- */
-private fun ResponsiveBoundary?.startsClause(): Boolean =
-    this != null && kind == MathBreakKind.PunctuationTrailing && fenceDepth == 0
-
-private fun responsiveBreakPenalty(boundary: ResponsiveBoundary): Float {
-    val base = when (boundary.kind) {
-        MathBreakKind.RelationLeading -> RESPONSIVE_RELATION_BREAK_PENALTY
-        MathBreakKind.BinaryOperatorLeading -> RESPONSIVE_BINARY_BREAK_PENALTY
-        // FencedArgumentComma: inside a fence a comma separates function arguments — the worst
-        // legal break at its depth, unlike a top-level clause comma which is the cheapest.
-        MathBreakKind.PunctuationTrailing -> if (boundary.fenceDepth > 0) {
-            RESPONSIVE_FENCED_ARGUMENT_COMMA_PENALTY
-        } else {
-            RESPONSIVE_PUNCTUATION_BREAK_PENALTY
-        }
-        else -> error("responsive boundaries never produce break kind ${boundary.kind}")
-    }
-    return base + boundary.fenceDepth * RESPONSIVE_FENCE_DEPTH_PENALTY
-}
-
-
-private const val RESPONSIVE_RAGGEDNESS_WEIGHT = 1_000f
-private const val RESPONSIVE_FINAL_LINE_RAGGEDNESS_WEIGHT = 5_000f
-// Relation breaks read best; a top-level punctuation break separates complete sub-formulas and
-// must stay cheaper than tearing a term apart at a binary operator.
-private const val RESPONSIVE_RELATION_BREAK_PENALTY = 0f
-private const val RESPONSIVE_PUNCTUATION_BREAK_PENALTY = 20f
-private const val RESPONSIVE_BINARY_BREAK_PENALTY = 40f
-private const val RESPONSIVE_FENCED_ARGUMENT_COMMA_PENALTY = 200f
-
-// FenceDepthScaledBreakPenalty: each unclosed fence at a boundary adds this much. The value sits
-// above any realistic raggedness differential (lines cost at most ~1000, the final line 5000), so
-// a fenced break can never be bought by better line balance — splitting a function's argument
-// list to fill lines is worse than any number of short depth-0 lines. It stays far below the
-// overflow penalty, so fenced breaks remain the last legal resort before clipping, and depth
-// levels keep their order.
-private const val RESPONSIVE_FENCE_DEPTH_PENALTY = 10_000f
 
 // DisplayRowJot: TeX opens display rows up by \jot (3pt at 10pt) beyond the ink-driven metrics;
 // without it, a fraction denominator sits directly on the next row's bracket top.
@@ -657,5 +303,3 @@ internal const val DISPLAY_ROW_JOT_EM = 0.3f
 // the public breaker entry point and the engine's soft-wrap paths.
 internal const val DISPLAY_CONTINUATION_INDENT_EM = 2f
 internal const val DISPLAY_CONTINUATION_INDENT_POLICY = "DisplayTextStyleTwoEm"
-private const val RESPONSIVE_UNBREAKABLE_OVERFLOW_PENALTY = 1_000_000f
-private const val RESPONSIVE_OVERFLOW_EXCESS_WEIGHT = 10_000f

@@ -11,30 +11,60 @@ import org.tiqian.math.core.SourceRange
 import kotlin.math.abs
 import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
  * ResponsiveRangeWidths and geometry() are two implementations of the same accumulation
  * semantics (leading kern, ink seeding vs merging, withheld trailing glue at the range end).
- * The DP trusts the memo while placement trusts geometry — this test pins them to each other
+ * The DP trusts the measured row while placement trusts geometry — this test pins them to each other
  * over randomized fragment sequences so a fix applied to one walk cannot silently skip the
  * other.
  */
 class ResponsiveRangeWidthsEquivalenceTest {
     @Test
-    fun memoWidthsMatchGeometryForEveryBoundaryPair() {
+    fun rowWidthsMatchGeometryForEveryBoundaryPair() {
         val random = Random(42)
         repeat(50) {
             val fragments = randomFragments(random)
             val boundaries = responsiveBoundaries(fragments)
-            val widths = ResponsiveRangeWidths(fragments, boundaries)
+            val widths = ResponsiveRangeWidths(fragments, boundaries, Float.POSITIVE_INFINITY)
             for (start in 0 until boundaries.lastIndex) {
+                assertEquals(boundaries.lastIndex, widths.measureFrom(start, Float.POSITIVE_INFINITY))
+                assertEquals(widths.minimum(start + 1), widths.segmentMinimum(start))
                 for (end in start + 1..boundaries.lastIndex) {
                     val range = boundaries[start].position..(boundaries[end].position - 1)
                     val minimum = geometry(fragments, range, internalGlue(fragments, range) { it.minimumPx })
                     val natural = geometry(fragments, range, internalGlue(fragments, range) { it.naturalPx })
-                    assertNear(minimum.visualWidth, widths.minimum(start, end), fragments, range, "minimum")
-                    assertNear(natural.visualWidth, widths.natural(start, end), fragments, range, "natural")
+                    assertNear(minimum.visualWidth, widths.minimum(end), fragments, range, "minimum")
+                    assertNear(natural.visualWidth, widths.natural(end), fragments, range, "natural")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun boundedRowsRetainEveryFittingOrIndivisibleOverflowEnd() {
+        val random = Random(1201)
+        repeat(100) {
+            val fragments = randomFragments(random)
+            val boundaries = responsiveBoundaries(fragments)
+            val viewport = random.nextInt(40, 600).toFloat()
+            val available = random.nextInt(1, viewport.toInt() + 1).toFloat()
+            val full = ResponsiveRangeWidths(fragments, boundaries, viewport)
+            val bounded = ResponsiveRangeWidths(fragments, boundaries, viewport)
+            for (start in boundaries.lastIndex - 1 downTo 0) {
+                full.measureFrom(start, Float.POSITIVE_INFINITY)
+                val lastEnd = bounded.measureFrom(start, available)
+                assertTrue(lastEnd > start)
+                for (end in start + 1..boundaries.lastIndex) {
+                    if (end <= lastEnd) {
+                        assertEquals(full.minimum(end), bounded.minimum(end))
+                        assertEquals(full.natural(end), bounded.natural(end))
+                    } else {
+                        assertTrue(full.minimum(end) > available + GEOMETRY_EPSILON_PX)
+                        assertTrue(full.segmentMinimum(end - 1) <= viewport + GEOMETRY_EPSILON_PX)
+                    }
                 }
             }
         }
@@ -98,7 +128,7 @@ class ResponsiveRangeWidthsEquivalenceTest {
     ) {
         assertTrue(
             abs(expected - actual) <= 0.02f,
-            "$label width mismatch for range $range: geometry=$expected memo=$actual " +
+            "$label width mismatch for range $range: geometry=$expected row=$actual " +
                 "fragments=${fragments.map { Triple(it.box.width, it.leadingKernPx, it.trailingGlue.naturalPx) }}",
         )
     }

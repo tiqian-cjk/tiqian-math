@@ -23,7 +23,7 @@ internal class LineMeasure {
     private var inkBottom = 0f
     private var hasInk = false
     private var logicalWidth = 0f
-    private val visualLeft get() = if (hasInk) minOf(0f, inkLeft) else 0f
+    val visualLeft get() = if (hasInk) minOf(0f, inkLeft) else 0f
     private val visualRight get() = maxOf(logicalWidth, if (hasInk) inkRight else 0f)
     val visualWidth get() = visualRight - visualLeft
 

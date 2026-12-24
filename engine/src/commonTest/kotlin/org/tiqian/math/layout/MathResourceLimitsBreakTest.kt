@@ -79,7 +79,7 @@ class MathResourceLimitsBreakTest {
     }
 
     @Test
-    fun rejectsBeforeResponsiveRangeMatricesWhenBreakpointLimitIsExceeded() {
+    fun rejectsBeforeResponsiveLineSelectionWhenBreakpointLimitIsExceeded() {
         val fragments = listOf(
             fragment(0, MathAtomClass.Ordinary),
             fragment(1, MathAtomClass.Binary),

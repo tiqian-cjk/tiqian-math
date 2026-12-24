@@ -55,6 +55,56 @@ class ResponsiveDisplayBreakPenaltyTest {
         assertTrue(layout.lines.none { it.unbreakableOverflow })
     }
 
+    @Test
+    fun negativeKernCanBringAnOverwideLogicalAdvanceBackInsideTheLine() {
+        val middle = fragment(1, 8f, MathAtomClass.Binary)
+        val fragments = listOf(
+            fragment(0, 5f, MathAtomClass.Ordinary),
+            middle.copy(box = middle.box.copy(inkBounds = MathRect(0f, -8f, 1f, 2f))),
+            fragment(2, 2f, MathAtomClass.Binary).copy(leadingKernPx = -5f),
+        )
+        // Advances end at 5, 13, 10. The middle fragment only paints through x = 6.
+        val result = resolveResponsiveDisplayBreak(
+            fragments, lineMetrics, maxWidthPx = 10f, defaultContinuationIndentPx = 0f,
+            resourceLimits = MathResourceLimits.Default,
+        )
+        assertEquals(10f, result.layout.lines.single().width)
+    }
+
+    @Test
+    fun inkOverflowDoesNotHideALaterIndivisibleOverflowCandidate() {
+        val fragments = listOf(6f, 6f, 2f, 14f, 2f).mapIndexed { index, width ->
+            fragment(index, width, MathAtomClass.Binary)
+        }
+        val widths = ResponsiveRangeWidths(fragments, responsiveBoundaries(fragments), maxWidthPx = 10f)
+        // Even though the ink spans 12px after two fragments, a line ending at the 14px
+        // atom can still absorb the preceding fragments. The last 2px atom cannot do so.
+        assertEquals(4, widths.measureFrom(0, availableWidth = 10f))
+        assertEquals(28f, widths.minimum(4))
+    }
+
+    @Test
+    fun narrowViewportDoesNotScanAllSuffixesOfADenseFormula() {
+        val items = List(1024) { fragment(it, 10f, MathAtomClass.Binary) }
+        var reads = 0
+        val fragments = object : AbstractList<MathInlineFragment>() {
+            override val size get() = items.size
+            override fun get(index: Int): MathInlineFragment {
+                reads++
+                return items[index]
+            }
+        }
+        val result = resolveResponsiveDisplayBreak(
+            fragments, lineMetrics, maxWidthPx = 260f, defaultContinuationIndentPx = 0f,
+            resourceLimits = MathResourceLimits.Default,
+        )
+        assertEquals(items.size, result.layout.lines.sumOf { it.fragments.size })
+        assertTrue(result.layout.lines.none { it.unbreakableOverflow })
+        // One row sees at most 26 fitting fragments and the first overflow. Allow ample
+        // headroom for boundary discovery, the segment pass, anchor calculation and replay.
+        assertTrue(reads < 64 * items.size, "unexpected fragment reads: $reads")
+    }
+
     private fun fragment(
         index: Int,
         width: Float,
