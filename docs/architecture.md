@@ -96,6 +96,11 @@ TeX 源码
 选择与断行属于内核；平台缺少某项证据时返回具名的 unavailable 原因，由内核转成诊断，平台不得
 自行补偿。
 
+Skia 端按字体和字形缓存以 em 表示的紧致轮廓边界，按请求字号缩放，供 TeX clean box 与构件测量使用。
+普通绘制还要覆盖抗锯齿像素。非空轮廓沿用 [Skia CoreText 的覆盖规则](https://skia.googlesource.com/skia/+/refs/heads/main/src/ports/SkScalerContext_mac_ct.cpp#362)，
+向外取整后各扩一像素，并保留原生后端报告的更大范围。无轮廓时沿用后端报告的边界，空格不增加墨迹。
+两种测量共用相同的字形前进量。
+
 ## 内置字体
 
 默认数学字体 Lete Sans Math 不在 `engine` 中。已审查的源字体与 MATH 快照放在数据目录
