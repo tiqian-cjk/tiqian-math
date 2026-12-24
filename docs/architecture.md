@@ -75,7 +75,8 @@ TeX 源码
 | `MathTaggedDisplayReplayState.kt` | 带标签展示公式的重放状态：等待完成、固定在视口内的子句、末行基线 |
 | `MathRenderPlan.kt` | 跨前端共用的盒子排布计划：整式、单片段、墨迹紧致留白、断行与带标签分层 |
 | `MathFormulaCapability.kt` | 能力判定：分类诊断并调用平台的渲染预检 |
-| `MathConstructionOwnership.kt` | 单个盒子内的构件绘制索引，供归属校验、渲染预检与重放使用 |
+| `MathConstructionOwnership.kt` | 单个盒子内的构件绘制索引，供归属校验、颜色适配、渲染预检与重放使用 |
+| `MathReplayPreflight.kt` | 按绘制顺序检查整式和行内片段的构件归属、宿主文本与字体冲突 |
 | `MathAuthorColorAdaptation.kt` | 作者颜色在宿主主题下的适配 |
 | `MathLayoutDebugDump.kt` | 布局结果的结构化 dump |
 
@@ -115,6 +116,10 @@ TeX 源码
    [公式中的宿主文字](host-text-run-provider.md)。
 4. **`MathFormulaRenderPreflight`**：在宣布 Ready 之前检查布局结果能否在本平台完整绘制，例如
    轮廓是否可取、重放 face 归属是否唯一。
+
+Android 和 Skia 都用 `MathLayoutResult.inspectReplayBoxes` 先完成每个盒子的公共检查，再由各自的
+后端验证字形和构件轮廓。一次 `inspect` 内字体目录须保持稳定。普通字形仅共享成功的检查结果，
+按字体和字形编号区分，轮廓模式还要区分字号。构件仍逐组校验，失败仍保留各盒子的源位置。
 
 多字重字体族可继承 `MathReplayableFontFamily`。绑定字重时按距离稳定排序，同等距离保留声明顺序。
 内核统一处理回退原因和字形归属，平台管理字体的加载与释放，并可在 `acceptsOperator` 中检查额外的构件证据。

@@ -4,6 +4,7 @@ import org.tiqian.math.core.DiagnosticCode
 import org.tiqian.math.core.MathBox
 import org.tiqian.math.core.MathDiagnostic
 import org.tiqian.math.core.MathFaceId
+import org.tiqian.math.core.MathGlyphPlacement
 import org.tiqian.math.core.MathLayoutResult
 import org.tiqian.math.core.MathReplayFaceOwnership
 import org.tiqian.math.font.MathFormulaRenderPreflight
@@ -13,6 +14,7 @@ import org.tiqian.math.font.MathTextRunProvider
 import org.tiqian.math.layout.MathConstructionPaintIndex
 import org.tiqian.math.layout.MathFormulaCapabilityEngine
 import org.tiqian.math.layout.MathLayoutEngine
+import org.tiqian.math.layout.inspectReplayBoxes
 
 /** Closes every glyph and construction path needed by unbroken and broken replay before drawing. */
 class SkiaMathFormulaRenderPreflight(
@@ -26,111 +28,84 @@ class SkiaMathFormulaRenderPreflight(
     ) : this(faces, hostTextBoxes, SkiaGlyphRenderMode.TextBlob)
 
     override fun inspect(layoutResult: MathLayoutResult): List<MathDiagnostic> {
-        val boxes = buildList {
-            add(layoutResult.box)
-            layoutResult.fragments.forEach { add(it.box) }
-        }
-        return boxes.flatMap(::inspectBox)
-            .distinctBy { listOf(it.code, it.message, it.range, it.severity) }
-            .sortedWith(compareBy(
-                { it.range.start },
-                { it.range.endExclusive },
-                { it.code.name },
-                { it.message },
-            ))
+        val checks = ReplayChecks()
+        return layoutResult.inspectReplayBoxes(hostTextBoxes, faces::replayFaceOwnership, checks::inspectContent)
     }
 
-    private fun inspectBox(box: MathBox): List<MathDiagnostic> {
-        val constructions = MathConstructionPaintIndex(box)
-        val ownershipDiagnostics = constructions.ownershipDiagnostics()
-        if (ownershipDiagnostics.isNotEmpty()) return ownershipDiagnostics
+    // Never hold platform paths or success evidence beyond this call to inspect.
+    private inner class ReplayChecks {
+        private val replayFaces = hashMapOf<MathFaceId, SkiaReplayFace>()
+        private val verifiedGlyphs = hashSetOf<GlyphKey>()
 
-        val missingHostText = box.hostTextRuns.firstOrNull {
-            hostTextBoxes?.canReplayHostTextBox(it.runId) != true
-        }
-        if (missingHostText != null) return listOf(MathDiagnostic(
-            DiagnosticCode.NonReplayableHostTextRun,
-            "No host text replay catalog owns host text box ${missingHostText.runId}",
-            missingHostText.sourceRange,
-        ))
-
-        val conflictingReplay = box.glyphs.firstOrNull {
-            faces.replayFaceOwnership(it.faceId) == MathReplayFaceOwnership.Conflict
-        }
-        val conflictingGroup = box.constructionPaintGroups.firstOrNull {
-            faces.replayFaceOwnership(it.faceId) == MathReplayFaceOwnership.Conflict
-        }
-        if (conflictingReplay != null || conflictingGroup != null) return listOf(MathDiagnostic(
-            DiagnosticCode.ReplayFaceOwnershipConflict,
-            "Both the MATH catalog and host text catalog claim replay face " +
-                (conflictingReplay?.faceId ?: conflictingGroup?.faceId),
-            conflictingReplay?.sourceRange ?: checkNotNull(conflictingGroup).sourceRange,
-        ))
-        val missingReplay = box.glyphs.firstOrNull {
-            faces.replayFaceOwnership(it.faceId) == MathReplayFaceOwnership.Missing
-        }
-        if (missingReplay != null) return listOf(MathDiagnostic(
-            DiagnosticCode.MissingGlyphOutlineEvidence,
-            "No Skia replay catalog owns text/math face ${missingReplay.faceId}",
-            missingReplay.sourceRange,
-        ))
-        when (glyphMode) {
-            SkiaGlyphRenderMode.TextBlob -> {
-                val invalidReplay = box.glyphs.firstOrNull { glyph ->
-                    glyph.constructionGroupId == null &&
-                        faces.replayFace(glyph.faceId)?.canReplayGlyph(glyph.glyphId) != true
-                }
-                if (invalidReplay != null) return listOf(MathDiagnostic(
-                    DiagnosticCode.MissingGlyphOutlineEvidence,
-                    "Skia replay face ${invalidReplay.faceId} cannot replay glyph ${invalidReplay.glyphId}",
-                    invalidReplay.sourceRange,
-                ))
-            }
-            SkiaGlyphRenderMode.OutlinePath -> {
-                val unoutlined = box.glyphs
-                    .filter { it.constructionGroupId == null }
-                    .distinctBy { Triple(it.faceId, it.glyphId, it.fontSizePx) }
-                    .firstOrNull { glyph ->
-                        when (val outline = faces.replayFace(glyph.faceId)?.glyphOutline(glyph.glyphId, glyph.fontSizePx)) {
-                            is SkiaGlyphOutline.PathOutline -> {
-                                outline.path.close()
-                                false
-                            }
-                            SkiaGlyphOutline.Blank -> false
-                            null, SkiaGlyphOutline.Unavailable -> true
-                        }
+        private fun canReplay(glyph: MathGlyphPlacement): Boolean {
+            // Text blobs require a valid glyph id at any size. A path is size-specific.
+            val size = if (glyphMode == SkiaGlyphRenderMode.OutlinePath) glyph.fontSizePx else null
+            val key = GlyphKey(glyph.faceId, glyph.glyphId, size)
+            if (key in verifiedGlyphs) return true
+            val face = replayFaces.getOrPut(glyph.faceId) { faces.replayFace(glyph.faceId) ?: return false }
+            when (glyphMode) {
+                SkiaGlyphRenderMode.TextBlob -> if (!face.canReplayGlyph(glyph.glyphId)) return false
+                SkiaGlyphRenderMode.OutlinePath -> {
+                    when (val outline = face.glyphOutline(glyph.glyphId, glyph.fontSizePx)) {
+                        is SkiaGlyphOutline.PathOutline -> outline.path.close()
+                        SkiaGlyphOutline.Blank -> Unit
+                        SkiaGlyphOutline.Unavailable -> return false
                     }
-                if (unoutlined != null) return listOf(MathDiagnostic(
+                }
+            }
+            verifiedGlyphs += key
+            return true
+        }
+
+        fun inspectContent(
+            box: MathBox,
+            constructions: MathConstructionPaintIndex,
+            missingGlyphFaces: Set<MathFaceId>,
+        ): List<MathDiagnostic> {
+            if (missingGlyphFaces.isNotEmpty()) {
+                val missingReplay = box.glyphs.first { it.faceId in missingGlyphFaces }
+                return listOf(MathDiagnostic(
                     DiagnosticCode.MissingGlyphOutlineEvidence,
-                    "Skia replay face ${unoutlined.faceId} has no vector outline for glyph ${unoutlined.glyphId}",
-                    unoutlined.sourceRange,
+                    "No Skia replay catalog owns text/math face ${missingReplay.faceId}",
+                    missingReplay.sourceRange,
                 ))
             }
-        }
-        return box.constructionPaintGroups.mapNotNull { group ->
-            val constructionFace = faces.constructionFace(group.faceId)
-                ?: return@mapNotNull MathDiagnostic(
-                    DiagnosticCode.MissingConstructionOutlineEvidence,
-                    "No replayable Skia MATH face owns construction group ${group.id} (${group.faceId})",
-                    group.sourceRange,
-                )
-            when (val outline = constructionFace.constructionOutline(constructions, group)) {
-                is MathConstructionOutlineResult.Available -> null
-                is MathConstructionOutlineResult.Unavailable -> MathDiagnostic(
-                    code = DiagnosticCode.MissingConstructionOutlineEvidence,
-                    message = buildString {
-                        append("Construction paint group ")
-                        append(group.id)
-                        append(" cannot be replayed by the selected Skia math face: ")
-                        append(outline.reason)
-                        outline.glyphId?.let { append(" (glyph ").append(it).append(')') }
-                    },
-                    range = group.sourceRange,
-                )
+            for (glyph in box.glyphs) {
+                if (glyph.constructionGroupId != null || canReplay(glyph)) continue
+                val message = when (glyphMode) {
+                    SkiaGlyphRenderMode.TextBlob -> "Skia replay face ${glyph.faceId} cannot replay glyph ${glyph.glyphId}"
+                    SkiaGlyphRenderMode.OutlinePath ->
+                        "Skia replay face ${glyph.faceId} has no vector outline for glyph ${glyph.glyphId}"
+                }
+                return listOf(MathDiagnostic(DiagnosticCode.MissingGlyphOutlineEvidence, message, glyph.sourceRange))
+            }
+            if (box.constructionPaintGroups.isEmpty()) return emptyList()
+            return box.constructionPaintGroups.mapNotNull { group ->
+                val constructionFace = faces.constructionFace(group.faceId)
+                    ?: return@mapNotNull MathDiagnostic(
+                        DiagnosticCode.MissingConstructionOutlineEvidence,
+                        "No replayable Skia MATH face owns construction group ${group.id} (${group.faceId})",
+                        group.sourceRange,
+                    )
+                when (val outline = constructionFace.constructionOutline(constructions, group)) {
+                    is MathConstructionOutlineResult.Available -> null
+                    is MathConstructionOutlineResult.Unavailable -> MathDiagnostic(
+                        code = DiagnosticCode.MissingConstructionOutlineEvidence,
+                        message = buildString {
+                            append("Construction paint group ")
+                            append(group.id)
+                            append(" cannot be replayed by the selected Skia math face: ")
+                            append(outline.reason)
+                            outline.glyphId?.let { append(" (glyph ").append(it).append(')') }
+                        },
+                        range = group.sourceRange,
+                    )
+                }
             }
         }
     }
 
+    private data class GlyphKey(val faceId: MathFaceId, val glyphId: UShort, val outlineSizePx: Float?)
 }
 
 fun combineSkiaReplayCatalogs(

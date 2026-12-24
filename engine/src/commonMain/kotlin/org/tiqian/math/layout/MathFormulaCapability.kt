@@ -82,7 +82,7 @@ class MathFormulaCapabilityEngine(
                 layoutResult.diagnostics,
                 renderDiagnostics,
             )
-            return MathFormulaCapabilityClassifier.classify(formula.source, allDiagnostics)
+            return MathFormulaCapabilityClassifier.classifyNormalized(formula.source, allDiagnostics)
                 ?: MathFormulaCapabilityResult.Ready(layoutResult, allDiagnostics)
         }
     }
@@ -124,16 +124,29 @@ object MathFormulaCapabilityClassifier {
     fun classify(
         layoutResult: MathLayoutResult,
         additionalDiagnostics: List<MathDiagnostic> = emptyList(),
-    ): MathFormulaCapabilityResult.FallbackRequired? = classify(
-        source = layoutResult.source,
-        diagnostics = mergeDiagnostics(layoutResult.diagnostics, additionalDiagnostics),
-    )
+    ): MathFormulaCapabilityResult.FallbackRequired? {
+        if (layoutResult.diagnostics.none(::requiresFallback) && additionalDiagnostics.none(::requiresFallback)) {
+            return null
+        }
+        val merged = mergeDiagnostics(layoutResult.diagnostics, additionalDiagnostics)
+        return classifyNormalized(layoutResult.source, merged)
+    }
 
     fun classify(
         source: String,
         diagnostics: List<MathDiagnostic>,
     ): MathFormulaCapabilityResult.FallbackRequired? {
-        val normalizedDiagnostics = mergeDiagnostics(diagnostics)
+        // Parse and layout only need a sorted snapshot when this stage stops the pipeline.
+        if (diagnostics.none(::requiresFallback)) return null
+        return classifyNormalized(source, mergeDiagnostics(diagnostics))
+    }
+
+    /** The caller already took a sorted, deduplicated snapshot with [mergeDiagnostics]. */
+    internal fun classifyNormalized(
+        source: String,
+        normalizedDiagnostics: List<MathDiagnostic>,
+    ): MathFormulaCapabilityResult.FallbackRequired? {
+        if (normalizedDiagnostics.isEmpty()) return null
         val blocking = normalizedDiagnostics.filter(::requiresFallback)
         if (blocking.isEmpty()) return null
 
@@ -151,10 +164,12 @@ object MathFormulaCapabilityClassifier {
         )
     }
 
-    fun mergeDiagnostics(vararg groups: List<MathDiagnostic>): List<MathDiagnostic> = groups
-        .flatMap { it }
-        .distinctBy { listOf(it.code, it.message, it.range, it.severity) }
-        .sortedWith(diagnosticComparator)
+    fun mergeDiagnostics(vararg groups: List<MathDiagnostic>): List<MathDiagnostic> {
+        if (groups.all { it.isEmpty() }) return emptyList()
+        val unique = linkedSetOf<MathDiagnostic>()
+        for (group in groups) unique.addAll(group)
+        return unique.sortedWith(diagnosticComparator)
+    }
 
     fun requiresFallback(diagnostic: MathDiagnostic): Boolean =
         diagnostic.severity == DiagnosticSeverity.Error || diagnostic.code in blockingWarningCodes
