@@ -210,7 +210,7 @@ internal data class LineGeometry(
         pinFittingClauses: Boolean = false,
     ): MathBrokenLine {
         val overflow = offset + visualWidth > maxWidthPx + GEOMETRY_EPSILON_PX
-        val safe = metrics.forInk(inkAscent, inkDescent)
+        val ascent = metrics.ascentForInk(inkAscent)
         return MathBrokenLine(
             fragments = placements,
             logicalWidth = logicalWidth,
@@ -220,9 +220,9 @@ internal data class LineGeometry(
             width = visualWidth,
             inkAscent = inkAscent,
             inkDescent = inkDescent,
-            ascent = safe.logicalAscentPx,
-            descent = safe.logicalDescentPx + extraDescent,
-            baselineFromTop = top + safe.logicalAscentPx,
+            ascent = ascent,
+            descent = metrics.descentForInk(inkDescent) + extraDescent,
+            baselineFromTop = top + ascent,
             unbreakableOverflow = overflow,
             horizontalOffsetPx = offset,
             breakKind = breakKind,

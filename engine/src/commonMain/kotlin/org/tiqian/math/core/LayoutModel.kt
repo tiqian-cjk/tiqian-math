@@ -367,11 +367,16 @@ data class MathFormulaLineMetrics(
 ) {
     val logicalHeightPx: Float get() = logicalAscentPx + logicalDescentPx
 
+    internal fun ascentForInk(inkAscent: Float): Float =
+        maxOf(fontAscentPx + fontLineGapPx, inkAscent + mathLeadingPx)
+
+    internal fun descentForInk(inkDescent: Float): Float = maxOf(fontDescentPx, inkDescent)
+
     fun forInk(inkAscent: Float, inkDescent: Float): MathFormulaLineMetrics = copy(
         inkAscentPx = inkAscent,
         inkDescentPx = inkDescent,
-        logicalAscentPx = maxOf(fontAscentPx + fontLineGapPx, inkAscent + mathLeadingPx),
-        logicalDescentPx = maxOf(fontDescentPx, inkDescent),
+        logicalAscentPx = ascentForInk(inkAscent),
+        logicalDescentPx = descentForInk(inkDescent),
     )
 }
 
