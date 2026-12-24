@@ -143,13 +143,12 @@ internal fun MathFormulaCapabilityResult.withAdaptedAuthorColors(
 ): MathFormulaCapabilityResult {
     if (adapter == null || backdrop == Color.Unspecified) return this
     val ready = this as? MathFormulaCapabilityResult.Ready ?: return this
-    return ready.copy(
-        layoutResult = ready.layoutResult.adaptAuthorColors(
-            adapter,
-            backdropArgb = backdrop.toArgb(),
-            formulaArgb = formulaColor.toArgb(),
-        ),
+    val adapted = ready.layoutResult.adaptAuthorColors(
+        adapter,
+        backdropArgb = backdrop.toArgb(),
+        formulaArgb = formulaColor.toArgb(),
     )
+    return if (adapted === ready.layoutResult) ready else ready.copy(layoutResult = adapted)
 }
 
 internal data class ResolvedFormulaCapability(

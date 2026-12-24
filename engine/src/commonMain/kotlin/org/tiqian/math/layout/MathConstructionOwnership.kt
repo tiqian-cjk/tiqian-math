@@ -23,17 +23,22 @@ class MathConstructionPaintIndex(box: MathBox) {
     }
 
     private val groups = box.constructionPaintGroups
-    private val references = mutableMapOf<Int, Placements>()
+    private val references: Map<Int, Placements>
 
     init {
+        // Ordinary fragments have no construction ink. Still scan for undeclared references.
+        var index: MutableMap<Int, Placements>? = null
         for (glyph in box.glyphs) {
             val id = glyph.constructionGroupId ?: continue
-            references.getOrPut(id) { Placements() }.glyphs += glyph
+            if (index == null) index = mutableMapOf()
+            index.getOrPut(id) { Placements() }.glyphs += glyph
         }
         for (rule in box.rules) {
             val id = rule.constructionGroupId ?: continue
-            references.getOrPut(id) { Placements() }.rules += rule
+            if (index == null) index = mutableMapOf()
+            index.getOrPut(id) { Placements() }.rules += rule
         }
+        references = index.orEmpty()
     }
 
     fun glyphs(groupId: Int): List<MathGlyphPlacement> = references[groupId]?.glyphs.orEmpty()

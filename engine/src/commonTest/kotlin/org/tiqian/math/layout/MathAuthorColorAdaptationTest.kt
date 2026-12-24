@@ -1,6 +1,12 @@
 package org.tiqian.math.layout
 
 import org.tiqian.math.core.MathBox
+import org.tiqian.math.core.MathConstructionOutlinePolicy
+import org.tiqian.math.core.MathConstructionPaintGroup
+import org.tiqian.math.core.MathConstructionPaintKind
+import org.tiqian.math.core.MathConstructionShapeKind
+import org.tiqian.math.core.MathEquationTagPlacement
+import org.tiqian.math.core.MathEquationTagReplay
 import org.tiqian.math.core.MathGlyphPlacement
 import org.tiqian.math.core.MathPaintColor
 import org.tiqian.math.core.MathPaintLayer
@@ -9,10 +15,13 @@ import org.tiqian.math.core.MathResourceLimits
 import org.tiqian.math.core.MathRulePaintRole
 import org.tiqian.math.core.MathRulePlacement
 import org.tiqian.math.core.MathStyle
+import org.tiqian.math.core.MathTaggedDisplayReplay
 import org.tiqian.math.core.SourceRange
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 /**
  * AuthorColorAdaptation: every author paint color is offered to the adapter exactly once with the
@@ -162,7 +171,7 @@ class MathAuthorColorAdaptationTest {
             rules = listOf(fill),
             range = SourceRange(0, 1),
             constructionPaintGroups = listOf(
-                org.tiqian.math.core.MathConstructionPaintGroup(
+                MathConstructionPaintGroup(
                     id = 7,
                     kind = org.tiqian.math.core.MathConstructionPaintKind.Radical,
                     shapeKind = org.tiqian.math.core.MathConstructionShapeKind.Variant,
@@ -179,6 +188,97 @@ class MathAuthorColorAdaptationTest {
             groupCalls,
             "radical construction must adapt against the fill it visually sits on: $calls",
         )
+    }
+
+    @Test
+    fun unchangedEvidenceIsSharedAndTagsAreAdaptedIndependently() {
+        val range = SourceRange(0, 1)
+        val plain = MathBox(
+            width = 10f, ascent = 8f, descent = 2f, inkBounds = MathRect(0f, -8f, 10f, 2f),
+            glyphs = listOf(glyph(0f, null)), rules = emptyList(), range = range,
+        )
+        val red = MathPaintColor(255, 0, 0)
+        val tag = MathEquationTagReplay(
+            plain.copy(glyphs = listOf(glyph(0f, red))), range, 12f, 0f, MathEquationTagPlacement.SameLineRight,
+        )
+        val replay = MathTaggedDisplayReplay(plain, 0f, 22f, listOf(tag))
+        val result = layoutResultOf(plain).copy(taggedDisplayReplay = replay)
+        assertSame(result, result.adaptAuthorColors({ color, _, _ -> color }, 0, -1))
+
+        val adapted = result.adaptAuthorColors({ color, _, _ -> color xor 0xFF }, 0, -1)
+        assertSame(plain, adapted.box)
+        val updated = checkNotNull(adapted.taggedDisplayReplay)
+        assertSame(plain, updated.body)
+        assertEquals(red.argb xor 0xFF, updated.tags.single().box.glyphs.single().paintColor?.argb)
+        assertEquals(red, tag.box.glyphs.single().paintColor)
+    }
+
+    @Test
+    fun separatedFillsRespectGapsAndTouchingFillsUseLastPaintedEdge() {
+        fun fill(left: Float, right: Float, red: Int) = MathRulePlacement(
+            left = left, top = -10f, right = right, bottom = 0f, sourceRange = SourceRange(0, 1),
+            paintColor = MathPaintColor(red, 0, 0), paintLayer = MathPaintLayer.Background,
+        )
+        val rules = listOf(fill(0f, 10f, 1), fill(20f, 30f, 2), fill(40f, 50f, 3))
+        val box = MathBox(
+            width = 60f, ascent = 10f, descent = 5f, inkBounds = MathRect(0f, -10f, 60f, 5f),
+            glyphs = listOf(10f, 15f, 20f, 30f, 50f).map { glyph(it - 5f, null) } +
+                glyph(20f, null).copy(baselineY = 20f),
+            rules = rules, range = SourceRange(0, 1),
+        )
+        val adapter = MathAuthorColorAdapter { color, role, backdrop ->
+            if (role == MathAuthorColorRole.InheritedOnAuthorBackground) backdrop else color
+        }
+        fun coveredBy(box: MathBox) = layoutResultOf(box).adaptAuthorColors(adapter, 0, -1)
+            .box.glyphs.map { it.paintColor?.red }
+        assertEquals(listOf(1, null, 2, 2, 3, null), coveredBy(box))
+        assertEquals(listOf(1, null, 2, 4, 3, null), coveredBy(box.copy(rules = rules + fill(30f, 35f, 4))))
+        assertEquals(listOf(1, null, 2, 4, 3, null), coveredBy(box.copy(rules = rules.take(2) + fill(30f, 35f, 4) + rules.last())))
+    }
+
+    @Test
+    fun groupsReadPlacementsOnceForIndexingAndIncludeBothGlyphsAndRules() {
+        val count = 64
+        var reads = 0
+        val glyphs = object : AbstractList<MathGlyphPlacement>() {
+            override val size = count
+            override fun get(index: Int): MathGlyphPlacement {
+                reads++
+                return glyph(index * 40f, null).copy(constructionGroupId = index)
+            }
+        }
+        val groups = List(count) {
+            MathConstructionPaintGroup(
+                id = it,
+                kind = MathConstructionPaintKind.Radical,
+                shapeKind = MathConstructionShapeKind.Variant,
+                sourceRange = SourceRange(0, 1),
+                outlinePolicy = MathConstructionOutlinePolicy.RequireOutlineUnion,
+            )
+        }
+        val rules = List(count) {
+            val x = it * 40f
+            MathRulePlacement(
+                left = x + 10f, top = -8f, right = x + 30f, bottom = -7f,
+                sourceRange = SourceRange(0, 1), constructionGroupId = it,
+            )
+        }
+        // The first outline is centered at 15, outside both the glyph and overbar centers.
+        val fill = MathRulePlacement(
+            left = 14f, top = -10f, right = 16f, bottom = 0f, sourceRange = SourceRange(0, 1),
+            paintColor = MathPaintColor(1, 2, 3), paintLayer = MathPaintLayer.Background,
+        )
+        val box = MathBox(
+            width = count * 40f, ascent = 10f, descent = 5f, inkBounds = MathRect(0f, -10f, count * 40f, 5f),
+            glyphs = glyphs, rules = rules + fill, range = SourceRange(0, 1), constructionPaintGroups = groups,
+        )
+        val result = layoutResultOf(box).adaptAuthorColors(
+            { color, role, backdrop -> if (role == MathAuthorColorRole.InheritedOnAuthorBackground) backdrop else color },
+            0, -1,
+        )
+        assertTrue(reads <= 3 * count, "Expected a bounded number of passes, got $reads reads")
+        assertEquals(fill.paintColor, result.box.constructionPaintGroups.first().paintColor)
+        assertTrue(result.box.constructionPaintGroups.drop(1).all { it.paintColor == null })
     }
 
     private fun glyph(x: Float, paint: MathPaintColor?) = MathGlyphPlacement(
