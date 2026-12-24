@@ -614,16 +614,16 @@ private fun MathLayoutPass.radicalBodyBox(
     // origin to the sign and bar here so a zero offset also normalizes signed zero.
     val radicandX = sign.width + 0f
     val signY = signBaseline + 0f
+    val glyphs = ArrayList<MathGlyphPlacement>(sign.glyphs.size + radicand.glyphs.size)
+    sign.glyphs.mapTo(glyphs) { it.translated(0f, signY, group.id) }
+    radicand.glyphs.mapTo(glyphs) { it.translated(radicandX, 0f) }
+    val rules = ArrayList<MathRulePlacement>(radicand.rules.size + 1)
+    radicand.rules.mapTo(rules) { it.translated(radicandX, 0f) }
+    rules.add(bar.translated(0f, 0f))
     val painted = geometryExtents(
         width = radicandX + radicand.width,
-        glyphs = buildList(sign.glyphs.size + radicand.glyphs.size) {
-            sign.glyphs.mapTo(this) { it.translated(0f, signY, group.id) }
-            radicand.glyphs.mapTo(this) { it.translated(radicandX, 0f) }
-        },
-        rules = buildList(radicand.rules.size + 1) {
-            radicand.rules.mapTo(this) { it.translated(radicandX, 0f) }
-            add(bar.translated(0f, 0f))
-        },
+        glyphs = glyphs,
+        rules = rules,
         range = range,
         constructionPaintGroups = listOf(group) + radicand.constructionPaintGroups,
         hostTextRuns = radicand.hostTextRuns.map { it.translated(radicandX, 0f) },

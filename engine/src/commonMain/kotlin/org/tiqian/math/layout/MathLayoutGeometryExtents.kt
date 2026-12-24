@@ -62,11 +62,10 @@ private fun MathGlyphPlacement.withOutlineInk(measured: MeasuredMathRun?): MathG
 /** A radical retains the completed logical metrics even when its painted outlines change. */
 internal fun MathLayoutPass.radicalCleanBox(box: MathBox): MathBox {
     val painted = box.glyphs.mapChanged { it.withOutlineInk(outlineMeasurement(it)) }
-    val geometry = geometryExtents(
+    return geometryExtents(
         box.width, painted, box.rules, box.range, box.constructionPaintGroups, box.hostTextRuns,
+        completedMetrics = box.texCleanBoxMetrics,
     )
-    val clean = box.texCleanBoxMetrics
-    return geometry.copy(ascent = clean.ascent, descent = clean.descent, texCleanBoxMetrics = clean)
 }
 
 /** Character nuclei use the actual glyph extents without adding the origin to the ink union. */
@@ -110,6 +109,7 @@ internal fun MathLayoutPass.geometryExtents(
     range: SourceRange,
     constructionPaintGroups: List<MathConstructionPaintGroup> = emptyList(),
     hostTextRuns: List<MathHostTextPlacement> = emptyList(),
+    completedMetrics: MathTeXCleanBoxMetrics? = null,
 ): MathBox {
     var cleanEvidence = emptySet<MathTeXCleanBoxEvidence>()
     var hasGlyph = false
@@ -132,6 +132,12 @@ internal fun MathLayoutPass.geometryExtents(
             glyphBottom = maxOf(glyphBottom, placement.inkBounds.bottom)
         }
 
+        // A completed radicand already owns its clean metrics. Only its painted
+        // union needs recomputing after projecting the outlines.
+        if (completedMetrics != null) {
+            hasGlyph = true
+            return@forEach
+        }
         val measured = outlineMeasurement(placement)
         cleanEvidence = cleanEvidence.including(measured.cleanBoxEvidence())
         // The clean box uses only the vertical projections of the local outline.
@@ -213,8 +219,8 @@ internal fun MathLayoutPass.geometryExtents(
             cleanBottom = hostTextBottom
         }
     }
-    val ascent = (-top).coerceAtLeast(0f)
-    val descent = bottom.coerceAtLeast(0f)
+    val ascent = completedMetrics?.ascent ?: (-top).coerceAtLeast(0f)
+    val descent = completedMetrics?.descent ?: bottom.coerceAtLeast(0f)
     return MathBox(
         width,
         ascent,
@@ -224,7 +230,7 @@ internal fun MathLayoutPass.geometryExtents(
         rules,
         range,
         if (constructionPaintGroups.isEmpty()) emptyList() else constructionPaintGroups.distinctBy { it.id },
-        MathTeXCleanBoxMetrics(
+        completedMetrics ?: MathTeXCleanBoxMetrics(
             ascent = (-cleanTop).coerceAtLeast(0f),
             descent = cleanBottom.coerceAtLeast(0f),
             policy = MathTeXCleanBoxPolicy.GlyphOutlineUnion,

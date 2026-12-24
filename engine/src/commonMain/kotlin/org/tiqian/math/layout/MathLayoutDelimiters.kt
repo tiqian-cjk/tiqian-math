@@ -75,7 +75,11 @@ internal fun MathLayoutPass.layoutDelimited(
     val right = layoutDelimiter(node.right, style, targetEvidence).let { box ->
         segmentTrailingPaintColors.lastOrNull()?.let(box::withInheritedPaintColor) ?: box
     }
-    val delimiterBoxes = listOf(left) + middleLayouts + right
+    val delimiterBoxes = buildList(middleLayouts.size + 2) {
+        add(left)
+        addAll(middleLayouts)
+        add(right)
+    }
     val completedAscent = maxOf(
         innerCleanAscent,
         delimiterBoxes.maxOfOrNull { it.ascent } ?: 0f,
@@ -84,16 +88,10 @@ internal fun MathLayoutPass.layoutDelimited(
         innerCleanDescent,
         delimiterBoxes.maxOfOrNull { it.descent } ?: 0f,
     )
+    val children = ArrayList<LayoutChild>(delimiterBoxes.size + segmentLayouts.size)
     var x = 0f
-    val glyphs = mutableListOf<MathGlyphPlacement>()
-    val hostTextRuns = mutableListOf<MathHostTextPlacement>()
-    val rules = mutableListOf<MathRulePlacement>()
-    val paintGroups = mutableListOf<MathConstructionPaintGroup>()
     fun append(box: MathBox) {
-        box.glyphs.mapTo(glyphs) { it.translated(x, 0f) }
-        box.hostTextRuns.mapTo(hostTextRuns) { it.translated(x, 0f) }
-        box.rules.mapTo(rules) { it.translated(x, 0f) }
-        if (box.constructionPaintGroups.isNotEmpty()) paintGroups.addAll(box.constructionPaintGroups)
+        children.add(LayoutChild(box, x))
         x += box.width
     }
     append(left)
@@ -102,14 +100,21 @@ internal fun MathLayoutPass.layoutDelimited(
         middleLayouts.getOrNull(index)?.let(::append)
     }
     append(right)
-    val paintedGeometry = geometryExtents(
-        width = x,
-        glyphs = glyphs,
-        rules = rules,
-        range = node.range,
-        constructionPaintGroups = paintGroups,
-        hostTextRuns = hostTextRuns,
-    )
+    val paintedGeometry = children.placeChildren { glyphs, rules, hosts ->
+        geometryExtents(
+            width = x,
+            glyphs = glyphs,
+            rules = rules,
+            range = node.range,
+            constructionPaintGroups = buildList {
+                for (child in children) {
+                    val groups = child.box.constructionPaintGroups
+                    if (groups.isNotEmpty()) addAll(groups)
+                }
+            },
+            hostTextRuns = hosts,
+        )
+    }
     val box = paintedGeometry.copy(
         ascent = completedAscent,
         descent = completedDescent,
@@ -117,10 +122,12 @@ internal fun MathLayoutPass.layoutDelimited(
             ascent = completedAscent,
             descent = completedDescent,
             policy = MathTeXCleanBoxPolicy.CompletedLayoutBox,
-            evidence = paintedGeometry.texCleanBoxMetrics.evidence +
-                segmentLayouts.flatMap { it.laid.box.texCleanBoxMetrics.evidence } +
-                delimiterBoxes.flatMap { it.texCleanBoxMetrics.evidence } +
-                MathTeXCleanBoxEvidence.CompletedChildBox,
+            evidence = buildSet {
+                addAll(paintedGeometry.texCleanBoxMetrics.evidence)
+                for (segment in segmentLayouts) addAll(segment.laid.box.texCleanBoxMetrics.evidence)
+                for (delimiter in delimiterBoxes) addAll(delimiter.texCleanBoxMetrics.evidence)
+                add(MathTeXCleanBoxEvidence.CompletedChildBox)
+            },
         ),
     )
     decision(

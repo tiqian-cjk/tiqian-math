@@ -19,17 +19,30 @@ internal class LayoutChild private constructor(
     constructor(box: MathBox) : this(box, 0f, 0f, true)
 }
 
-/** Place directly into the parent lists, without copying intermediate boxes or concatenating lists. */
+/** Complete the parent from the positioned logical and clean metrics of its children. */
 internal fun MathLayoutPass.composeChildren(
     width: Float,
     range: SourceRange,
     children: List<LayoutChild>,
     trailingRules: List<MathRulePlacement> = emptyList(),
+): MathBox = children.placeChildren(trailingRules) { glyphs, rules, hosts ->
+    geometryExtentsPreservingLogicalChildren(
+        width, glyphs, rules, range, children,
+        hostTextRuns = hosts,
+        boxOf = { it.box },
+        baselineOf = { it.baseline },
+    )
+}
+
+/** Place directly into the final lists. Each noad retains its own logical completion policy. */
+internal inline fun List<LayoutChild>.placeChildren(
+    trailingRules: List<MathRulePlacement> = emptyList(),
+    complete: (List<MathGlyphPlacement>, List<MathRulePlacement>, List<MathHostTextPlacement>) -> MathBox,
 ): MathBox {
     var glyphCount = 0
     var ruleCount = trailingRules.size
     var hostCount = 0
-    for (child in children) {
+    for (child in this) {
         glyphCount += child.box.glyphs.size
         ruleCount += child.box.rules.size
         hostCount += child.box.hostTextRuns.size
@@ -37,7 +50,7 @@ internal fun MathLayoutPass.composeChildren(
     val glyphs = ArrayList<MathGlyphPlacement>(glyphCount)
     val rules = ArrayList<MathRulePlacement>(ruleCount)
     val hosts = ArrayList<MathHostTextPlacement>(hostCount)
-    for (child in children) {
+    for (child in this) {
         val box = child.box
         if (child.alreadyPositioned) {
             if (box.glyphs.isNotEmpty()) glyphs.addAll(box.glyphs)
@@ -50,10 +63,5 @@ internal fun MathLayoutPass.composeChildren(
         }
     }
     if (trailingRules.isNotEmpty()) rules.addAll(trailingRules)
-    return geometryExtentsPreservingLogicalChildren(
-        width, glyphs, rules, range, children,
-        hostTextRuns = hosts,
-        boxOf = { it.box },
-        baselineOf = { it.baseline },
-    )
+    return complete(glyphs, rules, hosts)
 }
