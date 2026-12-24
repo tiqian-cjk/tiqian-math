@@ -32,6 +32,35 @@ internal fun MathLayoutPass.formulaLineMetrics(box: MathBox, style: MathStyle): 
 // promote it only when a second source appears, preserving first-observation order.
 private val singleEvidence = MathTeXCleanBoxEvidence.entries.map { buildSet { add(it) } }
 
+private val completedEvidence = MathTeXCleanBoxEvidence.entries.map { source ->
+    buildSet {
+        add(source)
+        add(MathTeXCleanBoxEvidence.CompletedChildBox)
+    }
+}
+
+/** The paint sources precede the child evidence, all in first-observation order. */
+internal inline fun <T> completedBoxEvidence(
+    paint: Set<MathTeXCleanBoxEvidence>,
+    children: List<T>,
+    evidenceOf: (T) -> Set<MathTeXCleanBoxEvidence>,
+): Set<MathTeXCleanBoxEvidence> {
+    if (paint.size == 1) {
+        val common = completedEvidence[paint.first().ordinal]
+        // The order is fixed if no child introduces a third source.
+        val uniform = children.all { child ->
+            val sources = evidenceOf(child)
+            sources === paint || sources === common || common.containsAll(sources)
+        }
+        if (uniform) return common
+    }
+    return buildSet {
+        addAll(paint)
+        for (child in children) addAll(evidenceOf(child))
+        add(MathTeXCleanBoxEvidence.CompletedChildBox)
+    }
+}
+
 private fun Set<MathTeXCleanBoxEvidence>.including(item: MathTeXCleanBoxEvidence): Set<MathTeXCleanBoxEvidence> =
     when {
         isEmpty() -> singleEvidence[item.ordinal]
@@ -229,7 +258,11 @@ internal fun MathLayoutPass.geometryExtents(
         glyphs,
         rules,
         range,
-        if (constructionPaintGroups.isEmpty()) emptyList() else constructionPaintGroups.distinctBy { it.id },
+        when (constructionPaintGroups.size) {
+            0 -> emptyList()
+            1 -> listOf(constructionPaintGroups[0])
+            else -> constructionPaintGroups.distinctBy { it.id }
+        },
         completedMetrics ?: MathTeXCleanBoxMetrics(
             ascent = (-cleanTop).coerceAtLeast(0f),
             descent = cleanBottom.coerceAtLeast(0f),
@@ -271,8 +304,7 @@ internal inline fun <T> MathLayoutPass.geometryExtentsPreservingLogicalChildren(
     baselineOf: (T) -> Float,
 ): MathBox {
     // geometryExtents deduplicates groups in first-occurrence order.
-    val paintGroups = ArrayList<MathConstructionPaintGroup>(constructionPaintGroups.size)
-    if (constructionPaintGroups.isNotEmpty()) paintGroups.addAll(constructionPaintGroups)
+    var paintGroups: ArrayList<MathConstructionPaintGroup>? = null
     var logicalAscent = Float.NEGATIVE_INFINITY
     var logicalDescent = Float.NEGATIVE_INFINITY
     var cleanAscent = Float.NEGATIVE_INFINITY
@@ -280,13 +312,16 @@ internal inline fun <T> MathLayoutPass.geometryExtentsPreservingLogicalChildren(
     for (child in children) {
         val box = boxOf(child)
         val baselineY = baselineOf(child)
-        if (box.constructionPaintGroups.isNotEmpty()) paintGroups.addAll(box.constructionPaintGroups)
+        if (box.constructionPaintGroups.isNotEmpty()) {
+            val groups = paintGroups ?: ArrayList(constructionPaintGroups).also { paintGroups = it }
+            groups.addAll(box.constructionPaintGroups)
+        }
         logicalAscent = maxOf(logicalAscent, box.ascent - baselineY)
         logicalDescent = maxOf(logicalDescent, box.descent + baselineY)
         cleanAscent = maxOf(cleanAscent, box.texCleanBoxMetrics.ascent - baselineY)
         cleanDescent = maxOf(cleanDescent, box.texCleanBoxMetrics.descent + baselineY)
     }
-    val inkBox = geometryExtents(width, glyphs, rules, range, paintGroups, hostTextRuns)
+    val inkBox = geometryExtents(width, glyphs, rules, range, paintGroups ?: constructionPaintGroups, hostTextRuns)
     // Children are the completed TeX box list. Flattened paint must not supersede the
     // child's clean-box metric; side scripts now place these same child boxes directly.
     return inkBox.copy(
@@ -299,10 +334,8 @@ internal inline fun <T> MathLayoutPass.geometryExtentsPreservingLogicalChildren(
             ascent = if (children.isEmpty()) inkBox.texCleanBoxMetrics.ascent else cleanAscent.coerceAtLeast(0f),
             descent = if (children.isEmpty()) inkBox.texCleanBoxMetrics.descent else cleanDescent.coerceAtLeast(0f),
             policy = MathTeXCleanBoxPolicy.CompletedLayoutBox,
-            evidence = buildSet {
-                addAll(inkBox.texCleanBoxMetrics.evidence)
-                for (child in children) addAll(boxOf(child).texCleanBoxMetrics.evidence)
-                add(MathTeXCleanBoxEvidence.CompletedChildBox)
+            evidence = completedBoxEvidence(inkBox.texCleanBoxMetrics.evidence, children) {
+                boxOf(it).texCleanBoxMetrics.evidence
             },
         ),
     )
