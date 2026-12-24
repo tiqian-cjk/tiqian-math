@@ -46,6 +46,10 @@ TeX 源码
 ```
 
 `MathLayoutResult` 是唯一的几何真值。前端只重放其中的字形与规则，不重新排版、不补偏移。
+
+同一公式要适配多个宽度时，`MathFormulaCapabilityEngine.prepare(source)` 返回绑定当前引擎的
+解析结果。调用 `evaluate(options)` 时先检查解析诊断，再按本次参数布局并预检。Compose 按源码与引擎
+在当前组合中复用准备结果，宽度和字号等约束变化会触发重新求值。单次调用仍可用 `evaluate(source, options)`。
 公式无法完整呈现时整体返回 `FallbackRequired`，不接受部分成功。
 
 ## layout 包的文件组织
@@ -64,7 +68,9 @@ TeX 源码
 | `MathLayoutInlineFragments.kt` | 从布局结果提取可断行的行内片段 |
 | `MathLineBreaker.kt` | 公共断行入口、行内贪心选段与资源超限处理 |
 | `MathLineGeometry.kt` | 行宽增量测量、按优先级伸缩间距、行内与展示公式共用的行几何 |
-| `MathResponsiveDisplayBreak.kt` | 展示公式的响应式断行、续行缩进与代价 |
+| `MathResponsiveDisplayBreak.kt` | 展示公式的资源检查、锚点测量、逐行放置与居中 |
+| `MathResponsiveLineSelection.kt` | 合法断点、续行缩进策略、按断行代价选取行区间 |
+| `MathResponsiveRangeWidths.kt` | 不可分段的最小宽度与当前起点的候选行宽测量 |
 | `MathTaggedDisplayReplayState.kt` | 带标签展示公式的重放状态：等待完成、固定在视口内的子句、末行基线 |
 | `MathRenderPlan.kt` | 跨前端共用的盒子排布计划：整式、单片段、墨迹紧致留白、断行与带标签分层 |
 | `MathFormulaCapability.kt` | 能力判定：分类诊断并调用平台的渲染预检 |
@@ -74,6 +80,10 @@ TeX 源码
 
 断行与布局双向调用（方程标签与展示行在布局阶段就需要断行结果），因此留在 `layout` 包内按文件
 拆分，没有独立成包。
+
+响应式断行按起点从后向前计算，只保留当前起点的候选宽度和各断点的最优选择，额外空间随断点数
+线性增长。负字距可能让逻辑宽度缩小，测量只能在已有墨迹超出可用宽度、且后面没有可吸收前缀的
+超宽不可分段时提前结束。极宽视口等场景仍可能遍历所有候选区间。
 
 ## 平台接口
 
@@ -91,6 +101,9 @@ TeX 源码
 
 多字重字体族可继承 `MathReplayableFontFamily`。绑定字重时按距离稳定排序，同等距离保留声明顺序。
 内核统一处理回退原因和字形归属，平台管理字体的加载与释放，并可在 `acceptsOperator` 中检查额外的构件证据。
+
+`MathFontFace.resolveSymbols` 的默认实现统一完成批量符号校验、后端码点选择和源码区间映射。
+平台通过 `shape` 返回字形及 UTF-16 偏移，补充平面字符的两个码元都映射到同一个请求区间。
 
 平台层负责字体加载、shaping、字形度量、轮廓与绘制。TeX 样式、noad 间距、上下标位置、构件
 选择与断行属于内核；平台缺少某项证据时返回具名的 unavailable 原因，由内核转成诊断，平台不得
