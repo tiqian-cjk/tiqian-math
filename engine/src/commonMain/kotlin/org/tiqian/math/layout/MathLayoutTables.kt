@@ -491,44 +491,80 @@ private fun MathNode.isCompletedBoxedField(): Boolean = when (this) {
  * operator separates genuinely parallel formulas and is always preserved, as is any junction
  * after a tagged row — the tag completes its formula.
  */
-private fun joinedRowCovers(joinedRows: List<MathDisplayRow>, row: MathDisplayRow): Boolean =
-    joinedRows.any { joined ->
-        joined.range.start <= row.range.start && joined.range.endExclusive >= row.range.endExclusive &&
-            (joined.range.start < row.range.start || joined.range.endExclusive > row.range.endExclusive)
+internal fun rejoinOperatorJunctionRows(
+    rows: List<MathDisplayRow>,
+    anyOverflows: (List<MathDisplayRow>) -> Boolean,
+): List<MathDisplayRow> {
+    if (rows.size < 2) return rows
+    fun meaningful(node: MathNode) = node !is MathStyleDeclaration && node !is MathAlphabetDeclaration
+    fun MathNode?.joins(trailing: Boolean) = when ((this as? MathSymbol)?.atomClass) {
+        MathAtomClass.Binary, MathAtomClass.Relation -> true
+        // A comma after a formula can introduce its condition on the next row.
+        MathAtomClass.Punctuation -> trailing
+        else -> false
     }
 
-private fun rejoinOperatorJunctionRows(authorRows: List<MathDisplayRow>): List<MathDisplayRow> {
-    fun MathList.edgeOperator(last: Boolean): Boolean {
-        val meaningful = children.filter { it !is MathStyleDeclaration && it !is MathAlphabetDeclaration }
-        val edge = if (last) meaningful.lastOrNull() else meaningful.firstOrNull()
-        if (edge !is MathSymbol) return false
-        // A trailing comma is a clause junction: the author split one formula from its condition
-        // for print width; rejoined, the comma becomes a responsive clause boundary again.
-        if (last && edge.atomClass == MathAtomClass.Punctuation) return true
-        return edge.atomClass == MathAtomClass.Binary || edge.atomClass == MathAtomClass.Relation
+    // Only the last meaningful node of the run can affect its next junction. An empty or
+    // declaration-only continuation keeps that edge. Delay copying children until a run wins.
+    val runs = mutableListOf<IntRange>()
+    var start = 0
+    var tail: MathNode? = null
+    for ((index, row) in rows.withIndex()) {
+        val children = row.body.children
+        val joins = index > 0 && rows[index - 1].tag == null &&
+            (tail.joins(trailing = true) || children.firstOrNull(::meaningful).joins(trailing = false))
+        if (!joins && index > 0) {
+            runs += start until index
+            start = index
+            tail = null
+        }
+        tail = children.lastOrNull(::meaningful) ?: tail
     }
+    runs += start..rows.lastIndex
+    if (runs.size == rows.size || !anyOverflows(rowsToProbe(rows, runs))) return rows
 
-    val joined = mutableListOf<MathDisplayRow>()
-    authorRows.forEach { row ->
-        val previous = joined.lastOrNull()
-        val operatorJunction = previous != null && previous.tag == null &&
-            (previous.body.edgeOperator(last = true) || row.body.edgeOperator(last = false))
-        if (operatorJunction) {
-            joined[joined.lastIndex] = MathDisplayRow(
-                body = MathList(
-                    children = checkNotNull(previous).body.children + row.body.children,
-                    range = SourceRange(previous.body.range.start, row.body.range.endExclusive),
-                ),
-                rowSeparatorRange = row.rowSeparatorRange,
-                additionalSpacing = row.additionalSpacing,
-                range = SourceRange(previous.range.start, row.range.endExclusive),
-                tag = row.tag,
-            )
-        } else {
-            joined += row
+    return runs.map { run ->
+        val first = rows[run.first]
+        if (run.first == run.last) return@map first
+        val last = rows[run.last]
+        last.copy(
+            body = MathList(
+                children = run.flatMap { rows[it].body.children },
+                range = SourceRange(first.body.range.start, last.body.range.endExclusive),
+            ),
+            range = SourceRange(first.range.start, last.range.endExclusive),
+        )
+    }
+}
+
+private fun rowsToProbe(rows: List<MathDisplayRow>, runs: List<IntRange>): List<MathDisplayRow> {
+    if ((1..rows.lastIndex).all { rows[it - 1].range.endExclusive < rows[it].range.start }) {
+        return buildList {
+            for (run in runs) {
+                if (run.first != run.last) for (index in run) add(rows[index])
+            }
         }
     }
-    return joined
+
+    // Macro literals share the invocation range, while arguments retain their own ranges.
+    // Preserve strict source containment even when ranges overlap or arrive out of order.
+    // Of the runs starting no later than a row, only the furthest end matters (earliest start
+    // wins ties). Probe the selected rows in author order to preserve resource accounting.
+    val spans = runs.map { SourceRange(rows[it.first].range.start, rows[it.last].range.endExclusive) }
+        .sortedBy { it.start }
+    val covered = mutableSetOf<SourceRange>()
+    var next = 0
+    var outer: SourceRange? = null
+    for (row in rows.sortedBy { it.range.start }) {
+        while (next < spans.size && spans[next].start <= row.range.start) {
+            val span = spans[next++]
+            if (outer == null || span.endExclusive > outer.endExclusive) outer = span
+        }
+        if (outer != null && outer != row.range && outer.endExclusive >= row.range.endExclusive) {
+            covered += row.range
+        }
+    }
+    return rows.filter { it.range in covered }.ifEmpty { rows }
 }
 
 internal fun MathLayoutPass.layoutDisplayRows(
@@ -542,30 +578,18 @@ internal fun MathLayoutPass.layoutDisplayRows(
             node.range,
         )
     }
-    val authorRows = node.rows
-    // Rejoin is a repair, not a normalization: author rows stand whenever they all fit the
-    // viewport, and rejoin fires only when some author row cannot. The probe layout below is
-    // measurement-only — its decisions and diagnostics are rolled back, and the surviving
-    // pipeline lays whichever row set wins exactly once.
-    val joinedRows = if (softWrapDisplay && authorRows.size > 1) {
-        rejoinOperatorJunctionRows(authorRows)
-    } else {
-        authorRows
-    }
-    val rows = if (joinedRows.size < authorRows.size) {
-        val viewport = displayWidthPx
-        val someAuthorRowOverflows = viewport != null && probeLayout {
-            // Only rows inside a joinable run can change the outcome; rows outside every run wrap
-            // internally the same way whether or not the runs rejoin.
-            val runMembers = authorRows.filter { joinedRowCovers(joinedRows, it) }.ifEmpty { authorRows }
-            runMembers.any { row ->
-                layoutList(row.body, MathStyle.Display, alphabetOverride)
-                    .laid.box.visualWidth > viewport + DISPLAY_GEOMETRY_EPSILON_PX
+    val viewport = displayWidthPx
+    val rows = if (softWrapDisplay && viewport != null) {
+        rejoinOperatorJunctionRows(node.rows) { candidates ->
+            probeLayout {
+                candidates.any { row ->
+                    layoutList(row.body, MathStyle.Display, alphabetOverride)
+                        .laid.box.visualWidth > viewport + DISPLAY_GEOMETRY_EPSILON_PX
+                }
             }
         }
-        if (someAuthorRowOverflows) joinedRows else authorRows
     } else {
-        authorRows
+        node.rows
     }
     var carriedStyle: MathStyleDeclaration? = null
     var carriedAlphabet: MathAlphabetDeclaration? = null
