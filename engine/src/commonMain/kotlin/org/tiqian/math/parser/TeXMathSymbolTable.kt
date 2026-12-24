@@ -15,7 +15,9 @@ internal data class TeXMathSymbolSpec(
  * callers never infer TeX family semantics from Unicode letter categories or blocks.
  */
 internal object TeXMathSymbolTable {
-    fun literal(scalar: Int): TeXMathSymbolSpec {
+    fun literal(scalar: Int): TeXMathSymbolSpec = asciiLiterals.getOrNull(scalar) ?: resolveLiteral(scalar)
+
+    private fun resolveLiteral(scalar: Int): TeXMathSymbolSpec {
         decodeMathAlphabetScalar(scalar)?.let { return explicitAlphabetSymbol(it) }
         if (scalar in 'A'.code..'Z'.code || scalar in 'a'.code..'z'.code) {
             return variableLatin(scalar.toChar())
@@ -29,7 +31,7 @@ internal object TeXMathSymbolTable {
             )
         }
         literalSymbols[scalar]?.let { return it }
-        literalGreek[scalar]?.let { return named(it, MathAtomClass.Ordinary, MathFamily.Letters) }
+        greekLiterals[scalar]?.let { return it }
         return fixedLiteral(scalar)
     }
 
@@ -127,7 +129,7 @@ internal object TeXMathSymbolTable {
         0x21A6 to named(MathNamedSymbol.MapsTo, MathAtomClass.Relation, MathFamily.Symbols),
     )
 
-    private val literalGreek = mapOf(
+    private val greekLiterals = mapOf(
         0x03B1 to MathNamedSymbol.Alpha,
         0x03B2 to MathNamedSymbol.Beta,
         0x03B3 to MathNamedSymbol.Gamma,
@@ -158,10 +160,12 @@ internal object TeXMathSymbolTable {
         0x03C7 to MathNamedSymbol.Chi,
         0x03C8 to MathNamedSymbol.Psi,
         0x03C9 to MathNamedSymbol.Omega,
-    )
+    ).mapValues { (_, symbol) ->
+        named(symbol, MathAtomClass.Ordinary, MathFamily.Letters)
+    }
 
     private val commands = buildMap {
-        literalGreek.forEach { (_, symbol) -> put(symbol.debugName, named(symbol, MathAtomClass.Ordinary, MathFamily.Letters)) }
+        greekLiterals.values.forEach { put(it.identity.debugName, it) }
         put("epsilon", named(MathNamedSymbol.Epsilon, MathAtomClass.Ordinary, MathFamily.Letters))
         put("varepsilon", named(MathNamedSymbol.Varepsilon, MathAtomClass.Ordinary, MathFamily.Letters))
         put("phi", named(MathNamedSymbol.Phi, MathAtomClass.Ordinary, MathFamily.Letters))
@@ -356,7 +360,7 @@ internal object TeXMathSymbolTable {
                 decoded.alphabet,
             )
         }
-        val identity = literalGreek[base]?.let { MathSymbolIdentity.Named(it) }
+        val identity = greekLiterals[base]?.identity
             ?: capitalGreekByScalar[base]?.let { MathSymbolIdentity.Named(it) }
             ?: if (base == MathNamedSymbol.PartialDifferential.baseScalar) {
                 MathSymbolIdentity.Named(MathNamedSymbol.PartialDifferential)
@@ -387,4 +391,7 @@ internal object TeXMathSymbolTable {
         0x03A9 to MathNamedSymbol.CapitalOmega,
     )
 
+    // Build from the same resolver, after its lookup tables are initialized. The
+    // bounded table contains no ranges or token text from individual requests.
+    private val asciiLiterals = Array(128) { resolveLiteral(it) }
 }

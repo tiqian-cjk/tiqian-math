@@ -171,7 +171,6 @@ internal class ParserState(
                 advance()
                 val isChoose = token.text == "choose"
                 val isOver = token.text == "over"
-                val command = "\\${token.text}"
                 if (!generalizedFractionAllowed) {
                     diagnostics += MathDiagnostic(
                         DiagnosticCode.AmbiguousGeneralizedFraction,
@@ -185,7 +184,7 @@ internal class ParserState(
                 if (children.isEmpty()) {
                     diagnostics += MathDiagnostic(
                         DiagnosticCode.MissingGeneralizedFractionNumerator,
-                        "Command $command requires material before it in the containing math list",
+                        "Command \\${token.text} requires material before it in the containing math list",
                         token.range,
                     )
                 }
@@ -201,13 +200,14 @@ internal class ParserState(
                 if (denominator.children.isEmpty()) {
                     diagnostics += MathDiagnostic(
                         DiagnosticCode.MissingGeneralizedFractionDenominator,
-                        "Command $command requires material after it in the containing math list",
+                        "Command \\${token.text} requires material after it in the containing math list",
                         token.range,
                     )
                 }
                 val fractionRange = numerator.range.cover(token.range).cover(denominator.range)
-                children.clear()
-                children += MathFraction(
+                // The numerator owns the original child list. Return a separate
+                // fraction list so a long numerator is never copied or cleared.
+                val fraction = MathFraction(
                     numerator = numerator,
                     denominator = denominator,
                     kind = if (isOver) FractionKind.Barred else FractionKind.Ruleless,
@@ -220,7 +220,7 @@ internal class ParserState(
                     },
                     commandRange = token.range,
                 )
-                break
+                return MathList(listOf(fraction), fractionRange)
             }
             when (token.kind) {
                 MathTokenKind.End -> {
@@ -247,18 +247,16 @@ internal class ParserState(
             }
         }
 
-        val range = when {
-            children.isNotEmpty() -> children.first().range.cover(children.last().range)
-            opening != null -> SourceRange(opening.range.endExclusive, opening.range.endExclusive)
-            else -> SourceRange(0, 0)
-        }
-        return MathList(children, range)
+        return mathListFrom(children, opening?.range?.endExclusive ?: 0)
     }
 
     private fun mathListFrom(nodes: List<MathNode>, insertionOffset: Int): MathList {
-        val range = nodes.firstOrNull()?.range?.cover(nodes.last().range)
-            ?: SourceRange(insertionOffset, insertionOffset)
-        return MathList(nodes.toList(), range)
+        val range = when (nodes.size) {
+            0 -> SourceRange(insertionOffset, insertionOffset)
+            1 -> nodes.first().range
+            else -> nodes.first().range.cover(nodes.last().range)
+        }
+        return MathList(nodes, range)
     }
 
     internal fun parseAtomWithScripts(): MathNode? {
@@ -271,7 +269,8 @@ internal class ParserState(
                 first.range,
             )
             val argument = parseScriptArgument(first)
-            return MathErrorNode(sourceSlice(first.range.cover(argument.range)), first.range.cover(argument.range))
+            val range = first.range.cover(argument.range)
+            return MathErrorNode(sourceSlice(range), range)
         }
 
         var base = parsePrimary(allowImplicitCjkRun = true) ?: return null
@@ -283,7 +282,10 @@ internal class ParserState(
         }
         var superscript: MathNode? = null
         var subscript: MathNode? = null
-        var totalRange = base.range
+        // A macro can emit markers and arguments out of source order, and
+        // even discarded duplicate scripts contribute to the node's range.
+        var start = base.range.start
+        var end = base.range.endExclusive
         while (true) {
             skipIgnored()
             val marker = peek()
@@ -320,7 +322,8 @@ internal class ParserState(
             if (modifiedOperator != null) {
                 advance()
                 base = modifiedOperator
-                totalRange = totalRange.cover(marker.range)
+                start = minOf(start, marker.range.start)
+                end = maxOf(end, marker.range.endExclusive)
                 continue
             }
             if (!marker.isScriptMarker()) break
@@ -333,7 +336,8 @@ internal class ParserState(
                 )
             }
             val argument = parseScriptArgument(marker)
-            totalRange = totalRange.cover(marker.range).cover(argument.range)
+            start = minOf(start, marker.range.start, argument.range.start)
+            end = maxOf(end, marker.range.endExclusive, argument.range.endExclusive)
             if (marker.kind == MathTokenKind.Superscript) {
                 if (superscript == null) {
                     superscript = argument
@@ -357,7 +361,7 @@ internal class ParserState(
             }
         }
         if (superscript != null || subscript != null) {
-            base = MathScripts(base, superscript, subscript, totalRange)
+            return MathScripts(base, superscript, subscript, SourceRange(start, end))
         }
         return base
     }
@@ -443,7 +447,16 @@ internal class ParserState(
         )
     }
 
-    internal fun <T> withResourceRecursion(range: SourceRange, block: () -> T): T {
+    internal inline fun <T> withResourceRecursion(range: SourceRange, block: () -> T): T {
+        enterRecursion(range)
+        try {
+            return block()
+        } finally {
+            recursionDepth -= 1
+        }
+    }
+
+    private fun enterRecursion(range: SourceRange) {
         val attemptedDepth = recursionDepth + 1
         if (attemptedDepth > resourceLimits.maximumRecursionDepth) {
             throw ParserResourceLimitSignal(
@@ -457,11 +470,6 @@ internal class ParserState(
             )
         }
         recursionDepth = attemptedDepth
-        try {
-            return block()
-        } finally {
-            recursionDepth -= 1
-        }
     }
 
     internal fun parseGroup(

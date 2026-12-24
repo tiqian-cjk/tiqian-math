@@ -23,7 +23,7 @@ data class MathMacroDefinition(
     val replacement: String,
 ) {
     init {
-        require(name.matches(Regex("[A-Za-z]+"))) { "macro name must be an ASCII control word" }
+        require(name.isNotEmpty() && name.all { it.isAsciiLetter() }) { "macro name must be an ASCII control word" }
         require(parameterCount in 0..9) { "macro parameter count must be between 0 and 9" }
     }
 }
@@ -93,51 +93,40 @@ class MathMacroExpander(
         outputDiagnosticCode: DiagnosticCode,
     ): MacroExpansionResult {
         val state = ExpansionState(
+            maximumDepth = maximumDepth,
             maximumOutputTokens = maximumOutputTokens,
             maximumIntermediateWork = hostReplacementTokenizationLimits.maximumTokenCount.toLong(),
             diagnosticCode = outputDiagnosticCode,
         )
-        val output = expandTokens(
-            input.filterNot { it.kind == MathTokenKind.End },
-            depth = 0,
-            maximumDepth = maximumDepth,
-            stack = emptyList(),
-            state = state,
-        ).toMutableList()
+        expandTokens(input.filterNot { it.kind == MathTokenKind.End }, emptyList(), state)
         val endRange = input.lastOrNull()?.range ?: SourceRange.Empty
-        output += MathToken(MathTokenKind.End, "", SourceRange(endRange.endExclusive, endRange.endExclusive))
-        return MacroExpansionResult(output, state.diagnostics)
+        state.output += MathToken(MathTokenKind.End, "", SourceRange(endRange.endExclusive, endRange.endExclusive))
+        return MacroExpansionResult(state.output, state.diagnostics)
     }
 
+    // Frames share only the output and budgets. A nested macro cannot read an
+    // argument from the parent frame's unconsumed suffix.
     private fun expandTokens(
         input: List<MathToken>,
-        depth: Int,
-        maximumDepth: Int,
         stack: List<String>,
         state: ExpansionState,
-    ): List<MathToken> {
-        if (depth > maximumDepth) {
+    ) {
+        if (stack.size > state.maximumDepth) {
             val range = input.firstOrNull()?.range ?: SourceRange.Empty
-            state.report(DiagnosticCode.MacroExpansionDepthExceeded, range, number = maximumDepth) {
-                "Macro expansion exceeded depth $maximumDepth"
+            state.report(DiagnosticCode.MacroExpansionDepthExceeded, range, number = state.maximumDepth) {
+                "Macro expansion exceeded depth ${state.maximumDepth}"
             }
-            return buildList {
-                input.forEach { token ->
-                    if (!state.consumeOutput(token.range)) return@buildList
-                    add(token)
-                }
-            }
+            for (token in input) if (!state.emit(token)) break
+            return
         }
 
-        val output = mutableListOf<MathToken>()
         var reader: MacroArgumentReader? = null
         var index = 0
         while (index < input.size && !state.exhausted) {
             val token = input[index]
             val definition = if (token.kind == MathTokenKind.ControlWord) definitionsByName[token.text] else null
             if (definition == null) {
-                if (!state.consumeOutput(token.range)) break
-                output += token
+                if (!state.emit(token)) break
                 index++
                 continue
             }
@@ -145,13 +134,12 @@ class MathMacroExpander(
                 state.report(DiagnosticCode.RecursiveMacro, token.range, definition.name, stack = stack) {
                     "Recursive macro expansion: ${(stack + definition.name).joinToString(" -> ")}"
                 }
-                if (!state.consumeOutput(token.range)) break
-                output += token
+                if (!state.emit(token)) break
                 index++
                 continue
             }
 
-            val arguments = mutableListOf<List<MathToken>>()
+            val arguments = ArrayList<List<MathToken>>(definition.parameterCount)
             var cursor = index + 1
             var invocationRange = token.range
             var missing = false
@@ -172,8 +160,7 @@ class MathMacroExpander(
                 }
             }
             if (missing) {
-                if (!state.consumeOutput(token.range)) break
-                output += token
+                if (!state.emit(token)) break
                 index++
                 continue
             }
@@ -195,34 +182,28 @@ class MathMacroExpander(
             }
 
             val substituted = mutableListOf<MathToken>()
-            replacementLoop@ for (replacementToken in tokenizedReplacement.tokens) {
+            for (replacementToken in tokenizedReplacement.tokens) {
                 if (replacementToken.kind == MathTokenKind.End) continue
-                val replacement = if (replacementToken.kind == MathTokenKind.Parameter) {
+                if (replacementToken.kind == MathTokenKind.Parameter) {
                     val argumentIndex = (replacementToken.parameterIndex ?: 1) - 1
-                    arguments.getOrElse(argumentIndex) {
+                    val argument = arguments.getOrElse(argumentIndex) {
                         state.report(DiagnosticCode.InvalidParameterMarker, invocationRange, definition.name, argumentIndex + 1) {
                             "Macro \\${definition.name} references absent parameter #${argumentIndex + 1}"
                         }
                         emptyList()
                     }
+                    // Even an empty or invalid parameter consumes one unit of work.
+                    if (!state.consumeIntermediate(maxOf(1, argument.size).toLong(), invocationRange)) break
+                    substituted.addAll(argument)
                 } else {
-                    listOf(replacementToken.copy(range = invocationRange))
+                    if (!state.consumeIntermediate(1L, invocationRange)) break
+                    substituted += replacementToken.copy(range = invocationRange)
                 }
-                val work = maxOf(1, replacement.size).toLong()
-                if (!state.consumeIntermediate(work, invocationRange)) break@replacementLoop
-                substituted += replacement
             }
             if (state.exhausted) break
-            output += expandTokens(
-                substituted,
-                depth + 1,
-                maximumDepth,
-                stack + definition.name,
-                state,
-            )
+            expandTokens(substituted, stack + definition.name, state)
             index = cursor
         }
-        return output
     }
 
     private data class MessageKey(
@@ -233,13 +214,14 @@ class MathMacroExpander(
     )
 
     private class ExpansionState(
+        val maximumDepth: Int,
         private val maximumOutputTokens: Int,
         private val maximumIntermediateWork: Long,
         private val diagnosticCode: DiagnosticCode,
     ) {
         val diagnostics = mutableListOf<MathDiagnostic>()
         private var messages: LinkedHashMap<MessageKey, String>? = null
-        private var emittedOutputTokens = 0
+        val output = mutableListOf<MathToken>()
         private var intermediateWork = 0L
         var exhausted: Boolean = false
             private set
@@ -259,12 +241,12 @@ class MathMacroExpander(
             diagnostics += MathDiagnostic(code, text, range)
         }
 
-        fun consumeOutput(range: SourceRange): Boolean {
-            if (emittedOutputTokens >= maximumOutputTokens) {
-                rejectOutput(range)
+        fun emit(token: MathToken): Boolean {
+            if (output.size >= maximumOutputTokens) {
+                rejectOutput(token.range)
                 return false
             }
-            emittedOutputTokens += 1
+            output += token
             return true
         }
 

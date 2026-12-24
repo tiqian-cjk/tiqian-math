@@ -90,7 +90,7 @@ class MathTokenizer {
                     } else if (source[index].isAsciiLetter()) {
                         val nameStart = index
                         while (index < source.length && source[index].isAsciiLetter()) index++
-                        val name = source.substring(nameStart, index)
+                        val name = source.tokenText(nameStart, index)
                         tokens += MathToken(
                             MathTokenKind.ControlWord,
                             name,
@@ -102,7 +102,7 @@ class MathTokenizer {
                         index = source.nextCodePointIndex(index)
                         tokens += MathToken(
                             MathTokenKind.ControlSymbol,
-                            source.substring(start + 1, index),
+                            source.tokenText(start + 1, index),
                             SourceRange(start, index),
                         )
                     }
@@ -141,7 +141,7 @@ class MathTokenizer {
                         index++
                         tokens += MathToken(
                             MathTokenKind.Parameter,
-                            source.substring(start, index),
+                            source.tokenText(start, index),
                             SourceRange(start, index),
                             parameter,
                         )
@@ -160,7 +160,7 @@ class MathTokenizer {
                     while (index < source.length && source[index] != '\n' && source[index] != '\r') index++
                     tokens += MathToken(
                         MathTokenKind.Comment,
-                        source.substring(start, index),
+                        source.tokenText(start, index),
                         SourceRange(start, index),
                     )
                 }
@@ -169,7 +169,7 @@ class MathTokenizer {
                     while (index < source.length && source[index].isWhitespace()) index++
                     tokens += MathToken(
                         MathTokenKind.Space,
-                        source.substring(start, index),
+                        source.tokenText(start, index),
                         SourceRange(start, index),
                     )
                 }
@@ -177,7 +177,7 @@ class MathTokenizer {
                     index = source.nextCodePointIndex(index)
                     tokens += MathToken(
                         MathTokenKind.Symbol,
-                        source.substring(start, index),
+                        source.tokenText(start, index),
                         SourceRange(start, index),
                     )
                     if (char == '[' && awaitingBboxOptions) {
@@ -194,7 +194,14 @@ class MathTokenizer {
     }
 }
 
-private fun Char.isAsciiLetter(): Boolean = this in 'A'..'Z' || this in 'a'..'z'
+// Share only spelling. Every token still retains its own source range and kind.
+private val asciiSpellings = Array(128) { it.toChar().toString() }
+
+private fun String.tokenText(start: Int, end: Int): String =
+    if (end == start + 1 && this[start].code in asciiSpellings.indices) asciiSpellings[this[start].code]
+    else substring(start, end)
+
+internal fun Char.isAsciiLetter(): Boolean = this in 'A'..'Z' || this in 'a'..'z'
 
 private fun String.nextCodePointIndex(index: Int): Int {
     val first = this[index]
