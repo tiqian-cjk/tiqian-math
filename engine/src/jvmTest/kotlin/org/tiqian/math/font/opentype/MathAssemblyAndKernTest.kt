@@ -322,6 +322,123 @@ class MathAssemblyAndKernTest {
     }
 
     @Test
+    fun xetexExtendersMeasureOncePerSelectedRecordAndPreserveOrderedFloatSums() {
+        val assembly = MathGlyphAssembly(
+            parts = listOf(
+                MathGlyphAssemblyPart(10u, 0, 40, 100, false),
+                MathGlyphAssemblyPart(11u, 31, 28, 60, true),
+                MathGlyphAssemblyPart(11u, 22, 37, 60, true),
+                MathGlyphAssemblyPart(12u, 40, 0, 100, false),
+            ),
+            minimumConnectorOverlap = 10,
+        )
+        val font = LeteFontFixture.loadRegular().copy(
+            verticalConstructions = mapOf(TEST_GLYPH to MathGlyphConstruction(emptyList(), assembly)),
+        )
+        val rounds = 300
+        val target = 30_170f
+        val request = MathVerticalConstructionRequest(
+            TEST_GLYPH, target, 1000f, 0f, 0f, MathResourceLimits.Default,
+            MathVerticalAssemblyPolicy.TectonicXeTeXStretchGlue,
+        )
+        val growthReads = mutableListOf<Int>()
+        val widthReads = mutableListOf<Int>()
+        fun select(size: Float) = assertNotNull(font.verticalConstruction(
+            request.copy(targetSizePx = size),
+            glyphVerticalExtentPx = { glyph ->
+                growthReads += glyph.toInt()
+                when (glyph.toInt()) {
+                    10 -> 90.125f
+                    11 -> 63.123f
+                    else -> 109.875f
+                }
+            },
+            glyphAdvanceWidthPx = { glyph ->
+                widthReads += glyph.toInt()
+                if (glyph.toInt() == 11) 80f else 23f
+            },
+        ))
+
+        val result = select(target)
+        assertEquals(rounds, result.extenderRepetitions)
+        assertEquals(listOf(10, 11, 11, 12), growthReads)
+        assertEquals(growthReads, widthReads)
+        assertEquals(5, result.assemblyValidation?.checkedConnectionCount)
+        val extents = listOf(90.125f) + List(rounds * 2) { 63.123f * font.unitsPerEm / 1000f } + 109.875f
+        val maxima = listOf(31f) + List(rounds - 1) { 28f } + List(rounds) { 22f } + 37f
+        val natural = extents.sum() - maxima.sum()
+        val capacity = maxima.sumOf { (it - 10f).toDouble() }.toFloat()
+        val applied = (target - natural).coerceIn(0f, capacity)
+        val overlaps = maxima.map { it - applied / capacity * (it - 10f) }
+        assertEquals(extents, result.assemblyGlyphExtents)
+        assertEquals(maxima, result.assemblyMaximumConnectorOverlaps)
+        assertEquals(List(maxima.size) { 10f }, result.assemblyMinimumConnectorOverlaps)
+        assertEquals(natural, result.assemblyNaturalAdvance)
+        assertEquals(capacity, result.assemblyStretchCapacity)
+        assertEquals(applied, result.assemblyAppliedStretch)
+        assertEquals(overlaps, result.connectorOverlaps)
+        assertEquals(extents.size, result.components.size)
+        var offset = 0f
+        result.components.forEachIndexed { index, component ->
+            assertEquals(offset, component.offset)
+            if (index < overlaps.size) offset += extents[index] - overlaps[index]
+        }
+
+        growthReads.clear()
+        widthReads.clear()
+        val skipped = select(170f)
+        assertEquals(0, skipped.extenderRepetitions)
+        assertEquals(listOf(10, 12), growthReads)
+        assertEquals(listOf(10, 11, 11, 12), widthReads)
+        assertEquals(80f, skipped.orthogonalAdvancePx)
+        assertEquals(listOf(40f), skipped.assemblyMaximumConnectorOverlaps)
+    }
+
+    @Test
+    fun uniformOverlapIncludesSelfConnectionsOnlyWhenAnExtenderActuallyRepeats() {
+        val assembly = MathGlyphAssembly(
+            parts = listOf(MathGlyphAssemblyPart(11u, 20, 43, 100, true)),
+            minimumConnectorOverlap = 10,
+        )
+        val font = LeteFontFixture.loadRegular().copy(
+            verticalConstructions = mapOf(TEST_GLYPH to MathGlyphConstruction(emptyList(), assembly)),
+        )
+        val single = assertNotNull(font.testVerticalConstruction(80f))
+        assertEquals(1, single.extenderRepetitions)
+        assertEquals(100f, single.advanceMeasurement)
+        assertEquals(0f, single.uniformConnectorOverlap)
+        assertTrue(single.connectorOverlaps.isEmpty())
+
+        val repeated = assertNotNull(font.testVerticalConstruction(105f))
+        assertEquals(2, repeated.extenderRepetitions)
+        assertEquals(180f, repeated.advanceMeasurement)
+        assertEquals(listOf(20f), repeated.connectorOverlaps)
+        assertEquals(listOf(0f, 80f), repeated.components.map { it.offset })
+    }
+
+    @Test
+    fun horizontalAccentStopsAtTheFirstVariantAtLeastAsWideAsTheTarget() {
+        val variants = listOf(
+            MathGlyphVariant(TEST_GLYPH, 100),
+            MathGlyphVariant(FALLBACK_GLYPH, 150),
+            MathGlyphVariant(3u, 180),
+        )
+        val font = LeteFontFixture.loadRegular().copy(
+            horizontalConstructions = mapOf(TEST_GLYPH to MathGlyphConstruction(variants, null)),
+        )
+        fun chosen(target: Float) = assertNotNull(font.horizontalConstruction(
+            MathHorizontalConstructionRequest(TEST_GLYPH, target, 1000f, 100f, 30f, MathResourceLimits.Default),
+            glyphGrowthExtentPx = { error("Unexpected assembly") },
+            glyphOrthogonalExtentPx = { 30f },
+        )).components.single().glyphId
+        assertEquals(TEST_GLYPH, chosen(90f))
+        assertEquals(TEST_GLYPH, chosen(149f))
+        assertEquals(FALLBACK_GLYPH, chosen(150f))
+        assertEquals(FALLBACK_GLYPH, chosen(179f))
+        assertEquals(3.toUShort(), chosen(180f))
+    }
+
+    @Test
     fun normalGlyphPrecedesLargerVariantAndDoesNotRequireAConstructionTable() {
         val noTable = LeteFontFixture.loadRegular().copy(verticalConstructions = emptyMap())
         val normal = assertNotNull(
