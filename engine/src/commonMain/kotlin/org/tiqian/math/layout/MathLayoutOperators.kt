@@ -498,32 +498,6 @@ private fun MathLayoutPass.operatorOutlineRun(
     )
 }
 
-internal fun MathLayoutPass.measuredRunBox(
-    run: MeasuredMathRun,
-    range: SourceRange,
-    style: MathStyle,
-    size: Float,
-): MathBox {
-    val placements = run.glyphs.map { glyph ->
-        MathGlyphPlacement(
-            glyphId = glyph.glyphId,
-            x = glyph.x,
-            baselineY = glyph.baselineOffsetPx,
-            advance = glyph.advance,
-            inkBounds = glyph.inkBounds.translated(glyph.x, glyph.baselineOffsetPx),
-            fontSizePx = size,
-            sourceRange = range,
-            style = style,
-            faceId = glyph.faceId,
-            fontClass = glyph.fontClass,
-            requestedWeight = glyph.requestedWeight,
-            resolvedWeight = glyph.resolvedWeight,
-            fallbackReason = glyph.fallbackReason,
-        )
-    }
-    return geometryExtents(run.width, placements, emptyList(), range)
-}
-
 /** One normal-glyph-first entry point shared by operators, radicals, and delimiters. */
 internal fun MathLayoutPass.selectVerticalConstruction(
     baseGlyphId: UShort,

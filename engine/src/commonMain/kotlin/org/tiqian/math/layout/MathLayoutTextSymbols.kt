@@ -99,32 +99,16 @@ internal fun MathLayoutPass.layoutResolvedSymbol(
     val symbolMathFont = lastGlyph?.let { mathFontForFaceOrNull(it.faceId) }
     val italicCorrection = lastGlyph?.let { symbolMathFont?.italicCorrection(it.glyphId, size) } ?: 0f
     decisionLog.record { symbolDecisions.record(node, request, resolved, italicCorrection) }
-    val placements = run.glyphs.map { glyph ->
-        MathGlyphPlacement(
-            glyphId = glyph.glyphId,
-            x = glyph.x,
-            baselineY = glyph.baselineOffsetPx,
-            advance = glyph.advance,
-            inkBounds = glyph.inkBounds.translated(glyph.x, glyph.baselineOffsetPx),
-            fontSizePx = size,
-            sourceRange = node.range,
-            style = style,
-            faceId = glyph.faceId,
-            fontClass = glyph.fontClass,
-            requestedWeight = glyph.requestedWeight,
-            resolvedWeight = glyph.resolvedWeight,
-            fallbackReason = glyph.fallbackReason,
-        )
-    }
+    val box = measuredRunBox(run, node.range, style, size)
     return LaidNode(
         node = node,
-        box = geometryExtents(run.width, placements, emptyList(), node.range),
+        box = box,
         atomClass = node.atomClass,
         italicCorrectionPx = italicCorrection,
         style = style,
         scriptBaseKind = when {
-            placements.size != 1 -> ScriptBaseKind.CompoundBox
-            symbolMathFont?.extendedShapeGlyphs?.contains(placements.single().glyphId) == true ->
+            box.glyphs.size != 1 -> ScriptBaseKind.CompoundBox
+            symbolMathFont?.extendedShapeGlyphs?.contains(box.glyphs.single().glyphId) == true ->
                 ScriptBaseKind.ExtendedShape
             else -> ScriptBaseKind.Character
         },

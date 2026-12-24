@@ -411,22 +411,8 @@ private fun MathLayoutPass.layoutArrow(
         outlinePolicy = MathConstructionOutlinePolicy.RequireOutlineUnion,
         faceId = faceEvidence.faceId,
     )
-    fun placement(glyph: MeasuredMathGlyph, x: Float): MathGlyphPlacement = MathGlyphPlacement(
-        glyphId = glyph.glyphId,
-        x = x,
-        baselineY = 0f,
-        advance = glyph.advance,
-        inkBounds = glyph.inkBounds.translated(x, 0f),
-        fontSizePx = arrowSize,
-        sourceRange = node.commandRange,
-        style = arrowStyle,
-        constructionGroupId = group.id,
-        faceId = glyph.faceId,
-        fontClass = glyph.fontClass,
-        requestedWeight = glyph.requestedWeight,
-        resolvedWeight = glyph.resolvedWeight,
-        fallbackReason = glyph.fallbackReason,
-    )
+    fun placement(glyph: MeasuredMathGlyph, x: Float): MathGlyphPlacement =
+        glyph.place(node.commandRange, arrowStyle, arrowSize, x, 0f, constructionGroupId = group.id)
     val arrowGlyphs = buildList(leaderCount + 2) {
         add(placement(leftGlyph, 0f))
         repeat(leaderCount) { index ->

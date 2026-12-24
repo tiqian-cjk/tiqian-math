@@ -215,21 +215,7 @@ internal fun MathLayoutPass.layoutNegation(
     // XeTeX's `mathaccentoverlay` box trace places the slash so its glyph bottom meets the
     // nucleus baseline. This consumes the selected font outline instead of a visual offset.
     val overlayBaselineY = -measuredOverlay.inkBounds.bottom
-    val positionedOverlay = MathGlyphPlacement(
-        glyphId = measuredOverlay.glyphId,
-        x = overlayX,
-        baselineY = overlayBaselineY,
-        advance = measuredOverlay.advance,
-        inkBounds = measuredOverlay.inkBounds.translated(overlayX, overlayBaselineY),
-        fontSizePx = size,
-        sourceRange = node.commandRange,
-        style = style,
-        faceId = measuredOverlay.faceId,
-        fontClass = measuredOverlay.fontClass,
-        requestedWeight = measuredOverlay.requestedWeight,
-        resolvedWeight = measuredOverlay.resolvedWeight,
-        fallbackReason = measuredOverlay.fallbackReason,
-    )
+    val positionedOverlay = measuredOverlay.place(node.commandRange, style, size, overlayX, overlayBaselineY)
     val glyphs = laidBase.box.glyphs + positionedOverlay
     val geometry = geometryExtents(
         width = laidBase.box.width,

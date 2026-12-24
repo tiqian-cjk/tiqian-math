@@ -3,6 +3,9 @@ package org.tiqian.math.layout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
+import org.tiqian.math.core.MathFaceId
+import org.tiqian.math.core.MathFontClass
+import org.tiqian.math.core.MathFontFallbackReason
 import org.tiqian.math.core.MathFontWeight
 import org.tiqian.math.core.MathGlyphPlacement
 import org.tiqian.math.core.MathHostTextPlacement
@@ -12,6 +15,7 @@ import org.tiqian.math.core.MathRect
 import org.tiqian.math.core.MathRulePlacement
 import org.tiqian.math.core.MathStyle
 import org.tiqian.math.core.SourceRange
+import org.tiqian.math.font.MeasuredMathGlyph
 
 class PlacementTranslationTest {
     private val glyph = MathGlyphPlacement(
@@ -74,5 +78,30 @@ class PlacementTranslationTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun measuredPlacementKeepsFaceEvidenceAndAppliesTheSelectedOriginExactlyOnce() {
+        val measured = MeasuredMathGlyph(
+            glyphId = 27u, x = 1.5f, advance = 6f, inkBounds = MathRect(-1f, -4f, 5f, 2f),
+            baselineOffsetPx = -0.5f, faceId = MathFaceId("fallback"), fontClass = MathFontClass.SansSerif,
+            requestedWeight = MathFontWeight.Bold, resolvedWeight = MathFontWeight.Regular,
+            fallbackReason = MathFontFallbackReason.MissingGlyphInRequestedWeight,
+        )
+        val range = SourceRange(5, 8)
+        val expected = MathGlyphPlacement(
+            27u, 1.5f, -0.5f, 6f, MathRect(0.5f, -4.5f, 6.5f, 1.5f), 20f, range, MathStyle.Text,
+            faceId = measured.faceId, fontClass = measured.fontClass,
+            requestedWeight = MathFontWeight.Bold, resolvedWeight = MathFontWeight.Regular,
+            fallbackReason = measured.fallbackReason,
+        )
+        assertEquals(expected, measured.place(range, MathStyle.Text, 20f))
+        assertEquals(
+            expected.copy(
+                glyphId = 31u, x = -2f, baselineY = 3f,
+                inkBounds = MathRect(-3f, -1f, 3f, 5f), constructionGroupId = 4,
+            ),
+            measured.place(range, MathStyle.Text, 20f, -2f, 3f, constructionGroupId = 4, glyphId = 31u),
+        )
     }
 }

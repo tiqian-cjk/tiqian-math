@@ -154,21 +154,7 @@ private inline fun <T> MathLayoutPass.placeVerticalConstruction(
             }
             horizontalOrigins += componentX
             baselineOrigins += baselineY
-            placements += MathGlyphPlacement(
-                glyphId = glyph.glyphId,
-                x = componentX,
-                baselineY = baselineY,
-                advance = glyph.advance,
-                inkBounds = glyph.inkBounds.translated(componentX, baselineY),
-                fontSizePx = size,
-                sourceRange = sourceRange,
-                style = style,
-                faceId = glyph.faceId,
-                fontClass = glyph.fontClass,
-                requestedWeight = glyph.requestedWeight,
-                resolvedWeight = glyph.resolvedWeight,
-                fallbackReason = glyph.fallbackReason,
-            )
+            placements += glyph.place(sourceRange, style, size, componentX, baselineY)
         }
     }
     val constructionInkTop = placements.minOfOrNull { it.inkBounds.top } ?: 0f

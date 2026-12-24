@@ -174,20 +174,8 @@ internal fun MathLayoutPass.layoutTextSegments(
             val sourceRange = if (clusterEnds == null) segment.range else {
                 segment.textClusterSourceRange(glyph.textCluster, clusterEnds[index], host?.sourceRange)
             }
-            placements += MathGlyphPlacement(
-                glyphId = glyph.glyphId,
-                x = x + glyph.x,
-                baselineY = glyph.baselineOffsetPx,
-                advance = glyph.advance,
-                inkBounds = glyph.inkBounds.translated(x + glyph.x, glyph.baselineOffsetPx),
-                fontSizePx = size,
-                sourceRange = sourceRange,
-                style = style,
-                faceId = glyph.faceId,
-                fontClass = glyph.fontClass,
-                requestedWeight = glyph.requestedWeight,
-                resolvedWeight = glyph.resolvedWeight,
-                fallbackReason = glyph.fallbackReason,
+            placements += glyph.place(
+                sourceRange, style, size, x = x + glyph.x,
                 hostTextDecision = if (host == null || host.sourceRange == sourceRange) host else {
                     host.copy(sourceRange = sourceRange)
                 },

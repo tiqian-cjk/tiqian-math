@@ -157,21 +157,10 @@ internal fun MathLayoutPass.layoutAccent(
             node.commandRange,
         ).glyphs.single()
         val componentX = constructionMathFont.scaleDesignUnits(component.offset, size)
-        MathGlyphPlacement(
-            glyphId = component.glyphId,
-            x = componentX,
-            baselineY = 0f,
-            advance = measured.advance,
-            inkBounds = measured.inkBounds.translated(componentX, 0f),
-            fontSizePx = size,
-            sourceRange = node.commandRange,
-            style = style,
+        measured.place(
+            node.commandRange, style, size, componentX, 0f,
             constructionGroupId = groupId,
-            faceId = measured.faceId,
-            fontClass = measured.fontClass,
-            requestedWeight = measured.requestedWeight,
-            resolvedWeight = measured.resolvedWeight,
-            fallbackReason = measured.fallbackReason,
+            glyphId = component.glyphId,
         )
     }
     val achievedWidth = constructionMathFont.scaleDesignUnits(selected.advanceMeasurement, size)
