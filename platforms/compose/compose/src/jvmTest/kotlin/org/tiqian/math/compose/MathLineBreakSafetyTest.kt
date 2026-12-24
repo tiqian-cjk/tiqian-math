@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
@@ -29,15 +30,55 @@ import org.tiqian.math.layout.MathFormulaStrictException
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.MathLayoutOptions
 import org.tiqian.math.layout.MathPreparedFormula
+import org.tiqian.math.layout.MathRenderPlan
+import org.tiqian.math.layout.breakIntoLines
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNotSame
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalComposeUiApi::class)
 class MathLineBreakSafetyTest {
+    @Test
+    fun inlineRemeasureUsesOnlyTheMostRecentEffectiveWidth() {
+        SkiaMathFontFace(LeteSansMath.load()).use { face ->
+            val result = MathLayoutEngine(face).layout("a=b+c=d", MathLayoutOptions(MathMode.Inline, 24f))
+            val policy = InlineFormulaMeasure(result, requestedLineHeightPx = 40f, softWrap = true)
+            val narrow = Constraints(maxWidth = 48)
+            val first = assertIs<InlineMeasurement.Ready>(policy.measure(narrow))
+            assertEquals(MathRenderPlan.broken(result, result.breakIntoLines(48f), 40f), first.plan)
+            assertSame(first, policy.measure(Constraints(minWidth = 12, maxWidth = 48, maxHeight = 60)))
+
+            val unbounded = assertIs<InlineMeasurement.Ready>(policy.measure(Constraints()))
+            assertEquals(MathRenderPlan.unbroken(result, 40f), unbounded.plan)
+            assertNotSame(first, policy.measure(narrow))
+            val zero = policy.measure(Constraints(maxWidth = 0))
+            assertSame(zero, policy.measure(Constraints(maxWidth = 1)))
+
+            val unwrapped = InlineFormulaMeasure(result, requestedLineHeightPx = null, softWrap = false)
+            assertSame(unwrapped.measure(narrow), unwrapped.measure(Constraints()))
+        }
+    }
+
+    @Test
+    fun rejectedBreakDoesNotSurviveSwitchToUnboundedWidth() {
+        SkiaMathFontFace(LeteSansMath.load()).use { face ->
+            val original = MathLayoutEngine(face).layout("a=b", MathLayoutOptions(MathMode.Inline, 24f))
+            val result = original.copy(resourceLimits = original.resourceLimits.copy(maximumBreakpointCount = 0))
+            val policy = InlineFormulaMeasure(result, requestedLineHeightPx = null, softWrap = true)
+            val bounded = Constraints(maxWidth = 80)
+            val rejected = assertIs<InlineMeasurement.Rejected>(policy.measure(bounded))
+            assertResourceEvidence(rejected.failure)
+            assertSame(rejected, policy.measure(bounded))
+            assertIs<InlineMeasurement.Ready>(policy.measure(Constraints()))
+            assertResourceEvidence(assertIs<InlineMeasurement.Rejected>(policy.measure(bounded)).failure)
+        }
+    }
+
     @Test
     fun inlineBreakFailureDrawsOnlyHostFallback() = assertLateFallback(MathMode.Inline)
 

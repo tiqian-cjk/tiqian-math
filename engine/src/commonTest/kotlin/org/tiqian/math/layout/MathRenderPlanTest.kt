@@ -266,6 +266,112 @@ class MathRenderPlanTest {
         assertFailsWith<IllegalStateException> { MathRenderPlan.taggedDisplay(result) }
     }
 
+    @Test
+    fun measurementAndReplayMatchBitForBitAcrossMixedFragmentRanges() {
+        val fragments = List(17) { index ->
+            val box = sampleBox(
+                width = 1.3f * (index % 5),
+                ascent = 1.1f * index,
+                descent = 0.17f * (index % 4),
+                inkLeft = -(index % 3).toFloat(),
+                inkRight = 3.7f * (index % 5),
+            )
+            sampleFragment(index, box, (index % 7 - 3) * 1.4f)
+                .copy(trailingItalicCorrectionPx = index * 0.017f)
+        }
+        val result = sampleResult(fragments.first().box, fragments)
+        fun compare(plan: MathRenderPlan, measured: MathRenderMetrics) {
+            assertEquals(plan.width.toRawBits(), measured.width.toRawBits())
+            assertEquals(plan.height.toRawBits(), measured.height.toRawBits())
+            assertEquals(plan.firstBaseline.toRawBits(), measured.firstBaseline.toRawBits())
+        }
+        for (leading in listOf(0f, 0.53f)) {
+            compare(
+                MathRenderPlan.unbrokenInkTight(result, leading),
+                MathRenderPlan.measureUnbrokenInkTight(result, leading),
+            )
+            for (from in fragments.indices) {
+                compare(
+                    MathRenderPlan.fragmentInkTight(result, from, leading),
+                    MathRenderPlan.measureFragmentInkTight(result, from, leading),
+                )
+                for (to in from..fragments.lastIndex) {
+                    compare(
+                        MathRenderPlan.fragmentRangeInkTight(result, from..to, leading),
+                        MathRenderPlan.measureFragmentRangeInkTight(result, from..to, leading),
+                    )
+                    compare(
+                        MathRenderPlan.fragmentRangeLogical(result, from..to, leading),
+                        MathRenderPlan.measureFragmentRangeLogical(result, from..to, leading),
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun measurementVisitsOnlyRequestedFragmentsOnce() {
+        val box = sampleBox(1f, 4f, 2f)
+        val range = 8..2048
+        val fragments = object : AbstractList<MathInlineFragment>() {
+            override val size = 4096
+            var reads = 0
+            override fun get(index: Int): MathInlineFragment {
+                assertEquals(range.first + reads++, index)
+                return sampleFragment(index, box, 0f)
+            }
+        }
+        val result = sampleResult(box, fragments)
+        assertEquals(
+            MathRenderMetrics(2041f, 7f, 4.5f),
+            MathRenderPlan.measureFragmentRangeInkTight(result, range, 0.5f),
+        )
+        assertEquals(2041, fragments.reads)
+        fragments.reads = 0
+        assertEquals(
+            MathRenderMetrics(2041f, 7f, 4.5f),
+            MathRenderPlan.measureFragmentRangeLogical(result, range, 0.5f),
+        )
+        assertEquals(2041, fragments.reads)
+    }
+
+    @Test
+    fun measurementRejectsTheSameInvalidPositionBeforeInvalidDimensionsAsReplay() {
+        val box = sampleBox(0f, 5f, 1f)
+        val fragments = listOf(
+            sampleFragment(0, box, 0f),
+            sampleFragment(1, box, -Float.MAX_VALUE),
+            // On JS, adding two finite Float.MAX_VALUEs can stay finite. Force the next
+            // origin and the range width to be invalid on every backend.
+            sampleFragment(2, box.copy(width = Float.POSITIVE_INFINITY), Float.MAX_VALUE),
+            sampleFragment(3, box, 0f),
+        )
+        val result = sampleResult(box, fragments)
+        fun compare(plan: () -> MathRenderPlan, measured: () -> MathRenderMetrics) {
+            val expected = assertFailsWith<IllegalArgumentException> { plan() }
+            val actual = assertFailsWith<IllegalArgumentException> { measured() }
+            assertEquals(expected.message, actual.message)
+        }
+        for (range in listOf(fragments.indices, IntRange.EMPTY, 0..4)) {
+            compare(
+                { MathRenderPlan.fragmentRangeInkTight(result, range, 1f) },
+                { MathRenderPlan.measureFragmentRangeInkTight(result, range, 1f) },
+            )
+            compare(
+                { MathRenderPlan.fragmentRangeLogical(result, range, 1f) },
+                { MathRenderPlan.measureFragmentRangeLogical(result, range, 1f) },
+            )
+        }
+        compare(
+            { MathRenderPlan.fragmentInkTight(result, -1, Float.NaN) },
+            { MathRenderPlan.measureFragmentInkTight(result, -1, Float.NaN) },
+        )
+        compare(
+            { MathRenderPlan.unbrokenInkTight(result, Float.POSITIVE_INFINITY) },
+            { MathRenderPlan.measureUnbrokenInkTight(result, Float.POSITIVE_INFINITY) },
+        )
+    }
+
     private fun sampleBox(
         width: Float,
         ascent: Float,

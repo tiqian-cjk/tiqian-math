@@ -21,8 +21,34 @@ data class MathPositionedBox(
     val baselineFromTop: Float,
 ) {
     init {
-        require(x.isFinite()) { "positioned box x must be finite" }
-        require(baselineFromTop.isFinite()) { "positioned box baselineFromTop must be finite" }
+        requireValidPosition(x, baselineFromTop)
+    }
+}
+
+private fun MathBox.positionSingle(x: Float, width: Float, height: Float, baseline: Float) =
+    MathRenderPlan(listOf(MathPositionedBox(this, x, baseline)), width, height, baseline)
+
+private fun requireValidPosition(x: Float, baselineFromTop: Float) {
+    require(x.isFinite()) { "positioned box x must be finite" }
+    require(baselineFromTop.isFinite()) { "positioned box baselineFromTop must be finite" }
+}
+
+private fun requireValidPlanWidth(width: Float) {
+    require(width.isFinite() && width >= 0f) { "render plan width must be finite and non-negative" }
+}
+
+private fun requireValidMetrics(width: Float, height: Float, firstBaseline: Float) {
+    requireValidPlanWidth(width)
+    require(height.isFinite() && height >= 0f) { "render plan height must be finite and non-negative" }
+    require(firstBaseline.isFinite() && firstBaseline >= 0f) {
+        "render plan firstBaseline must be finite and non-negative"
+    }
+}
+
+/** Host paragraph measurements without any retained glyphs, boxes or placements. */
+data class MathRenderMetrics(val width: Float, val height: Float, val firstBaseline: Float) {
+    init {
+        requireValidMetrics(width, height, firstBaseline)
     }
 }
 
@@ -57,11 +83,7 @@ data class MathRenderPlan(
     val firstBaseline: Float,
 ) {
     init {
-        requireValidPlanWidth(width)
-        require(height.isFinite() && height >= 0f) { "render plan height must be finite and non-negative" }
-        require(firstBaseline.isFinite() && firstBaseline >= 0f) {
-            "render plan firstBaseline must be finite and non-negative"
-        }
+        requireValidMetrics(width, height, firstBaseline)
     }
 
     fun centeredIn(containerWidth: Float): MathRenderPlan {
@@ -139,34 +161,74 @@ data class MathRenderPlan(
          */
         fun unbrokenInkTight(result: MathLayoutResult, leadingPx: Float): MathRenderPlan {
             requireNonNegativeFinite(leadingPx, "leadingPx")
-            return inkTight(result.box, result.box.visualWidth, leadingPx)
+            val box = result.box
+            return inkTight(box, -box.visualLeft, box.visualWidth, leadingPx, box::positionSingle)
+        }
+
+        /** Same dimensions as [unbrokenInkTight], without building a drawing plan. */
+        fun measureUnbrokenInkTight(result: MathLayoutResult, leadingPx: Float): MathRenderMetrics {
+            requireNonNegativeFinite(leadingPx, "leadingPx")
+            val box = result.box
+            return inkTight(box, -box.visualLeft, box.visualWidth, leadingPx, ::measureSingle)
         }
 
         /** Host-embedding geometry for one inline fragment; see [unbrokenInkTight]. */
         fun fragmentInkTight(result: MathLayoutResult, fragmentIndex: Int, leadingPx: Float): MathRenderPlan {
             requireValidFragmentIndex(result, fragmentIndex)
             requireNonNegativeFinite(leadingPx, "leadingPx")
-            return singleFragmentPlan(result.fragments[fragmentIndex], leadingPx, logical = false)
+            val fragment = result.fragments[fragmentIndex]
+            return singleFragment(fragment, leadingPx, false, fragment.box::positionSingle)
         }
 
-        private fun singleFragmentPlan(
+        /** Same dimensions as [fragmentInkTight], without building a drawing plan. */
+        fun measureFragmentInkTight(
+            result: MathLayoutResult,
+            fragmentIndex: Int,
+            leadingPx: Float,
+        ): MathRenderMetrics {
+            requireValidFragmentIndex(result, fragmentIndex)
+            requireNonNegativeFinite(leadingPx, "leadingPx")
+            return singleFragment(result.fragments[fragmentIndex], leadingPx, false, ::measureSingle)
+        }
+
+        private inline fun <T> singleFragment(
             fragment: MathInlineFragment,
             leadingPx: Float,
             logical: Boolean,
-        ): MathRenderPlan {
+            finish: (x: Float, width: Float, height: Float, baseline: Float) -> T,
+        ): T {
             val logicalLeft = fragment.leadingKernPx
             val visualLeft = minOf(0f, logicalLeft + fragment.box.inkBounds.left)
             val logicalRight = logicalLeft + fragment.box.width + fragment.trailingAdvancePx
             val visualRight = maxOf(logicalRight, logicalLeft + fragment.box.inkBounds.right)
-            val x = logicalLeft - visualLeft
-            val inkWidth = visualRight - visualLeft
-            val plan = inkTight(fragment.box, inkWidth, leadingPx, x = x)
-            if (!logical) return plan
-            val shiftedX = x + (logicalLeft - x)
-            return plan.copy(
-                width = maxOf(0f, logicalRight),
-                boxes = listOf(plan.boxes.single().copy(x = shiftedX)),
-            )
+            return inkTight(fragment.box, logicalLeft - visualLeft, visualRight - visualLeft, leadingPx) {
+                x, width, height, baseline ->
+                if (logical) {
+                    // The ink plan must be valid before shifting it to its logical origin.
+                    requireValidPosition(x, baseline)
+                    requireValidMetrics(width, height, baseline)
+                    finish(x + (logicalLeft - x), maxOf(0f, logicalRight), height, baseline)
+                } else {
+                    finish(x, width, height, baseline)
+                }
+            }
+        }
+
+        private inline fun <T> inkTight(
+            box: MathBox,
+            x: Float,
+            width: Float,
+            leadingPx: Float,
+            finish: (x: Float, width: Float, height: Float, baseline: Float) -> T,
+        ): T {
+            val ascent = (-box.inkBounds.top).coerceAtLeast(0f) + leadingPx
+            val descent = box.inkBounds.bottom.coerceAtLeast(0f) + leadingPx
+            return finish(x, width, ascent + descent, ascent)
+        }
+
+        private fun measureSingle(x: Float, width: Float, height: Float, baseline: Float): MathRenderMetrics {
+            requireValidPosition(x, baseline)
+            return MathRenderMetrics(width, height, baseline)
         }
 
         /**
@@ -181,6 +243,14 @@ data class MathRenderPlan(
         fun fragmentRangeLogical(result: MathLayoutResult, range: IntRange, leadingPx: Float): MathRenderPlan =
             fragmentRangePlan(result, range, leadingPx, logical = true)
 
+        /** Same dimensions as [fragmentRangeInkTight] with no per-fragment allocations. */
+        fun measureFragmentRangeInkTight(result: MathLayoutResult, range: IntRange, leadingPx: Float): MathRenderMetrics =
+            measureFragmentRange(result, range, leadingPx, logical = false)
+
+        /** Same dimensions as [fragmentRangeLogical] with no per-fragment allocations. */
+        fun measureFragmentRangeLogical(result: MathLayoutResult, range: IntRange, leadingPx: Float): MathRenderMetrics =
+            measureFragmentRange(result, range, leadingPx, logical = true)
+
         private fun fragmentRangePlan(
             result: MathLayoutResult,
             range: IntRange,
@@ -190,14 +260,48 @@ data class MathRenderPlan(
             requireValidFragmentRange(result, range)
             requireNonNegativeFinite(leadingPx, "leadingPx")
             val fragments = result.fragments
-            if (range.first == range.last) return singleFragmentPlan(fragments[range.first], leadingPx, logical)
+            if (range.first == range.last) {
+                val fragment = fragments[range.first]
+                return singleFragment(fragment, leadingPx, logical, fragment.box::positionSingle)
+            }
+            val boxes = ArrayList<MathPositionedBox>(range.last - range.first + 1)
+            return rangeGeometry(fragments, range, leadingPx, logical, boxes) { width, height, baseline ->
+                MathRenderPlan(boxes, width, height, baseline)
+            }
+        }
 
+        private fun measureFragmentRange(
+            result: MathLayoutResult,
+            range: IntRange,
+            leadingPx: Float,
+            logical: Boolean,
+        ): MathRenderMetrics {
+            requireValidFragmentRange(result, range)
+            requireNonNegativeFinite(leadingPx, "leadingPx")
+            val fragments = result.fragments
+            if (range.first == range.last) {
+                return singleFragment(fragments[range.first], leadingPx, logical, ::measureSingle)
+            }
+            return rangeGeometry(fragments, range, leadingPx, logical, null, ::MathRenderMetrics)
+        }
+
+        private inline fun <T> rangeGeometry(
+            fragments: List<MathInlineFragment>,
+            range: IntRange,
+            leadingPx: Float,
+            logical: Boolean,
+            boxes: MutableList<MathPositionedBox>?,
+            finish: (width: Float, height: Float, baseline: Float) -> T,
+        ): T {
             var visualLeft = 0f
             var visualRight = 0f
             var inkTop = 0f
             var inkBottom = 0f
             var advance = 0.0
-            forEachFragmentOrigin(fragments, range) { fragment, x, end ->
+            var firstKern = 0f
+            var minX = Float.POSITIVE_INFINITY
+            var maxX = Float.NEGATIVE_INFINITY
+            forEachFragmentOrigin(fragments, range) { index, fragment, x, end ->
                 val ink = fragment.box.inkBounds
                 visualLeft = minOf(visualLeft, x + ink.left)
                 visualRight = maxOf(visualRight, x + ink.right, end)
@@ -206,57 +310,51 @@ data class MathRenderPlan(
                 if (logical) {
                     advance += (fragment.leadingKernPx + fragment.box.width + fragment.trailingAdvancePx).toDouble()
                 }
+                if (index == range.first) firstKern = fragment.leadingKernPx
+                if (boxes == null) {
+                    minX = minOf(minX, x)
+                    maxX = maxOf(maxX, x)
+                }
             }
             val ascent = (-inkTop).coerceAtLeast(0f) + leadingPx
             val descent = inkBottom.coerceAtLeast(0f) + leadingPx
             val inkWidth = visualRight - visualLeft
+            val firstInkX = (0f + firstKern) - visualLeft
+            val shift = firstKern - firstInkX
 
-            // Keep the same Float rounding as shifting the completed ink plan back to its
-            // first logical kern. Only allocate the positions the caller will actually draw.
-            val boxes = ArrayList<MathPositionedBox>(range.last - range.first + 1)
-            var originShift = 0f
-            forEachFragmentOrigin(fragments, range) { fragment, x, _ ->
-                val inkX = x - visualLeft
-                if (logical && boxes.isEmpty()) originShift = fragment.leadingKernPx - inkX
-                boxes.add(MathPositionedBox(fragment.box, if (logical) inkX + originShift else inkX, ascent))
+            if (boxes == null) {
+                // The two translations are monotone. Check the first placement first for
+                // diagnostic ordering, then both extrema to catch any later overflow.
+                requireValidPosition(positionedX(0f + firstKern, visualLeft, logical, shift), ascent)
+                requireValidPosition(positionedX(minX, visualLeft, logical, shift), ascent)
+                requireValidPosition(positionedX(maxX, visualLeft, logical, shift), ascent)
+            } else {
+                forEachFragmentOrigin(fragments, range) { _, fragment, x, _ ->
+                    boxes.add(MathPositionedBox(fragment.box, positionedX(x, visualLeft, logical, shift), ascent))
+                }
             }
             if (logical) requireValidPlanWidth(inkWidth)
-            return MathRenderPlan(
-                boxes = boxes,
-                width = if (logical) advance.toFloat().coerceAtLeast(0f) else inkWidth,
-                height = ascent + descent,
-                firstBaseline = ascent,
-            )
+            val width = if (logical) advance.toFloat().coerceAtLeast(0f) else inkWidth
+            return finish(width, ascent + descent, ascent)
+        }
+
+        private fun positionedX(x: Float, visualLeft: Float, logical: Boolean, shift: Float): Float {
+            val inkX = x - visualLeft
+            return if (logical) inkX + shift else inkX
         }
 
         private inline fun forEachFragmentOrigin(
             fragments: List<MathInlineFragment>,
             range: IntRange,
-            visit: (fragment: MathInlineFragment, x: Float, end: Float) -> Unit,
+            visit: (index: Int, fragment: MathInlineFragment, x: Float, end: Float) -> Unit,
         ) {
             var end = 0f
             for (index in range) {
                 val fragment = fragments[index]
                 val x = end + fragment.leadingKernPx
                 end = x + (fragment.box.width + fragment.trailingAdvancePx)
-                visit(fragment, x, end)
+                visit(index, fragment, x, end)
             }
-        }
-
-        private fun inkTight(
-            box: MathBox,
-            width: Float,
-            leadingPx: Float,
-            x: Float = -box.visualLeft,
-        ): MathRenderPlan {
-            val ascent = (-box.inkBounds.top).coerceAtLeast(0f) + leadingPx
-            val descent = box.inkBounds.bottom.coerceAtLeast(0f) + leadingPx
-            return MathRenderPlan(
-                boxes = listOf(MathPositionedBox(box, x, ascent)),
-                width = width,
-                height = ascent + descent,
-                firstBaseline = ascent,
-            )
         }
 
         fun broken(
@@ -404,10 +502,6 @@ data class MathRenderPlan(
 
         private fun requireNonNegativeFinite(value: Float, name: String) {
             require(value.isFinite() && value >= 0f) { "$name must be finite and non-negative" }
-        }
-
-        private fun requireValidPlanWidth(width: Float) {
-            require(width.isFinite() && width >= 0f) { "render plan width must be finite and non-negative" }
         }
 
         private fun requireValidFragmentIndex(result: MathLayoutResult, fragmentIndex: Int) {
