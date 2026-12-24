@@ -40,11 +40,17 @@ class MathCjkArgumentBoundaryTest {
 
     @Test
     fun unpairedSurrogateSeparatesRunsAndKeepsItsSourceRange() {
-        val parsed = MathParser().parse("中\uD800文")
-        assertEquals(3, parsed.root.children.size)
-        val literal = assertIs<MathSymbol>(parsed.root.children[1])
-        assertEquals(MathSymbolIdentity.Literal(0xFFFD), literal.identity)
-        assertEquals(SourceRange(1, 2), literal.range)
+        // A lone surrogate inside a string literal can become '?' during Kotlin/JS compilation.
+        // Construct the malformed UTF-16 input at runtime on every target.
+        for (codeUnit in intArrayOf(0xD800, 0xDFFF)) {
+            val source = charArrayOf('中', codeUnit.toChar(), '文').concatToString()
+            assertEquals(codeUnit, source[1].code)
+            val parsed = MathParser().parse(source)
+            assertEquals(3, parsed.root.children.size)
+            val literal = assertIs<MathSymbol>(parsed.root.children[1])
+            assertEquals(MathSymbolIdentity.Literal(0xFFFD), literal.identity)
+            assertEquals(SourceRange(1, 2), literal.range)
+        }
     }
 
     @Test
