@@ -12,16 +12,31 @@ internal enum class ResponsiveContinuationIndentTier {
 }
 
 internal data class ResponsiveLinePlan(
-    val lines: List<ResponsiveSelectedLine>,
+    val selection: ResponsiveLineSelection,
     val indentTier: ResponsiveContinuationIndentTier,
     val resolvedIndentPx: Float,
     val maximumCommonFeasibleIndentPx: Float,
 )
 
-internal data class ResponsiveSelectedLine(
-    val range: IntRange,
-    val startingBoundary: ResponsiveBoundary?,
-)
+/** Keep only the chosen path. Materialize each range directly into its consumer's result. */
+internal class ResponsiveLineSelection(
+    private val boundaries: List<ResponsiveBoundary>,
+    private val nextBoundary: IntArray? = null,
+    val lineCount: Int = 1,
+    val hasIndentInducedOverflow: Boolean = false,
+    val hasInherentOperatorOverflow: Boolean = false,
+) {
+    inline fun <reified T> mapLines(transform: (Int, IntRange, ResponsiveBoundary?) -> T): Array<T> {
+        var index = 0
+        return Array(lineCount) { line ->
+            val start = boundaries[index]
+            val next = nextBoundary?.get(index) ?: boundaries.lastIndex
+            val range = start.position until boundaries[next].position
+            index = next
+            transform(line, range, start.takeUnless { line == 0 })
+        }
+    }
+}
 
 internal fun selectResponsiveLines(
     fragments: List<MathInlineFragment>,
@@ -46,7 +61,7 @@ internal fun selectResponsiveLines(
             ResponsiveContinuationIndentTier.SemanticOperatorAnchor
         }
         return ResponsiveLinePlan(
-            lines = listOf(ResponsiveSelectedLine(fragments.indices, startingBoundary = null)),
+            selection = ResponsiveLineSelection(boundaries),
             indentTier = tier,
             resolvedIndentPx = requestedAnchorWithinBlock ?: 0f,
             maximumCommonFeasibleIndentPx = maximumIndent,
@@ -57,7 +72,7 @@ internal fun selectResponsiveLines(
 
     // A rejected indent changes available widths. Reoptimize the ranges before replay.
     if (requestedAnchorWithinBlock == null) {
-        return ResponsiveLinePlan(search.selectAt(0f).lines(), ResponsiveContinuationIndentTier.None, 0f, 0f)
+        return ResponsiveLinePlan(search.selectAt(0f), ResponsiveContinuationIndentTier.None, 0f, 0f)
     }
     val semanticSelection = search.selectAt(requestedAnchorWithinBlock)
     // OverflowingContinuationFallsBackToDefaultIndent: when a selected operator continuation
@@ -70,7 +85,7 @@ internal fun selectResponsiveLines(
             requestedAnchorWithinBlock > defaultContinuationIndentPx + GEOMETRY_EPSILON_PX)
     if (semanticAnchorUsable) {
         return ResponsiveLinePlan(
-            semanticSelection.lines(), ResponsiveContinuationIndentTier.SemanticOperatorAnchor,
+            semanticSelection, ResponsiveContinuationIndentTier.SemanticOperatorAnchor,
             requestedAnchorWithinBlock, maximumIndent,
         )
     }
@@ -81,7 +96,7 @@ internal fun selectResponsiveLines(
     }
     if (!defaultSelection.hasIndentInducedOverflow) {
         return ResponsiveLinePlan(
-            defaultSelection.lines(), ResponsiveContinuationIndentTier.DefaultIndent,
+            defaultSelection, ResponsiveContinuationIndentTier.DefaultIndent,
             defaultContinuationIndentPx, maximumIndent,
         )
     }
@@ -91,7 +106,7 @@ internal fun selectResponsiveLines(
         else -> search.selectAt(maximumIndent)
     }
     return ResponsiveLinePlan(
-        feasibleSelection.lines(), ResponsiveContinuationIndentTier.MaximumCommonFeasibleIndent,
+        feasibleSelection, ResponsiveContinuationIndentTier.MaximumCommonFeasibleIndent,
         maximumIndent, maximumIndent,
     )
 }

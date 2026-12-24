@@ -13,7 +13,7 @@ internal class ResponsiveLineSearch(
     private val costs = FloatArray(boundaries.size)
     private val selectedMinimum = FloatArray(boundaries.size)
 
-    fun selectAt(anchorPx: Float): Selection {
+    fun selectAt(anchorPx: Float): ResponsiveLineSelection {
         val nextBoundary = IntArray(boundaries.lastIndex)
         val last = boundaries.lastIndex
         for (from in last - 1 downTo 0) {
@@ -70,8 +70,10 @@ internal class ResponsiveLineSearch(
         // allocate a list of lines or fragment ranges.
         var hasIndentInducedOverflow = false
         var hasInherentOperatorOverflow = false
+        var lineCount = 1
         var index = nextBoundary[0]
         while (index < boundaries.lastIndex) {
+            lineCount++
             val start = boundaries[index]
             if (!start.startsClause()) {
                 val minimum = selectedMinimum[index]
@@ -84,28 +86,9 @@ internal class ResponsiveLineSearch(
             }
             index = nextBoundary[index]
         }
-        return Selection(nextBoundary, hasIndentInducedOverflow, hasInherentOperatorOverflow)
-    }
-
-    inner class Selection(
-        private val nextBoundary: IntArray,
-        val hasIndentInducedOverflow: Boolean,
-        val hasInherentOperatorOverflow: Boolean,
-    ) {
-        fun lines(): List<ResponsiveSelectedLine> = buildList {
-            var index = 0
-            while (index < boundaries.lastIndex) {
-                val next = nextBoundary[index]
-                val start = boundaries[index]
-                add(
-                    ResponsiveSelectedLine(
-                        range = start.position until boundaries[next].position,
-                        startingBoundary = start.takeUnless { index == 0 },
-                    ),
-                )
-                index = next
-            }
-        }
+        return ResponsiveLineSelection(
+            boundaries, nextBoundary, lineCount, hasIndentInducedOverflow, hasInherentOperatorOverflow,
+        )
     }
 }
 

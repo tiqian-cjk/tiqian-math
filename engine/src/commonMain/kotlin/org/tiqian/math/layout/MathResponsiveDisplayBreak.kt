@@ -103,7 +103,7 @@ internal fun resolveResponsiveDisplayBreak(
         requestedAnchorWithinBlock = requestedAnchorWithinBlock.takeUnless { alignment == MathContinuationAlignment.None },
         defaultContinuationIndentPx = defaultContinuationIndentPx,
     )
-    val selected = plan.lines
+    val selected = plan.selection
     val continuationAnchorWithinBlock = plan.resolvedIndentPx
 
     // PaintedAnchorFollowsResolvedFirstLine: Fit may shrink the first line's glue, moving the
@@ -112,8 +112,7 @@ internal fun resolveResponsiveDisplayBreak(
     // and clamped to the tier anchor, so every tier fit check stays valid.
     var paintedAnchorWithinBlock = continuationAnchorWithinBlock
     val fitter = LineFitter(fragments)
-    val fitted = Array(selected.size) { lineIndex ->
-        val (range, startingBoundary) = selected[lineIndex]
+    val fitted = selected.mapLines { lineIndex, range, startingBoundary ->
         val relativeHorizontalOffset = if (lineIndex == 0 || startingBoundary.startsClause()) {
             0f
         } else {
@@ -122,7 +121,7 @@ internal fun resolveResponsiveDisplayBreak(
         val availableWidth = (maxWidthPx - relativeHorizontalOffset).coerceAtLeast(0f)
         val lineGeometry = fitter.fit(
             range, availableWidth,
-            stretch = adjustmentMode == MathLineAdjustmentMode.Justify && lineIndex != selected.lastIndex,
+            stretch = adjustmentMode == MathLineAdjustmentMode.Justify && lineIndex != selected.lineCount - 1,
         )
         if (lineIndex == 0 &&
             plan.indentTier == ResponsiveContinuationIndentTier.SemanticOperatorAnchor &&
@@ -163,7 +162,7 @@ internal fun resolveResponsiveDisplayBreak(
         width = maxOf(width, line.right)
     }
     return ResponsiveDisplayBreakResolution(
-        continuationFenceDepths = List(selected.lastIndex) { selected[it + 1].startingBoundary?.fenceDepth ?: 0 },
+        continuationFenceDepths = List(fitted.lastIndex) { fitted[it + 1].boundary?.fenceDepth ?: 0 },
         layout = MathBrokenLayout(
             lines = lines,
             // Sub-epsilon float noise from block centering must not round up into a phantom
