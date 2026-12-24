@@ -64,18 +64,21 @@ internal class MathTaggedDisplayReplayState {
         return replaced
     }
 
+    /** A probe may move, drain or replace pending clauses, so their count alone is insufficient. */
     class Mark internal constructor(
         internal val bodyLastBaselineY: Float,
         internal val completed: MathTaggedDisplayReplay?,
-        internal val pendingClauseCount: Int,
+        internal val completionExpected: Boolean,
+        internal val pendingClauses: List<MathPinnedClauseReplay>,
     )
 
-    fun mark(): Mark = Mark(bodyLastBaselineY, completed, pendingPinnedClauses.size)
+    fun mark(): Mark = Mark(bodyLastBaselineY, completed, completionExpected, pendingPinnedClauses.toList())
 
-    /** Rolls back a measurement probe. [completionExpected] is deliberately not part of the mark. */
     fun rollback(mark: Mark) {
         bodyLastBaselineY = mark.bodyLastBaselineY
         completed = mark.completed
-        pendingPinnedClauses.subList(mark.pendingClauseCount, pendingPinnedClauses.size).clear()
+        completionExpected = mark.completionExpected
+        pendingPinnedClauses.clear()
+        if (mark.pendingClauses.isNotEmpty()) pendingPinnedClauses.addAll(mark.pendingClauses)
     }
 }

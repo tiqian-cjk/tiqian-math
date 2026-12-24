@@ -9,9 +9,7 @@ import org.tiqian.math.font.MathTextRunProvider
 import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.MeasuredOutlineConstructionRun
 import org.tiqian.math.font.opentype.MathDeviceAdjustment
-import org.tiqian.math.font.opentype.MathVerticalConstruction
 import org.tiqian.math.font.opentype.OpenTypeMathConstants
-import org.tiqian.math.font.opentype.OpenTypeMathException
 import org.tiqian.math.font.opentype.OpenTypeMathFont
 
 /** Per-call mutable state; a public engine can safely serve concurrent layout requests. */
@@ -22,7 +20,8 @@ internal class MathLayoutPass(
 ) {
     internal val diagnostics = mutableListOf<MathDiagnostic>()
     internal val decisions = mutableListOf<MathLayoutDecision>()
-    private var generatedExtenderCount = 0L
+    internal val extenders = ExtenderBudget(resourceLimits, diagnostics)
+    internal var arrowMeasurements: ArrowLabelMeasurements? = null
     internal var baseFontSizePx: Float = 24f
     internal var nullDelimiterSpacePx: Float = 2.88f
     internal var scriptSpacePx: Float = DEFAULT_SCRIPT_SPACE_PT * TEX_POINT_TO_PX
@@ -65,7 +64,7 @@ internal class MathLayoutPass(
      * materialized, so it consumes the formula-wide safety budget and any resulting resource
      * diagnostic survives the rollback.
      */
-    internal fun <T> probeLayout(block: () -> T): T {
+    internal fun <T> probeLayout(keepResourceDiagnostics: Boolean = true, block: () -> T): T {
         val decisionMark = decisions.size
         val diagnosticMark = diagnostics.size
         val paintGroupMark = nextConstructionPaintGroupId
@@ -73,13 +72,16 @@ internal class MathLayoutPass(
         try {
             return block()
         } finally {
-            val resourceDiagnostics = diagnostics
-                .subList(diagnosticMark, diagnostics.size)
-                .filter { it.isLayoutResourceLimitDiagnostic() }
-                .distinct()
+            // Arrow labels collect all measurement diagnostics themselves, then merge both
+            // labels in source order. Table probes keep just the resource failures here.
+            val resourceDiagnostics = if (keepResourceDiagnostics) {
+                diagnostics.subList(diagnosticMark, diagnostics.size)
+                    .filter { it.isLayoutResourceLimitDiagnostic() }
+                    .distinct()
+            } else emptyList()
             decisions.subList(decisionMark, decisions.size).clear()
             diagnostics.subList(diagnosticMark, diagnostics.size).clear()
-            diagnostics += resourceDiagnostics.filterNot(diagnostics::contains)
+            for (diagnostic in resourceDiagnostics) if (diagnostic !in diagnostics) diagnostics += diagnostic
             nextConstructionPaintGroupId = paintGroupMark
             taggedDisplay.rollback(taggedDisplayMark)
         }
@@ -99,72 +101,12 @@ internal class MathLayoutPass(
     internal fun mathFontForFaceOrNull(faceId: MathFaceId): OpenTypeMathFont? =
         if (faceId == glyphSource.faceId) glyphSource.mathFont else glyphSource.mathFontForOrNull(faceId)
 
-    internal fun limitsForNextConstruction(): MathResourceLimits {
-        val remaining = (resourceLimits.maximumExtenderCount - generatedExtenderCount)
-            .coerceAtLeast(0L)
-            .toInt()
-        return resourceLimits.copy(maximumExtenderCount = remaining)
-    }
-
-    internal fun consumeConstructionExtenders(
-        construction: MathVerticalConstruction,
-        range: SourceRange,
-    ): Boolean {
-        val extenderRecords = construction.assemblyValidation?.extenderCount ?: 0
-        val count = construction.extenderRepetitions.toLong() * extenderRecords.toLong()
-        return consumeExtenders(count, range)
-    }
-
-    private fun saturatingNonNegativeAdd(left: Long, right: Long): Long = when {
-        right < 0L -> Long.MAX_VALUE
-        left > Long.MAX_VALUE - right -> Long.MAX_VALUE
-        else -> left + right
-    }
-
     private fun MathDiagnostic.isLayoutResourceLimitDiagnostic(): Boolean = when (code) {
         DiagnosticCode.BreakpointCountLimitExceeded,
         DiagnosticCode.ExtenderCountLimitExceeded,
         DiagnosticCode.InvalidResolvedDimension,
         -> true
         else -> false
-    }
-
-    internal fun consumeExtenders(count: Long, range: SourceRange): Boolean {
-        val maximum = resourceLimits.maximumExtenderCount.toLong()
-        val exceedsLimit = count < 0L || count > maximum - generatedExtenderCount
-        if (exceedsLimit) {
-            diagnostics += mathResourceLimitDiagnostic(
-                code = DiagnosticCode.ExtenderCountLimitExceeded,
-                resource = "extenderCount",
-                actual = saturatingNonNegativeAdd(generatedExtenderCount, count),
-                limit = resourceLimits.maximumExtenderCount,
-                range = range,
-            )
-            return false
-        }
-        generatedExtenderCount += count
-        return true
-    }
-
-    internal fun recordConstructionFailure(failure: OpenTypeMathException, range: SourceRange) {
-        diagnostics += if (failure.diagnosticCode == DiagnosticCode.ExtenderCountLimitExceeded) {
-            mathResourceLimitDiagnostic(
-                code = failure.diagnosticCode,
-                resource = "extenderCount",
-                actual = saturatingNonNegativeAdd(
-                    generatedExtenderCount,
-                    failure.resourceActual ?: (resourceLimits.maximumExtenderCount + 1L),
-                ),
-                limit = resourceLimits.maximumExtenderCount,
-                range = range,
-            )
-        } else {
-            MathDiagnostic(
-                code = failure.diagnosticCode,
-                message = failure.message ?: "OpenType math construction exceeded its resource limit",
-                range = range,
-            )
-        }
     }
 
     internal fun measureGlyphForFace(
@@ -638,12 +580,6 @@ internal class MathLayoutPass(
         val valuePx: Float,
         val policy: String,
         val ignoredDeviceAdjustment: MathDeviceAdjustment? = null,
-    )
-
-    internal data class MeasurementLayoutNode(
-        val node: LaidNode,
-        val diagnostics: List<MathDiagnostic>,
-        val decisions: List<MathLayoutDecision>,
     )
 
     internal data class AmsmathArrowFaceEvidence(

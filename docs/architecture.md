@@ -57,7 +57,9 @@ TeX 源码
 | 文件 | 内容 |
 | --- | --- |
 | `MathLayoutEngine.kt` | 公共入口：`MathLayoutOptions`、`MathLayoutEngine`、`MathFormulaProductionPipeline` |
-| `MathLayoutPass.kt` | 单次布局的可变状态、资源计数、测量缓存与 noad 分派 |
+| `MathLayoutPass.kt` | 单次布局的可变状态、测量缓存与 noad 分派 |
+| `ExtenderBudget.kt` | 整式的伸缩构件计数和测量复用时的预算校验 |
+| `ArrowLabelMeasurements.kt` | 伸缩箭头标签的固定脚标样式测量及解释数据 |
 | `MathLayoutGeometryExtents.kt` | 盒子几何范围与 TeX clean box 度量 |
 | `MathLayoutConstants.kt` | TeX、LaTeX 与 amsmath 的排版常量 |
 | `MathLayout{Lists,Scripts,Fractions,Radicals,Delimiters,Accents,Operators,Limits,Tables,EquationTags,Boxes,TextSymbols}.kt` | 各类 noad 与构件 |
@@ -78,6 +80,7 @@ TeX 源码
 | `MathConstructionOwnership.kt` | 单个盒子内的构件绘制索引，供归属校验、颜色适配、渲染预检与重放使用 |
 | `MathReplayPreflight.kt` | 按绘制顺序检查整式和行内片段的构件归属、宿主文本与字体冲突 |
 | `MathAuthorColorAdaptation.kt` | 作者颜色在宿主主题下的适配 |
+| `BackgroundFillIndex.kt` | 按绘制顺序查询最上层背景，跳过不覆盖目标点的连续区块 |
 | `MathLayoutDebugDump.kt` | 布局结果的结构化 dump |
 
 断行与布局双向调用（方程标签与展示行在布局阶段就需要断行结果），因此留在 `layout` 包内按文件

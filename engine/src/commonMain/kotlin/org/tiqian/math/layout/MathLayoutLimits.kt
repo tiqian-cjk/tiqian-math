@@ -6,7 +6,6 @@ import org.tiqian.math.font.MeasuredMathGlyph
 import org.tiqian.math.layout.MathLayoutPass.AmsmathArrowFaceEvidence
 import org.tiqian.math.layout.MathLayoutPass.LaidNode
 import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
-import org.tiqian.math.layout.MathLayoutPass.MeasurementLayoutNode
 import org.tiqian.math.layout.MathLayoutPass.OperatorLimitsSemantics
 import org.tiqian.math.layout.MathLayoutPass.StackedLimitsPlacement
 import kotlin.math.floor
@@ -269,27 +268,29 @@ internal fun MathLayoutPass.layoutOverUnder(
     )
 }
 
-private fun MathLayoutPass.layoutForMeasurement(
-    node: MathNode,
-    style: MathStyle,
-    alphabetOverride: MathAlphabetOverride?,
-): MeasurementLayoutNode {
-    val decisionStart = decisions.size
-    val diagnosticStart = diagnostics.size
-    val constructionGroupStart = nextConstructionPaintGroupId
-    val laid = layoutNode(node, style, alphabetOverride).completedTeXMathField()
-    val measurementDecisions = decisions.subList(decisionStart, decisions.size).toList()
-    val measurementDiagnostics = diagnostics.subList(diagnosticStart, diagnostics.size).toList()
-    decisions.subList(decisionStart, decisions.size).clear()
-    diagnostics.subList(diagnosticStart, diagnostics.size).clear()
-    nextConstructionPaintGroupId = constructionGroupStart
-    return MeasurementLayoutNode(laid, measurementDiagnostics, measurementDecisions)
-}
-
 internal fun MathLayoutPass.layoutExtensibleArrow(
     node: MathExtensibleArrow,
     style: MathStyle,
     alphabetOverride: MathAlphabetOverride?,
+): LaidNode {
+    // Only nested arrows can revisit an earlier measurement. Release their evidence
+    // once the enclosing arrow has completed, even inside a long list of siblings.
+    val enclosing = arrowMeasurements
+    if (enclosing != null) return layoutArrow(node, style, alphabetOverride, enclosing)
+    val measurements = ArrowLabelMeasurements()
+    arrowMeasurements = measurements
+    try {
+        return layoutArrow(node, style, alphabetOverride, measurements)
+    } finally {
+        arrowMeasurements = null
+    }
+}
+
+private fun MathLayoutPass.layoutArrow(
+    node: MathExtensibleArrow,
+    style: MathStyle,
+    alphabetOverride: MathAlphabetOverride?,
+    measurements: ArrowLabelMeasurements,
 ): LaidNode {
     val upperStyle = style.superscript()
     val lowerStyle = style.subscript()
@@ -301,8 +302,8 @@ internal fun MathLayoutPass.layoutExtensibleArrow(
     // amsmath measures both labels in a fresh scriptstyle box, even when the arrow itself is
     // nested in Script/ScriptScript. The measurement is not painted and must not leak its
     // decisions or construction ownership into the production result.
-    val measuredUpper = layoutForMeasurement(node.above, MathStyle.Script, alphabetOverride)
-    val measuredLower = node.below?.let { layoutForMeasurement(it, MathStyle.Script, alphabetOverride) }
+    val measuredUpper = measurements.measure(this, node.above, alphabetOverride)
+    val measuredLower = node.below?.let { measurements.measure(this, it, alphabetOverride) }
     (measuredUpper.diagnostics + measuredLower?.diagnostics.orEmpty()).forEach { diagnostic ->
         if (diagnostic !in diagnostics) diagnostics += diagnostic
     }
@@ -313,8 +314,8 @@ internal fun MathLayoutPass.layoutExtensibleArrow(
     val measureLeftMu = if (node.identity == MathExtensibleArrowIdentity.Right) 5f else 9f
     val measureRightMu = if (node.identity == MathExtensibleArrowIdentity.Right) 9f else 5f
     val measuredLabelWidth = max(
-        measuredUpper.node.box.width,
-        measuredLower?.node?.box?.width ?: 0f,
+        measuredUpper.width,
+        measuredLower?.width ?: 0f,
     )
     val labelTargetWidth = measuredLabelWidth + (measureLeftMu + measureRightMu) * measurementMu
 
@@ -506,15 +507,11 @@ internal fun MathLayoutPass.layoutExtensibleArrow(
         "arrowHeadGlyphId" to headGlyph.glyphId,
         "relbarScalar" to "U+2212",
         "relbarGlyphId" to relbarGlyph.glyphId,
-        "measuredUpperWidthPx" to measuredUpper.node.box.width,
-        "measuredLowerWidthPx" to measuredLower?.node?.box?.width,
-        "measuredUpperGlyphs" to measuredUpper.node.box.glyphs.joinToString(",") {
-            "${it.glyphId}@${it.fontSizePx}:${it.advance}"
-        },
+        "measuredUpperWidthPx" to measuredUpper.width,
+        "measuredLowerWidthPx" to measuredLower?.width,
+        "measuredUpperGlyphs" to measuredUpper.glyphs,
         "measurementScriptPlacements" to
-            (measuredUpper.decisions + measuredLower?.decisions.orEmpty())
-                .filter { it.name == "OpenTypeMathScriptPlacement" }
-                .joinToString("|") { it.details.toString() },
+            (measuredUpper.scriptPlacements + measuredLower?.scriptPlacements.orEmpty()).joinToString("|"),
         "measurementMuPx" to measurementMu,
         "measurementLeftPaddingMu" to measureLeftMu,
         "measurementRightPaddingMu" to measureRightMu,
