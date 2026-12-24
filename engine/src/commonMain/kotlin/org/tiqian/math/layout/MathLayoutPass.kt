@@ -20,6 +20,8 @@ internal class MathLayoutPass(
     internal val decisions: List<MathLayoutDecision> get() = decisionLog.entries
     internal val extenders = ExtenderBudget(resourceLimits, diagnostics)
     internal var arrowMeasurements: ArrowLabelMeasurements? = null
+    internal var alignmentMeasurements: AlignmentRowMeasurements? = null
+    internal var hostTextRequests = 0L
     internal var baseFontSizePx: Float = 24f
     internal var nullDelimiterSpacePx: Float = 2.88f
     internal var scriptSpacePx: Float = DEFAULT_SCRIPT_SPACE_PT * TEX_POINT_TO_PX

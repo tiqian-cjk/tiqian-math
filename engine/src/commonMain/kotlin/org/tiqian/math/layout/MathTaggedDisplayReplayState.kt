@@ -23,6 +23,7 @@ internal class MathTaggedDisplayReplayState {
     var completionExpected: Boolean = false
         private set
     private val pendingPinnedClauses = mutableListOf<MathPinnedClauseReplay>()
+    val hasPendingClauses: Boolean get() = pendingPinnedClauses.isNotEmpty()
 
     fun expectCompletion(expected: Boolean) {
         completionExpected = expected

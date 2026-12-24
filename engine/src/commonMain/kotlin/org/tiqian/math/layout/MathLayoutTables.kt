@@ -43,10 +43,10 @@ internal fun MathLayoutPass.layoutTable(
         val row = node.rows.single()
         if (viewport != null && row.cells.isNotEmpty()) {
             val joined = MathList(
-                children = row.cells.flatMap { it.body.children },
+                children = row.cells.singleOrNull()?.body?.children ?: row.cells.flatMap { it.body.children },
                 range = node.range,
             )
-            val overwide = probeLayout {
+            val overwide = measureAlignmentRow(node, style, alphabetOverride) {
                 layoutList(joined, style, alphabetOverride)
                     .laid.box.visualWidth > viewport + DISPLAY_GEOMETRY_EPSILON_PX
             }

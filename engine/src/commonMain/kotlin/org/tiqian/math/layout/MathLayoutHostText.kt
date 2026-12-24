@@ -115,6 +115,7 @@ internal fun MathLayoutPass.layoutTextSegments(
                 )
                 return@forEach
             }
+            hostTextRequests++
             when (val result = provider.shapeTextAtom(
                 MathTextRunRequest(
                     text = segment.text,
