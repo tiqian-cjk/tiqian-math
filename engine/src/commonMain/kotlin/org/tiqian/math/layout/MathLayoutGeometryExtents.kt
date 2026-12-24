@@ -132,8 +132,8 @@ internal fun MathLayoutPass.geometryExtents(
             glyphBottom = maxOf(glyphBottom, placement.inkBounds.bottom)
         }
 
-        // A completed radicand already owns its clean metrics. Only its painted
-        // union needs recomputing after projecting the outlines.
+        // Completed radicands and table bodies already own their clean metrics.
+        // Only the painted union needs recomputing in the parent coordinates.
         if (completedMetrics != null) {
             hasGlyph = true
             return@forEach

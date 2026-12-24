@@ -301,18 +301,16 @@ internal fun MathLayoutPass.layoutTable(
     }
     placeHorizontalRules(node.rows.size)
     val bodyBottom = bodyTop + bodyHeight
-    val paintedBody = geometryExtents(
+    // Cell layout has already measured each glyph. Translation changes the painted union,
+    // while the row extents and struts determine both logical and clean table dimensions.
+    val axisCenteredBodyBox = geometryExtents(
         bodyWidth,
         glyphs,
         rules,
         node.range,
         paintGroups,
         hostTextRuns,
-    )
-    val axisCenteredBodyBox = paintedBody.copy(
-        ascent = (-bodyTop).coerceAtLeast(0f),
-        descent = bodyBottom.coerceAtLeast(0f),
-        texCleanBoxMetrics = MathTeXCleanBoxMetrics(
+        completedMetrics = MathTeXCleanBoxMetrics(
             ascent = (-bodyTop).coerceAtLeast(0f),
             descent = bodyBottom.coerceAtLeast(0f),
             policy = MathTeXCleanBoxPolicy.CompletedLayoutBox,
