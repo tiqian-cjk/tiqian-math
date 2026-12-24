@@ -1,6 +1,5 @@
 package org.tiqian.math.layout
 
-import org.tiqian.math.core.MathAtomClass
 import org.tiqian.math.core.MathBrokenLayout
 import org.tiqian.math.core.MathBrokenLine
 import org.tiqian.math.core.MathContinuationAlignment
@@ -87,9 +86,9 @@ internal fun resolveResponsiveDisplayBreak(
             diagnostic = diagnostic,
         )
     }
-    val anchor = ResponsiveAnchorMeasure()
-    val boundaries = responsiveBoundaries(fragments, anchor::append)
-    val anchorRequest = anchor.request()
+    val boundaries = responsiveBoundaries(fragments)
+    val widths = responsiveRangeWidths(fragments, boundaries, maxWidthPx)
+    val anchorRequest = widths?.naturalAnchor ?: ResponsiveAnchorRequest.None
     val alignment = anchorRequest.alignment
     val requestedAnchorWithinBlock = anchorRequest.anchorPx.coerceAtLeast(0f)
     val plan = selectResponsiveLines(
@@ -98,6 +97,7 @@ internal fun resolveResponsiveDisplayBreak(
         maxWidthPx = maxWidthPx,
         requestedAnchorWithinBlock = requestedAnchorWithinBlock.takeUnless { alignment == MathContinuationAlignment.None },
         defaultContinuationIndentPx = defaultContinuationIndentPx,
+        rangeWidths = widths,
     )
     val selected = plan.selection
     val continuationAnchorWithinBlock = plan.resolvedIndentPx
@@ -248,56 +248,6 @@ internal fun responsiveLineSourceRanges(
 
 internal fun responsiveContinuationBreakKinds(broken: MathBrokenLayout): String =
     broken.lines.drop(1).joinToString(",") { checkNotNull(it.breakKind).name }
-
-/*
- * The anchor is measured on the unbroken line, before breaks are chosen. This is safe without a
- * post-break reconciliation: any anchor whose continuation cannot fit at its offset is rejected
- * by the indent-induced-overflow check, and an anchor beyond the first line's own end implies the
- * anchored continuations extend the block past that edge themselves, so the shared painted-edge
- * alignment they establish remains visually meaningful.
- */
-private data class ResponsiveAnchorRequest(
-    val alignment: MathContinuationAlignment,
-    val anchorPx: Float,
-    val anchorFragmentIndex: Int,
-) {
-    companion object {
-        val None = ResponsiveAnchorRequest(MathContinuationAlignment.None, 0f, -1)
-    }
-}
-
-private class ResponsiveAnchorMeasure {
-    private val measure = LineMeasure()
-    private var relationIndex = -1
-    private var relationLeft = 0f
-    private var binaryIndex = -1
-    private var binaryLeft = 0f
-
-    fun append(index: Int, fragment: MathInlineFragment) {
-        val x = measure.append(fragment, fragment.trailingGlue.naturalPx)
-        if (fragment.atomClass == MathAtomClass.Relation && relationIndex == -1) {
-            relationIndex = index
-            relationLeft = x + fragment.box.inkBounds.left
-        }
-        if (fragment.atomClass == MathAtomClass.Binary && binaryIndex == -1) {
-            binaryIndex = index
-            binaryLeft = x + fragment.box.inkBounds.left
-        }
-    }
-
-    fun request(): ResponsiveAnchorRequest {
-        // The final left edge includes later overhangs, even after the first operator.
-        val relationAnchor = relationLeft - measure.visualLeft
-        if (relationIndex > 0 && relationAnchor >= 0f) {
-            return ResponsiveAnchorRequest(MathContinuationAlignment.FirstRelation, relationAnchor, relationIndex)
-        }
-        val binaryAnchor = binaryLeft - measure.visualLeft
-        if (binaryIndex > 0 && binaryAnchor >= 0f) {
-            return ResponsiveAnchorRequest(MathContinuationAlignment.FirstBinaryOperator, binaryAnchor, binaryIndex)
-        }
-        return ResponsiveAnchorRequest.None
-    }
-}
 
 // DisplayRowJot: TeX opens display rows up by \jot (3pt at 10pt) beyond the ink-driven metrics;
 // without it, a fraction denominator sits directly on the next row's bracket top.

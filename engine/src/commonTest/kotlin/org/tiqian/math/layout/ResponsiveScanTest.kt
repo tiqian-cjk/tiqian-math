@@ -8,22 +8,26 @@ class ResponsiveScanTest {
     @Test
     fun boundaryDiscoveryVisitsEachFragmentOnceIncludingTheFirst() {
         val source = List(160) { fragment(it, 5f) }
+        val order = mutableListOf<Int>()
         val items = object : AbstractList<MathInlineFragment>() {
             var reads = 0
             override val size get() = source.size
             override fun get(index: Int): MathInlineFragment {
+                order.add(index)
                 reads++
                 return source[index]
             }
         }
-        val order = mutableListOf<Int>()
-        val boundaries = responsiveBoundaries(items) { i, item ->
-            assertEquals(i, item.index)
-            order.add(i)
-        }
+        val boundaries = responsiveBoundaries(items)
         assertEquals(source.indices.toList(), order)
         assertEquals(source.size, items.reads)
         assertEquals((0..source.size).toList(), boundaries.map { it.position })
+        order.clear()
+        val widths = checkNotNull(responsiveRangeWidths(items, boundaries, 10f))
+        assertEquals(source.indices.toList(), order)
+        assertEquals(MathContinuationAlignment.None, widths.naturalAnchor.alignment)
+        val ordinary = source.map { it.copy(atomClass = MathAtomClass.Ordinary) }
+        assertEquals(null, responsiveRangeWidths(ordinary, responsiveBoundaries(ordinary), 10f))
         items.reads = 0
         assertEquals(source.lastIndex, mathBreakpointCount(items, MathLineBreakPolicy.ResponsiveDisplayLeadingOperators))
         assertEquals(source.size, items.reads)

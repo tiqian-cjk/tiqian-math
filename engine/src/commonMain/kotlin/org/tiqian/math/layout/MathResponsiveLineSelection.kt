@@ -44,9 +44,8 @@ internal fun selectResponsiveLines(
     maxWidthPx: Float,
     requestedAnchorWithinBlock: Float?,
     defaultContinuationIndentPx: Float,
+    rangeWidths: ResponsiveRangeWidths? = responsiveRangeWidths(fragments, boundaries, maxWidthPx),
 ): ResponsiveLinePlan {
-    // With no interior break, placement alone determines fit and inherent overflow.
-    val rangeWidths = if (boundaries.size == 2) null else ResponsiveRangeWidths(fragments, boundaries, maxWidthPx)
     val maximumIndent = if (requestedAnchorWithinBlock == null || rangeWidths == null) {
         0f
     } else {
@@ -147,11 +146,7 @@ internal fun responsiveBreakKind(previous: MathInlineFragment, current: MathInli
         else -> previous.breakAfter?.kind?.takeIf { it == MathBreakKind.PunctuationTrailing }
     }
 
-/** Boundary discovery and the display's natural anchor share one visit to each fragment. */
-internal inline fun responsiveBoundaries(
-    fragments: List<MathInlineFragment>,
-    observe: (Int, MathInlineFragment) -> Unit = { _, _ -> },
-): List<ResponsiveBoundary> = buildList {
+internal fun responsiveBoundaries(fragments: List<MathInlineFragment>): List<ResponsiveBoundary> = buildList {
     add(ResponsiveBoundary(0, null))
     // Plain parentheses do not group in TeX, so their interior operators are top-level fragments.
     // FenceDepthScaledBreakPenalty tracks how many Opening fences are unclosed at each boundary;
@@ -161,7 +156,6 @@ internal inline fun responsiveBoundaries(
     var previous: MathInlineFragment? = null
     for (position in fragments.indices) {
         val current = fragments[position]
-        observe(position, current)
         val left = previous
         previous = current
         if (left == null) continue

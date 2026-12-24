@@ -1,6 +1,16 @@
 package org.tiqian.math.layout
 
+import org.tiqian.math.core.MathAtomClass
+import org.tiqian.math.core.MathContinuationAlignment
 import org.tiqian.math.core.MathInlineFragment
+
+/** With no interior break, placement alone determines fit. There is no continuation to anchor. */
+internal fun responsiveRangeWidths(
+    fragments: List<MathInlineFragment>,
+    boundaries: List<ResponsiveBoundary>,
+    maxWidthPx: Float,
+): ResponsiveRangeWidths? =
+    if (boundaries.size == 2) null else ResponsiveRangeWidths(fragments, boundaries, maxWidthPx)
 
 /**
  * Stream the ends of a line in order, retaining only the widths of indivisible segments
@@ -11,6 +21,7 @@ internal class ResponsiveRangeWidths(
     private val boundaries: List<ResponsiveBoundary>,
     private val maxWidthPx: Float,
 ) {
+    val naturalAnchor: ResponsiveAnchorRequest
     private val segmentMinimums = FloatArray(boundaries.lastIndex)
     private val lastOverflowEnd: Int
     private val movesForward: Boolean
@@ -21,6 +32,7 @@ internal class ResponsiveRangeWidths(
     init {
         // Adjacent ranges are disjoint. Collect the bounds while measuring them so every
         // fragment is visited once, even for a formula containing several overwide atoms.
+        val anchor = ResponsiveAnchorMeasure()
         var forward = true
         var lastOverflow = 0
         var overflowCount = 0
@@ -33,7 +45,8 @@ internal class ResponsiveRangeWidths(
             // Apply the previous glue first to exclude the segment's terminal glue.
             var shiftedX = maxWidthPx
             var previousGlue = 0f
-            measureRow(start, lastEnd = start + 1, observeStep = { fragment, advance, _ ->
+            measureRow(start, lastEnd = start + 1, observeStep = { index, fragment, advance, _ ->
+                anchor.append(index, fragment)
                 if (fragment.leadingKernPx < 0f || fragment.trailingGlue.minimumPx < 0f || advance < 0f) {
                     forward = false
                 }
@@ -50,6 +63,7 @@ internal class ResponsiveRangeWidths(
                 smallestRight = minOf(smallestRight, shiftedX)
             }
         }
+        naturalAnchor = anchor.request()
         lastOverflowEnd = lastOverflow
         movesForward = forward
         allSegmentsOverflow = forward && overflowCount == segmentMinimums.size
@@ -97,7 +111,7 @@ internal class ResponsiveRangeWidths(
         if (!allSegmentsOverflow) return null
         var advance = 0f
         var largestGlue = 0f
-        measureRow(0, boundaries.lastIndex, observeStep = { fragment, _, pen ->
+        measureRow(0, boundaries.lastIndex, observeStep = { _, fragment, _, pen ->
             advance = pen
             largestGlue = maxOf(largestGlue, fragment.trailingGlue.minimumPx)
         }) { end, minimum, natural ->
@@ -132,7 +146,7 @@ internal class ResponsiveRangeWidths(
         requiredEnd: Int = lastEnd,
         fitLimit: Float = Float.POSITIVE_INFINITY,
         canSkipOverflow: (Float) -> Boolean = { false },
-        observeStep: (MathInlineFragment, Float, Float) -> Unit = { _, _, _ -> },
+        observeStep: (Int, MathInlineFragment, Float, Float) -> Unit = { _, _, _, _ -> },
         visit: (Int, Float, Float) -> Unit,
     ) {
         var minX = 0f
@@ -163,7 +177,7 @@ internal class ResponsiveRangeWidths(
             }
             val advance = fragment.box.width + fragment.trailingItalicCorrectionPx
             minX += advance
-            observeStep(fragment, advance, minX)
+            observeStep(fragmentIndex, fragment, advance, minX)
             naturalX += advance
             if (fragmentIndex + 1 == nextPosition) {
                 // The range ending here zeroes this fragment's trailing glue, so record before
@@ -211,4 +225,54 @@ internal class ResponsiveRangeWidths(
     // Kotlin/JS arithmetic uses doubles. Match the single precision of the DP's FloatArrays
     // at fit, tie and pruning decisions, including the ink lower bound.
     private fun widthPx(value: Float): Float = Float.fromBits(value.toRawBits())
+}
+
+/*
+ * The anchor is measured on the unbroken line, before breaks are chosen. This is safe without a
+ * post-break reconciliation: any anchor whose continuation cannot fit at its offset is rejected
+ * by the indent-induced-overflow check, and an anchor beyond the first line's own end implies the
+ * anchored continuations extend the block past that edge themselves, so the shared painted-edge
+ * alignment they establish remains visually meaningful.
+ */
+internal data class ResponsiveAnchorRequest(
+    val alignment: MathContinuationAlignment,
+    val anchorPx: Float,
+    val anchorFragmentIndex: Int,
+) {
+    companion object {
+        val None = ResponsiveAnchorRequest(MathContinuationAlignment.None, 0f, -1)
+    }
+}
+
+private class ResponsiveAnchorMeasure {
+    private val measure = LineMeasure()
+    private var relationIndex = -1
+    private var relationLeft = 0f
+    private var binaryIndex = -1
+    private var binaryLeft = 0f
+
+    fun append(index: Int, fragment: MathInlineFragment) {
+        val x = measure.append(fragment, fragment.trailingGlue.naturalPx)
+        if (fragment.atomClass == MathAtomClass.Relation && relationIndex == -1) {
+            relationIndex = index
+            relationLeft = x + fragment.box.inkBounds.left
+        }
+        if (fragment.atomClass == MathAtomClass.Binary && binaryIndex == -1) {
+            binaryIndex = index
+            binaryLeft = x + fragment.box.inkBounds.left
+        }
+    }
+
+    fun request(): ResponsiveAnchorRequest {
+        // The final left edge includes later overhangs, even after the first operator.
+        val relationAnchor = relationLeft - measure.visualLeft
+        if (relationIndex > 0 && relationAnchor >= 0f) {
+            return ResponsiveAnchorRequest(MathContinuationAlignment.FirstRelation, relationAnchor, relationIndex)
+        }
+        val binaryAnchor = binaryLeft - measure.visualLeft
+        if (binaryIndex > 0 && binaryAnchor >= 0f) {
+            return ResponsiveAnchorRequest(MathContinuationAlignment.FirstBinaryOperator, binaryAnchor, binaryIndex)
+        }
+        return ResponsiveAnchorRequest.None
+    }
 }
