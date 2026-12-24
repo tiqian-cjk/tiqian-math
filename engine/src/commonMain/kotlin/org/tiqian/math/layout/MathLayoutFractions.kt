@@ -243,16 +243,8 @@ private fun MathLayoutPass.layoutFractionStack(
     val hasNullDelimiters = node.origin != MathFractionOrigin.GeneralizedChoose
     if (node.hasParentheses) {
         val stack = placeStack(contentWidth)
-        val noad = if (hasNullDelimiters) {
-            composeChildren(
-                fractionWidthWithNullDelimiters(contentWidth, node),
-                node.range,
-                listOf(LayoutChild(stack, nullDelimiterSpacePx)),
-            )
-        } else {
-            stack
-        }
-        return addFractionParentheses(noad, stack, node, style)
+        val width = if (hasNullDelimiters) fractionWidthWithNullDelimiters(contentWidth, node) else contentWidth
+        return addFractionParentheses(stack, width, node, style)
     }
     // No delimiter needs an independent stack. Horizontal insets do not affect the
     // logical child baselines, so place directly in the final noad.
@@ -264,8 +256,8 @@ private fun MathLayoutPass.layoutFractionStack(
 }
 
 private fun MathLayoutPass.addFractionParentheses(
-    fractionNoad: MathBox,
     stack: MathBox,
+    noadWidth: Float,
     node: MathFraction,
     style: MathStyle,
 ): MathBox {
@@ -365,47 +357,22 @@ private fun MathLayoutPass.addFractionParentheses(
             )
         }
         val placedConstruction = measuredConstruction?.placement
-        val rawPlacements = if (placedConstruction == null) {
-            baseRun.glyphs.map { glyph ->
-                MathGlyphPlacement(
-                    glyphId = glyph.glyphId,
-                    x = glyph.x,
-                    baselineY = glyph.baselineOffsetPx,
-                    advance = glyph.advance,
-                    inkBounds = glyph.inkBounds.translated(glyph.x, glyph.baselineOffsetPx),
-                    fontSizePx = delimiterFontSize,
-                    sourceRange = delimiterSourceRange,
-                    style = delimiterStyle,
-                    faceId = glyph.faceId,
-                    fontClass = glyph.fontClass,
-                    requestedWeight = glyph.requestedWeight,
-                    resolvedWeight = glyph.resolvedWeight,
-                    fallbackReason = glyph.fallbackReason,
-                )
-            }
-        } else {
-            placedConstruction.glyphs
-        }
+        val rawPlacements = placedConstruction?.glyphs
+            ?: baseRun.glyphs.map { it.place(delimiterSourceRange, delimiterStyle, delimiterFontSize) }
         val inkTop = rawPlacements.minOfOrNull { it.inkBounds.top } ?: 0f
         val inkBottom = rawPlacements.maxOfOrNull { it.inkBounds.bottom } ?: 0f
         val centerShift = axisY - (inkTop + inkBottom) / 2f
-        val shiftedPlacements = rawPlacements.map { placement ->
-            placement.copy(
-                baselineY = placement.baselineY + centerShift,
-                inkBounds = placement.inkBounds.translated(0f, centerShift),
-            )
-        }
         val outlineMeasurements = measuredConstruction?.components ?: listOf(baseMeasurement)
         val outlineAvailable = outlineMeasurements.isNotEmpty() &&
             outlineMeasurements.all { it.outlineCapability == MathConstructionOutlineCapability.Replayable }
-        if (generalizedChoose && !outlineAvailable && shiftedPlacements.isNotEmpty()) {
+        if (generalizedChoose && !outlineAvailable && rawPlacements.isNotEmpty()) {
             diagnostics += MathDiagnostic(
                 DiagnosticCode.MissingConstructionOutlineEvidence,
                 "The math font adapter cannot replay the $side parenthesis construction",
                 delimiterSourceRange,
             )
         }
-        val paintGroup = shiftedPlacements.takeIf { generalizedChoose && it.isNotEmpty() }?.let {
+        val paintGroup = rawPlacements.takeIf { generalizedChoose && it.isNotEmpty() }?.let {
             MathConstructionPaintGroup(
                 id = nextConstructionPaintGroupId++,
                 kind = MathConstructionPaintKind.Delimiter,
@@ -419,8 +386,12 @@ private fun MathLayoutPass.addFractionParentheses(
                 faceId = delimiterFaceId,
             )
         }
-        val placements = shiftedPlacements.map { placement ->
-            placement.copy(constructionGroupId = paintGroup?.id)
+        val placements = rawPlacements.map { placement ->
+            placement.copy(
+                baselineY = placement.baselineY + centerShift,
+                inkBounds = placement.inkBounds.translated(0f, centerShift),
+                constructionGroupId = paintGroup?.id,
+            )
         }
         val advance = placedConstruction?.width ?: baseRun.width
         val box = geometryExtents(
@@ -541,14 +512,14 @@ private fun MathLayoutPass.addFractionParentheses(
     // the right delimiter starts at leftBox.width + stack.width; ink never changes advance.
     val fractionNoadX = leftBox.width - nullDelimiterSpacePx
     val stackX = fractionNoadX + nullDelimiterSpacePx
-    val rightX = fractionNoadX + fractionNoad.width - nullDelimiterSpacePx
+    val rightX = fractionNoadX + noadWidth - nullDelimiterSpacePx
     decisionLog.record("TeXBinomialFractionNoadPacking", node.range, capacity = 14) {
         putDetail("leftDelimiterX", 0f)
         putDetail("leftDelimiterAdvancePx", leftBox.width)
         putDetail("leftNullDelimiterSpacePx", nullDelimiterSpacePx)
         putDetail("leftCancellationKernPx", -nullDelimiterSpacePx)
         putDetail("fractionNoadX", fractionNoadX)
-        putDetail("fractionNoadAdvancePx", fractionNoad.width)
+        putDetail("fractionNoadAdvancePx", noadWidth)
         putDetail("stackX", stackX)
         putDetail("stackAdvancePx", stack.width)
         putDetail("rightNullDelimiterSpacePx", nullDelimiterSpacePx)
@@ -560,6 +531,10 @@ private fun MathLayoutPass.addFractionParentheses(
     }
     return composeChildren(
         rightX + rightBox.width, node.range,
-        listOf(LayoutChild(leftBox), LayoutChild(fractionNoad, fractionNoadX), LayoutChild(rightBox, rightX)),
+        listOf(
+            LayoutChild(leftBox),
+            LayoutChild(stack, nullDelimiterSpacePx, insetX = fractionNoadX),
+            LayoutChild(rightBox, rightX),
+        ),
     )
 }
