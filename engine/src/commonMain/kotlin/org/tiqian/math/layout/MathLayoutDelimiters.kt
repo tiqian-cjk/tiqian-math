@@ -400,28 +400,17 @@ internal fun MathLayoutPass.layoutDelimiter(
             assemblyPolicy = MathVerticalAssemblyPolicy.TectonicXeTeXStretchGlue,
         )
     }
-    val componentMeasurements = construction?.components?.map { component ->
-        component to measureConstructionGlyphForFace(
-            constructionFaceId,
-            component.glyphId,
-            size,
-            style,
-            spec.range,
-        )
-    }
-    val placed = construction?.let {
-        placeVerticalConstruction(
+    val measuredConstruction = construction?.let {
+        measureAndPlaceVerticalConstruction(
             construction = it,
-            componentRuns = componentMeasurements.orEmpty().map { measurement ->
-                measurement.first to measurement.second.run
-            },
-            componentOutlineEvidences = componentMeasurements.orEmpty().map { it.second.evidence },
+            faceId = constructionFaceId,
             size = size,
             style = style,
             sourceRange = spec.range,
             centerComponentsHorizontally = false,
         )
     }
+    val placed = measuredConstruction?.placement
     val baseBox = measuredRunBox(baseRun, spec.range, style, size)
     val rawBox = if (placed == null) {
         baseBox
@@ -449,11 +438,7 @@ internal fun MathLayoutPass.layoutDelimiter(
             inkBounds = glyph.inkBounds.translated(0f, centerShift),
         )
     }
-    val outlineMeasurements = if (construction == null) {
-        listOf(baseMeasurement)
-    } else {
-        componentMeasurements.orEmpty().map { it.second }
-    }
+    val outlineMeasurements = measuredConstruction?.components ?: listOf(baseMeasurement)
     val outlineAvailable = outlineMeasurements.isNotEmpty() &&
         outlineMeasurements.all { it.outlineCapability == MathConstructionOutlineCapability.Replayable }
     if (!outlineAvailable && shiftedGlyphs.isNotEmpty()) {

@@ -138,6 +138,43 @@ class MathTextAccentDecorationTest {
     }
 
     @Test
+    fun recoverableHostMappingIsReportedOnlyAfterValidatingTheWholeRun() {
+        conformanceBackend.openLeteFace().use { face ->
+            conformanceBackend.openSingleFaceTextProvider(
+                MathFaceId("host-mapping-fixture"), conformanceBackend.loadLeteBytes(),
+            ).use { delegate ->
+                fun layout(invalidLast: Boolean) = MathLayoutEngine(
+                    face,
+                    textRunProvider = MathTextRunProvider { request ->
+                        val run = assertIs<MathTextRunProviderResult.Ready>(delegate.shapeTextAtom(request)).run
+                        val first = run.glyphs.first()
+                        val shifted = first.copy(
+                            hostTextDecision = checkNotNull(first.hostTextDecision).copy(sourceRange = SourceRange(7, 8)),
+                        )
+                        val last = run.glyphs.last()
+                        val second = if (invalidLast) last.copy(textCluster = request.text.length) else last
+                        MathTextRunProviderResult.Ready(run.copy(glyphs = listOf(shifted, second)))
+                    },
+                ).layout("\\text{ab}")
+
+                val corrected = layout(false)
+                val warning = corrected.diagnostics.single()
+                assertEquals(DiagnosticCode.InvalidHostTextRunEvidence, warning.code)
+                assertTrue(warning.message.contains("matching structured host face decision"))
+                val ranges = listOf(SourceRange(6, 7), SourceRange(7, 8))
+                assertEquals(ranges, corrected.box.glyphs.map { it.sourceRange })
+                assertEquals(ranges, corrected.box.glyphs.map { checkNotNull(it.hostTextDecision).sourceRange })
+
+                val rejected = layout(true)
+                val error = rejected.diagnostics.single()
+                assertEquals(DiagnosticCode.InvalidHostTextRunEvidence, error.code)
+                assertTrue(error.message.contains("out-of-range UTF-16 cluster"))
+                assertTrue(rejected.box.glyphs.isEmpty())
+            }
+        }
+    }
+
+    @Test
     fun embeddedTextIsOneTextShapingDomainAndPreservesSpaceAdvanceInAllStyles() = withFaces { label, face ->
         conformanceBackend.openSingleFaceTextProvider(
             MathFaceId("test-explicit-host-text"),

@@ -1,20 +1,16 @@
 package org.tiqian.math.layout
 
 import org.tiqian.math.core.*
-import org.tiqian.math.font.MathConstructionOutlineEvidence
-import org.tiqian.math.font.MathConstructionTopStroke
 import org.tiqian.math.font.MathGlyphBoundsSource
 import org.tiqian.math.font.MathOperatorGlyphRequest
 import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.opentype.MathConstructionKind
-import org.tiqian.math.font.opentype.MathGlyphComponent
 import org.tiqian.math.font.opentype.MathVerticalAssemblyPolicy
 import org.tiqian.math.font.opentype.MathVerticalConstruction
 import org.tiqian.math.font.opentype.MathVerticalConstructionRequest
 import org.tiqian.math.font.opentype.OpenTypeMathException
 import org.tiqian.math.layout.MathLayoutPass.LaidNode
 import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
-import org.tiqian.math.layout.MathLayoutPass.PlacedVerticalConstruction
 import kotlin.math.max
 
 internal fun MathLayoutPass.layoutOperatorName(
@@ -578,17 +574,7 @@ private fun MathLayoutPass.operatorConstructionBox(
     size: Float,
     faceId: MathFaceId,
 ): MathBox {
-    val componentRuns = construction.components.map { component ->
-        component to measureGlyphOutlineForFace(faceId, component.glyphId, size, style, node.commandRange)
-    }
-    val placed = placeVerticalConstruction(
-        construction = construction,
-        componentRuns = componentRuns,
-        size = size,
-        style = style,
-        sourceRange = node.commandRange,
-        centerComponentsHorizontally = false,
-    )
+    val placed = placeOperatorConstruction(construction, faceId, size, style, node.commandRange)
     decision(
         "OpenTypeOperatorConstruction",
         node.range,
@@ -613,113 +599,4 @@ private fun MathLayoutPass.operatorConstructionBox(
         "placementPolicy" to placed.placementPolicy,
     )
     return geometryExtents(placed.width, placed.glyphs, emptyList(), node.range)
-}
-
-/**
- * A vertical assembly keeps one font-space x origin for every part, as required by the
- * OpenType orthogonal alignment contract. MathML Core's bottom-to-top advance coordinate
- * is converted independently to each glyph baseline; no per-part LSB cancellation is
- * allowed. A ready-made variant retains normal baseline shaping.
- */
-internal fun MathLayoutPass.placeVerticalConstruction(
-    construction: MathVerticalConstruction,
-    componentRuns: List<Pair<MathGlyphComponent, MeasuredMathRun>>,
-    componentOutlineEvidences: List<MathConstructionOutlineEvidence>? = null,
-    size: Float,
-    style: MathStyle,
-    sourceRange: SourceRange,
-    centerComponentsHorizontally: Boolean,
-): PlacedVerticalConstruction {
-    val width = construction.orthogonalAdvancePx
-    val assembly = construction.kind == MathConstructionKind.Assembly
-    val horizontalOrigins = mutableListOf<Float>()
-    val bottomOrigins = mutableListOf<Float>()
-    val baselineOrigins = mutableListOf<Float>()
-    val topStrokeCandidates = mutableListOf<MathConstructionOutlineEvidence.Available>()
-    val placements = componentRuns.flatMapIndexed { componentIndex, (component, run) ->
-        val componentFont = run.glyphs.firstOrNull()?.faceId?.let(glyphSource::mathFontFor) ?: glyphSource.mathFont
-        val componentBottomY = -componentFont.scaleDesignUnits(component.offset, size)
-        if (assembly) bottomOrigins += componentBottomY
-        val runOriginX = when {
-            assembly -> 0f
-            centerComponentsHorizontally -> (width - run.width) / 2f
-            else -> 0f
-        }
-        val runBaselineY = if (assembly) {
-            val glyph = run.glyphs.singleOrNull()
-            if (glyph == null) 0f else componentBottomY - glyph.inkBounds.bottom
-        } else {
-            0f
-        }
-        val outlineEvidence = componentOutlineEvidences?.getOrNull(componentIndex)
-        if (outlineEvidence is MathConstructionOutlineEvidence.Available) {
-            topStrokeCandidates += outlineEvidence.copy(
-                topStroke = MathConstructionTopStroke(
-                    topPx = outlineEvidence.topStroke.topPx + runBaselineY,
-                    bottomPx = outlineEvidence.topStroke.bottomPx + runBaselineY,
-                    rightPx = outlineEvidence.topStroke.rightPx + runOriginX,
-                ),
-            )
-        }
-        run.glyphs.map { glyph ->
-            val componentX = when {
-                assembly -> glyph.x
-                centerComponentsHorizontally -> (width - run.width) / 2f + glyph.x
-                else -> glyph.x
-            }
-            val baselineY = if (assembly) {
-                componentBottomY - glyph.inkBounds.bottom
-            } else {
-                0f
-            }
-            horizontalOrigins += componentX
-            baselineOrigins += baselineY
-            MathGlyphPlacement(
-                glyphId = glyph.glyphId,
-                x = componentX,
-                baselineY = baselineY,
-                advance = glyph.advance,
-                inkBounds = glyph.inkBounds.translated(componentX, baselineY),
-                fontSizePx = size,
-                sourceRange = sourceRange,
-                style = style,
-                faceId = glyph.faceId,
-                fontClass = glyph.fontClass,
-                requestedWeight = glyph.requestedWeight,
-                resolvedWeight = glyph.resolvedWeight,
-                fallbackReason = glyph.fallbackReason,
-            )
-        }
-    }
-    val constructionInkTop = placements.minOfOrNull { it.inkBounds.top } ?: 0f
-    val constructionInkBottom = placements.maxOfOrNull { it.inkBounds.bottom } ?: 0f
-    val allOutlineEvidenceAvailable = componentOutlineEvidences != null &&
-        componentOutlineEvidences.size == componentRuns.size &&
-        componentOutlineEvidences.all { it is MathConstructionOutlineEvidence.Available }
-    val topStrokeEvidence = if (allOutlineEvidenceAvailable) {
-        topStrokeCandidates.minByOrNull { it.topStroke.topPx }
-    } else {
-        null
-    }
-    val outlineEvidenceFailure = componentOutlineEvidences
-        ?.filterIsInstance<MathConstructionOutlineEvidence.Unavailable>()
-        ?.firstOrNull()
-        ?.reason
-    return PlacedVerticalConstruction(
-        width = width,
-        glyphs = placements,
-        boxAscentPx = (-constructionInkTop).coerceAtLeast(0f),
-        boxDescentPx = constructionInkBottom.coerceAtLeast(0f),
-        topStrokeEvidence = topStrokeEvidence,
-        outlineEvidenceFailure = outlineEvidenceFailure,
-        componentHorizontalOriginsPx = horizontalOrigins,
-        componentBottomOriginsPx = bottomOrigins,
-        componentBaselineOriginsPx = baselineOrigins,
-        placementOrigin = if (assembly) "shared-font-x/bottom" else "normal-glyph-baseline",
-        placementPolicy = if (assembly) {
-            "MathMLCore5.3.1SharedFontOriginBottom"
-        } else {
-            "NormalGlyphShaping"
-        },
-    )
 }

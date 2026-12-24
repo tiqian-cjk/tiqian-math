@@ -176,31 +176,18 @@ internal fun MathLayoutPass.layoutRadical(
             MathVerticalAssemblyPolicy.TectonicXeTeXStretchGlue)
     }
     val baseGlyphCoversTarget = construction?.kind == MathConstructionKind.BaseGlyph
-    val constructionMeasurements = construction?.components?.map { component ->
-        component to measureConstructionGlyphForFace(
-            constructionFaceId,
-            component.glyphId,
-            size,
-            style,
-            node.commandRange,
-        )
-    }
-    val constructionRuns = constructionMeasurements?.map { (component, measurement) ->
-        component to measurement.run
-    }
-    val placedConstruction = if (construction == null || constructionRuns == null) {
-        null
-    } else {
-        placeVerticalConstruction(
-            construction = construction,
-            componentRuns = constructionRuns,
-            componentOutlineEvidences = constructionMeasurements.map { it.second.evidence },
+    val measuredConstruction = construction?.let {
+        measureAndPlaceVerticalConstruction(
+            construction = it,
+            faceId = constructionFaceId,
             size = size,
             style = style,
             sourceRange = node.commandRange,
             centerComponentsHorizontally = false,
         )
     }
+    val placedConstruction = measuredConstruction?.placement
+    val constructionMeasurements = measuredConstruction?.components
     val assemblyValidation = construction?.assemblyValidation
         ?: baseGlyphId?.let(constructionMathFont::verticalAssemblyValidation)
     val assemblyTable = baseGlyphId?.let {
@@ -228,22 +215,18 @@ internal fun MathLayoutPass.layoutRadical(
         // separate; the latter anchors the radical's top stroke to the rule top.
         MathConstructionKind.Assembly -> placedConstruction!!.boxAscentPx
         MathConstructionKind.BaseGlyph,
-        MathConstructionKind.Variant -> constructionRuns!!.single().second.ascent
+        MathConstructionKind.Variant -> constructionMeasurements!!.single().run.ascent
         null -> baseRun.ascent
     }
     val radicalGlyphDescent = when (construction?.kind) {
         MathConstructionKind.Assembly -> placedConstruction!!.boxDescentPx
         MathConstructionKind.BaseGlyph,
-        MathConstructionKind.Variant -> constructionRuns!!.single().second.descent
+        MathConstructionKind.Variant -> constructionMeasurements!!.single().run.descent
         null -> baseRun.descent
     }
     val radicalGlyphBlockSize = radicalGlyphAscent + radicalGlyphDescent
-    val radicalBoundsSources = when (construction?.kind) {
-        MathConstructionKind.Assembly -> constructionRuns.orEmpty().map { it.second.boundsSource }.distinct()
-        MathConstructionKind.BaseGlyph,
-        MathConstructionKind.Variant -> listOf(constructionRuns!!.single().second.boundsSource)
-        null -> listOf(baseRun.boundsSource)
-    }
+    val componentBoundsSources = constructionMeasurements?.map { it.run.boundsSource }?.distinct()
+    val radicalBoundsSources = componentBoundsSources ?: listOf(baseRun.boundsSource)
     val allRadicalBoundsAreOutline = radicalBoundsSources.isNotEmpty() &&
         radicalBoundsSources.all { it == MathGlyphBoundsSource.Outline }
     val radicalLogicalAdvancePolicy = if (construction?.kind == MathConstructionKind.Assembly) {
@@ -495,9 +478,9 @@ internal fun MathLayoutPass.layoutRadical(
         "radicandLogicalHeightPx" to radicand.height,
         "baseGlyphHeightPx" to baseGlyphHeight,
         "baseGlyphBoundsSource" to baseRun.boundsSource,
-        "componentBoundsSources" to constructionRuns?.map { it.second.boundsSource }?.distinct(),
+        "componentBoundsSources" to componentBoundsSources,
         "baseOutlineEvidence" to baseMeasurement.evidence.evidenceLabel(),
-        "componentOutlineEvidences" to constructionMeasurements?.map { it.second.evidence.evidenceLabel() },
+        "componentOutlineEvidences" to constructionMeasurements?.map { it.evidence.evidenceLabel() },
         "baseGlyphCoversTarget" to baseGlyphCoversTarget,
         "targetHeightPx" to targetHeight,
         "achievedAdvancePx" to achievedAdvance,

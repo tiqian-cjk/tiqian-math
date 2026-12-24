@@ -10,6 +10,7 @@ import org.tiqian.math.font.MathTextRunRequest
 import org.tiqian.math.font.MeasuredMathGlyph
 import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.restrictedStandaloneTextCapabilityIssue
+import org.tiqian.math.font.utf16ClusterEnds
 import kotlin.math.max
 
 /** Explicit standalone/provider-test adapter. It owns one host-selected text face, not fallback. */
@@ -68,26 +69,31 @@ class SkiaMathTextRunProvider private constructor(
                 )
                 val ids = collector.ids.toShortArray()
                 val widths = font.getWidths(ids)
-                val fallbackBounds = font.getBounds(ids)
-                val clusterBoundaries = collector.clusters.toCollection(hashSetOf(request.text.length)).sorted()
+                val clusterEnds = utf16ClusterEnds(ids.size, request.text.length) { collector.clusters[it] }
+                // One shaper call uses a single typeface and size. Share only the local ink
+                // bounds, never a native path or the glyph's source and position evidence.
+                val inkById = HashMap<Short, MathRect>()
+                var fallbackBounds: Array<Rect>? = null
                 val glyphs = ids.indices.map { index ->
-                    val bounds = font.getPath(ids[index])?.use { if (it.isEmpty) null else it.computeTightBounds() }
-                        ?: fallbackBounds[index]
-                    val cluster = collector.clusters[index]
-                    val nextCluster = clusterBoundaries.getOrElse(clusterBoundaries.binarySearch(cluster) + 1) {
-                        request.text.length
+                    val id = ids[index]
+                    val inkBounds = inkById.getOrPut(id) {
+                        val bounds = font.getPath(id)?.use { if (it.isEmpty) null else it.computeTightBounds() }
+                            ?: (fallbackBounds ?: font.getBounds(ids).also { fallbackBounds = it })[index]
+                        MathRect(bounds.left, bounds.top, bounds.right, bounds.bottom)
                     }
+                    val cluster = collector.clusters[index]
+                    val nextCluster = clusterEnds[index]
                     val clusterRange = SourceRange(cluster, nextCluster)
                     val sourceRange = SourceRange(
                         request.sourceRange.start + cluster,
                         request.sourceRange.start + nextCluster,
                     )
                     MeasuredMathGlyph(
-                        glyphId = ids[index].toUShort(),
+                        glyphId = id.toUShort(),
                         x = collector.x[index],
                         baselineOffsetPx = collector.y[index],
                         advance = widths[index],
-                        inkBounds = MathRect(bounds.left, bounds.top, bounds.right, bounds.bottom),
+                        inkBounds = inkBounds,
                         textCluster = cluster,
                         faceId = faceId,
                         fontClass = null,

@@ -1,8 +1,6 @@
 package org.tiqian.math.layout
 
 import org.tiqian.math.core.*
-import org.tiqian.math.font.MathConstructionOutlineEvidence
-import org.tiqian.math.font.MathConstructionOutlineUnavailableReason
 import org.tiqian.math.font.MathFontFace
 import org.tiqian.math.font.MathGlyphBoundsSource
 import org.tiqian.math.font.MathTextRunProvider
@@ -88,6 +86,7 @@ internal class MathLayoutPass(
     }
     internal var nextConstructionPaintGroupId: Int = 1
     private val outlineGlyphMeasurements = mutableMapOf<OutlineGlyphMeasurementKey, MeasuredMathRun>()
+    internal val symbolDecisions = SymbolResolutionDecisions()
     internal val atomSpacings = HashMap<AtomSpacingKey, AtomSpacing>(4)
 
     /**
@@ -526,7 +525,10 @@ internal class MathLayoutPass(
     }
 
     internal fun decision(name: String, range: SourceRange, vararg details: Pair<String, Any?>) {
-        decisions += MathLayoutDecision(name, range, details.associate { it.first to it.second.toString() })
+        val fields = buildMap(details.size) {
+            for ((key, value) in details) put(key, value.toString())
+        }
+        decisions += MathLayoutDecision(name, range, fields)
     }
 
     internal data class LaidNode(
@@ -607,20 +609,6 @@ internal class MathLayoutPass(
         val requestedExtentPx: Float? = null,
         val vcenterAscentPx: Float? = null,
         val vcenterDescentPx: Float? = null,
-    )
-
-    internal data class PlacedVerticalConstruction(
-        val width: Float,
-        val glyphs: List<MathGlyphPlacement>,
-        val boxAscentPx: Float,
-        val boxDescentPx: Float,
-        val topStrokeEvidence: MathConstructionOutlineEvidence.Available?,
-        val outlineEvidenceFailure: MathConstructionOutlineUnavailableReason?,
-        val componentHorizontalOriginsPx: List<Float>,
-        val componentBottomOriginsPx: List<Float>,
-        val componentBaselineOriginsPx: List<Float>,
-        val placementOrigin: String,
-        val placementPolicy: String,
     )
 
     internal data class HorizontalItem(

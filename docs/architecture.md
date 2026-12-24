@@ -47,6 +47,9 @@ TeX 源码
 
 `MathLayoutResult` 是唯一的几何真值。前端只重放其中的字形与规则，不重新排版、不补偏移。
 
+解析器在 `MathDisplayNormalization.kt` 统一处理显式换行、盒内标签提升和环境位置诊断。
+宏展开与语法解析分别按次复用重复的错误消息，每张表最多 64 项。诊断条数、顺序和源码范围按出现位置记录。
+
 同一公式要适配多个宽度时，`MathFormulaCapabilityEngine.prepare(source)` 返回绑定当前引擎的
 解析结果。调用 `evaluate(options)` 时先检查解析诊断，再按本次参数布局并预检。Compose 按源码与引擎
 在当前组合中复用准备结果，宽度和字号等约束变化会触发重新求值。单次调用仍可用 `evaluate(source, options)`。
@@ -58,6 +61,9 @@ TeX 源码
 | --- | --- |
 | `MathLayoutEngine.kt` | 公共入口：`MathLayoutOptions`、`MathLayoutEngine`、`MathFormulaProductionPipeline` |
 | `MathLayoutPass.kt` | 单次布局的可变状态、测量缓存与 noad 分派 |
+| `SymbolResolutionDecisions.kt` | 单次布局内复用符号选择的只读说明。每个符号仍独立解析字形并记录源码范围 |
+| `MathLayoutHostText.kt` | 宿主文本请求、证据校验、文字盒与字形放置 |
+| `MathLayoutVerticalConstructions.kt` | 竖向构件的部件测量、放置与顶部笔画证据 |
 | `ExtenderBudget.kt` | 整式的伸缩构件计数和测量复用时的预算校验 |
 | `ArrowLabelMeasurements.kt` | 伸缩箭头标签的固定脚标样式测量及解释数据 |
 | `MathLayoutGeometryExtents.kt` | 盒子几何范围与 TeX clean box 度量 |
@@ -130,9 +136,16 @@ Android 和 Skia 都用 `MathLayoutResult.inspectReplayBoxes` 先完成每个盒
 `MathFontFace.resolveSymbols` 的默认实现统一完成批量符号校验、后端码点选择和源码区间映射。
 平台通过 `shape` 返回字形及 UTF-16 偏移，补充平面字符的两个码元都映射到同一个请求区间。
 
+宿主文本与 Skia 文字适配器通过 `utf16ClusterEnds` 计算每个字形对应的下一个不同 UTF-16 偏移。
+正序或逆序时线性扫描，混排时按逻辑偏移排序。多个字形可以共享同一段源码。
+
 平台层负责字体加载、shaping、字形度量、轮廓与绘制。TeX 样式、noad 间距、上下标位置、构件
 选择与断行属于内核；平台缺少某项证据时返回具名的 unavailable 原因，由内核转成诊断，平台不得
 自行补偿。
+
+竖向构件在同一次组装内按字形编号复用测量，放置坐标和伸缩件预算仍逐件计算。
+Android 和 Skia 各为每个字体实例缓存至多 512 项轮廓探测结果，键包含字形编号、字号和横向偏移的精确值。
+顶部笔画证据和轮廓回放能力各自保留。缓存不持有原生路径，随字体关闭而释放。
 
 Skia 端按字体和字形缓存以 em 表示的紧致轮廓边界，按请求字号缩放，供 TeX clean box 与构件测量使用。
 普通绘制还要覆盖抗锯齿像素。非空轮廓沿用 [Skia CoreText 的覆盖规则](https://skia.googlesource.com/skia/+/refs/heads/main/src/ports/SkScalerContext_mac_ct.cpp#362)，

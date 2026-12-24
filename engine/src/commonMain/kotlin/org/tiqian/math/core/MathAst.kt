@@ -431,13 +431,11 @@ data class MathText(
     override val range: SourceRange,
     val origin: MathTextOrigin = MathTextOrigin.TextCommand,
 ) : MathNode {
-    val text: String get() = segments.joinToString("") { it.text }
+    val text: String get() = segments.singleOrNull()?.text ?: segments.joinToString("") { it.text }
 
     /** Single fullwidth clause separator rendered as host text; see [isCjkClauseSeparatorScalar]. */
     val isCjkClauseSeparator: Boolean
-        get() = origin == MathTextOrigin.ImplicitCjk &&
-            text.length == 1 &&
-            text[0].code.isCjkClauseSeparatorScalar()
+        get() = origin == MathTextOrigin.ImplicitCjk && text.singleOrNull()?.code?.isCjkClauseSeparatorScalar() == true
 }
 
 enum class MathTextOrigin { TextCommand, ImplicitCjk, EquationTag }

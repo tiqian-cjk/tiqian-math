@@ -359,28 +359,17 @@ private fun MathLayoutPass.addFractionParentheses(
         val delimiterMathFont = mathFontForFace(delimiterFaceId)
         val assemblyValidation = construction?.assemblyValidation
             ?: baseGlyphId?.let(delimiterMathFont::verticalAssemblyValidation)
-        val componentMeasurements = construction?.components?.map { component ->
-            component to measureConstructionGlyphForFace(
-                delimiterFaceId,
-                component.glyphId,
-                delimiterFontSize,
-                delimiterStyle,
-                delimiterSourceRange,
-            )
-        }
-        val placedConstruction = construction?.let {
-            placeVerticalConstruction(
+        val measuredConstruction = construction?.let {
+            measureAndPlaceVerticalConstruction(
                 construction = it,
-                componentRuns = componentMeasurements.orEmpty().map { measurement ->
-                    measurement.first to measurement.second.run
-                },
-                componentOutlineEvidences = componentMeasurements.orEmpty().map { it.second.evidence },
+                faceId = delimiterFaceId,
                 size = delimiterFontSize,
                 style = delimiterStyle,
                 sourceRange = delimiterSourceRange,
                 centerComponentsHorizontally = true,
             )
         }
+        val placedConstruction = measuredConstruction?.placement
         val rawPlacements = if (placedConstruction == null) {
             baseRun.glyphs.map { glyph ->
                 MathGlyphPlacement(
@@ -411,11 +400,7 @@ private fun MathLayoutPass.addFractionParentheses(
                 inkBounds = placement.inkBounds.translated(0f, centerShift),
             )
         }
-        val outlineMeasurements = if (construction == null) {
-            listOf(baseMeasurement)
-        } else {
-            componentMeasurements.orEmpty().map { it.second }
-        }
+        val outlineMeasurements = measuredConstruction?.components ?: listOf(baseMeasurement)
         val outlineAvailable = outlineMeasurements.isNotEmpty() &&
             outlineMeasurements.all { it.outlineCapability == MathConstructionOutlineCapability.Replayable }
         if (generalizedChoose && !outlineAvailable && shiftedPlacements.isNotEmpty()) {
@@ -497,8 +482,7 @@ private fun MathLayoutPass.addFractionParentheses(
                 "InnerTextStyleVarDelimiterAxis"
             },
             "axisY" to axisY,
-            "boundsSource" to (componentMeasurements?.joinToString(",") { it.second.run.boundsSource.toString() }
-                ?: baseRun.boundsSource.toString()),
+            "boundsSource" to outlineMeasurements.joinToString(",") { it.run.boundsSource.toString() },
             "outlineEvidenceAvailable" to outlineAvailable,
             "constructionPaintGroupId" to paintGroup?.id,
             "delimitedSubFormulaMinHeightUsed" to delimitedSubFormulaMinHeightUsed,

@@ -56,10 +56,15 @@ private fun buildMathLayoutDebugDump(
             "logical=${lineMetrics.logicalAscentPx}/${lineMetrics.logicalDescentPx}",
     )
     result.decisions.forEach { decision ->
-        appendLine(
-            "decision ${decision.name} range=${decision.range.start}..${decision.range.endExclusive} " +
-                decision.details.entries.joinToString(" ") { "${it.key}=${it.value}" },
-        )
+        append("decision ").append(decision.name).append(" range=")
+            .append(decision.range.start).append("..").append(decision.range.endExclusive).append(' ')
+        var first = true
+        for ((key, value) in decision.details) {
+            if (!first) append(' ')
+            append(key).append('=').append(value)
+            first = false
+        }
+        appendLine()
     }
     box.glyphs.forEachIndexed { index, glyph ->
         appendLine(
