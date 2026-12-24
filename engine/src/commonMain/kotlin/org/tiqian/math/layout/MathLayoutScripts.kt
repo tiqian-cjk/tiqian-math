@@ -28,9 +28,6 @@ internal fun MathLayoutPass.layoutScriptsWithBase(
     )
     val standardSubscriptShift = scale(constants.subscriptShiftDown, style)
     val appliesBaselineDrop = base.scriptBaseKind != ScriptBaseKind.Character
-    val basePaintedMetrics = base.box.sideScriptVerticalMetrics()
-    val superscriptPaintedMetrics = superscript?.box?.sideScriptVerticalMetrics()
-    val subscriptPaintedMetrics = subscript?.box?.sideScriptVerticalMetrics()
     val baseVerticalMetrics = base.box.texCleanSideScriptVerticalMetrics()
     val superscriptVerticalMetrics = superscript?.box?.texCleanSideScriptVerticalMetrics()
     val subscriptVerticalMetrics = subscript?.box?.texCleanSideScriptVerticalMetrics()
@@ -77,91 +74,88 @@ internal fun MathLayoutPass.layoutScriptsWithBase(
     val upper = superscript?.box
     val lower = subscript?.box
     val width = horizontalPlacement.logicalWidthPx
-    decisionLog.scriptPlacement(
-        node.range,
-        "style" to style,
-        "superscriptStyle" to superscript?.style,
-        "subscriptStyle" to subscript?.style,
-        "superscriptShiftPx" to superscriptShift,
-        "subscriptShiftPx" to subscriptShift,
-        "superscriptKernPx" to superscriptKern,
-        "subscriptKernPx" to subscriptKern,
-        "horizontalPlacementPolicy" to horizontalPlacement.policy,
-        "baseOriginalLogicalWidthPx" to horizontalPlacement.originalBaseWidthPx,
-        "superscriptLogicalWidthPx" to superscriptFieldWidth,
-        "subscriptLogicalWidthPx" to subscriptFieldWidth,
-        "superscriptTerminalItalicCorrectionPx" to superscript?.italicCorrectionPx?.coerceAtLeast(0f),
-        "subscriptTerminalItalicCorrectionPx" to subscript?.italicCorrectionPx?.coerceAtLeast(0f),
-        "childLogicalAdvancePolicy" to "XeTeXCleanScriptFieldIncludingTerminalItalicCorrection",
-        "italicCorrectionDeltaPx" to horizontalPlacement.italicCorrectionDeltaPx,
-        "operatorWidthReductionPx" to horizontalPlacement.operatorWidthReductionPx,
-        "nucleusLogicalWidthPx" to horizontalPlacement.nucleusLogicalWidthPx,
-        "superscriptItalicDeltaPx" to horizontalPlacement.superscriptItalicDeltaPx,
-        "superscriptXPx" to superscriptX,
-        "subscriptXPx" to subscriptX,
-        "logicalWidthPx" to width,
-        "spaceAfterScriptPx" to spaceAfterScript,
-        "spaceAfterScriptPolicy" to scriptSpacePolicy,
-        "baseKind" to base.scriptBaseKind,
-        "superscriptKind" to superscript?.scriptBaseKind,
-        "subscriptKind" to subscript?.scriptBaseKind,
-        "baselineDropApplied" to appliesBaselineDrop,
-        "verticalPlacementMetricPolicy" to
-            "XeTeXNativeGlyphOutlineOrCompletedChildBoxForOrdinarySideScripts",
-        "logicalReservePolicy" to "ExactOutlinePlacementWithCompletedChildBoxes",
-        "baseLogicalAscentPx" to baseVerticalMetrics.logicalAscentPx,
-        "baseLogicalDescentPx" to baseVerticalMetrics.logicalDescentPx,
-        "baseInkTopPx" to baseVerticalMetrics.inkTopPx,
-        "baseInkBottomPx" to baseVerticalMetrics.inkBottomPx,
-        "baseInkAscentPx" to baseVerticalMetrics.inkAscentPx,
-        "baseInkDescentPx" to baseVerticalMetrics.inkDescentPx,
-        "basePaintedInkTopPx" to basePaintedMetrics.inkTopPx,
-        "basePaintedInkBottomPx" to basePaintedMetrics.inkBottomPx,
-        "superscriptLogicalAscentPx" to superscriptVerticalMetrics?.logicalAscentPx,
-        "superscriptLogicalDescentPx" to superscriptVerticalMetrics?.logicalDescentPx,
-        "superscriptInkTopPx" to superscriptVerticalMetrics?.inkTopPx,
-        "superscriptInkBottomPx" to superscriptVerticalMetrics?.inkBottomPx,
-        "superscriptInkAscentPx" to superscriptVerticalMetrics?.inkAscentPx,
-        "superscriptInkDescentPx" to superscriptVerticalMetrics?.inkDescentPx,
-        "superscriptPaintedInkTopPx" to superscriptPaintedMetrics?.inkTopPx,
-        "superscriptPaintedInkBottomPx" to superscriptPaintedMetrics?.inkBottomPx,
-        "subscriptLogicalAscentPx" to subscriptVerticalMetrics?.logicalAscentPx,
-        "subscriptLogicalDescentPx" to subscriptVerticalMetrics?.logicalDescentPx,
-        "subscriptInkTopPx" to subscriptVerticalMetrics?.inkTopPx,
-        "subscriptInkBottomPx" to subscriptVerticalMetrics?.inkBottomPx,
-        "subscriptInkAscentPx" to subscriptVerticalMetrics?.inkAscentPx,
-        "subscriptInkDescentPx" to subscriptVerticalMetrics?.inkDescentPx,
-        "subscriptPaintedInkTopPx" to subscriptPaintedMetrics?.inkTopPx,
-        "subscriptPaintedInkBottomPx" to subscriptPaintedMetrics?.inkBottomPx,
-        "standardSuperscriptShiftUpPx" to standardSuperscriptShift,
-        "standardSubscriptShiftDownPx" to standardSubscriptShift,
-        "superscriptBottomMinPx" to verticalConstraints.superscriptBottomMinPx,
-        "superscriptBaselineDropMaxPx" to verticalConstraints.superscriptBaselineDropMaxPx,
-        "superscriptBaselineDropStyle" to style.superscript(),
-        "subscriptTopMaxPx" to verticalConstraints.subscriptTopMaxPx,
-        "subscriptBaselineDropMinPx" to verticalConstraints.subscriptBaselineDropMinPx,
-        "subscriptBaselineDropStyle" to style.subscript(),
-        "subSuperscriptGapMinPx" to verticalConstraints.subSuperscriptGapMinPx,
-        "superscriptBottomMaxWithSubscriptPx" to
-            verticalConstraints.superscriptBottomMaxWithSubscriptPx,
-        "superscriptShiftBeforePairGapPx" to verticalPlacement.superscriptShiftBeforePairGapPx,
-        "subscriptShiftBeforePairGapPx" to verticalPlacement.subscriptShiftBeforePairGapPx,
-        "pairGapBeforeAdjustmentPx" to verticalPlacement.pairGapBeforeAdjustmentPx,
-        "pairGapDeficitPx" to verticalPlacement.pairGapDeficitPx,
-        "superscriptPairGapMovePx" to verticalPlacement.superscriptPairGapMovePx,
-        "subscriptPairGapMovePx" to verticalPlacement.subscriptPairGapMovePx,
-        "finalInkGapPx" to verticalPlacement.finalInkGapPx,
-        "superscriptInkBottomAfterShiftPx" to superscriptVerticalMetrics?.let {
+    decisionLog.scriptPlacement(node.range, capacity = 76) {
+        putDetail("style", style)
+        putDetail("superscriptStyle", superscript?.style)
+        putDetail("subscriptStyle", subscript?.style)
+        putDetail("superscriptShiftPx", superscriptShift)
+        putDetail("subscriptShiftPx", subscriptShift)
+        putDetail("superscriptKernPx", superscriptKern)
+        putDetail("subscriptKernPx", subscriptKern)
+        putDetail("horizontalPlacementPolicy", horizontalPlacement.policy)
+        putDetail("baseOriginalLogicalWidthPx", horizontalPlacement.originalBaseWidthPx)
+        putDetail("superscriptLogicalWidthPx", superscriptFieldWidth)
+        putDetail("subscriptLogicalWidthPx", subscriptFieldWidth)
+        putDetail("superscriptTerminalItalicCorrectionPx", superscript?.italicCorrectionPx?.coerceAtLeast(0f))
+        putDetail("subscriptTerminalItalicCorrectionPx", subscript?.italicCorrectionPx?.coerceAtLeast(0f))
+        putDetail("childLogicalAdvancePolicy", "XeTeXCleanScriptFieldIncludingTerminalItalicCorrection")
+        putDetail("italicCorrectionDeltaPx", horizontalPlacement.italicCorrectionDeltaPx)
+        putDetail("operatorWidthReductionPx", horizontalPlacement.operatorWidthReductionPx)
+        putDetail("nucleusLogicalWidthPx", horizontalPlacement.nucleusLogicalWidthPx)
+        putDetail("superscriptItalicDeltaPx", horizontalPlacement.superscriptItalicDeltaPx)
+        putDetail("superscriptXPx", superscriptX)
+        putDetail("subscriptXPx", subscriptX)
+        putDetail("logicalWidthPx", width)
+        putDetail("spaceAfterScriptPx", spaceAfterScript)
+        putDetail("spaceAfterScriptPolicy", scriptSpacePolicy)
+        putDetail("baseKind", base.scriptBaseKind)
+        putDetail("superscriptKind", superscript?.scriptBaseKind)
+        putDetail("subscriptKind", subscript?.scriptBaseKind)
+        putDetail("baselineDropApplied", appliesBaselineDrop)
+        putDetail("verticalPlacementMetricPolicy", "XeTeXNativeGlyphOutlineOrCompletedChildBoxForOrdinarySideScripts")
+        putDetail("logicalReservePolicy", "ExactOutlinePlacementWithCompletedChildBoxes")
+        putDetail("baseLogicalAscentPx", baseVerticalMetrics.logicalAscentPx)
+        putDetail("baseLogicalDescentPx", baseVerticalMetrics.logicalDescentPx)
+        putDetail("baseInkTopPx", baseVerticalMetrics.inkTopPx)
+        putDetail("baseInkBottomPx", baseVerticalMetrics.inkBottomPx)
+        putDetail("baseInkAscentPx", baseVerticalMetrics.inkAscentPx)
+        putDetail("baseInkDescentPx", baseVerticalMetrics.inkDescentPx)
+        putDetail("basePaintedInkTopPx", base.box.inkBounds.top)
+        putDetail("basePaintedInkBottomPx", base.box.inkBounds.bottom)
+        putDetail("superscriptLogicalAscentPx", superscriptVerticalMetrics?.logicalAscentPx)
+        putDetail("superscriptLogicalDescentPx", superscriptVerticalMetrics?.logicalDescentPx)
+        putDetail("superscriptInkTopPx", superscriptVerticalMetrics?.inkTopPx)
+        putDetail("superscriptInkBottomPx", superscriptVerticalMetrics?.inkBottomPx)
+        putDetail("superscriptInkAscentPx", superscriptVerticalMetrics?.inkAscentPx)
+        putDetail("superscriptInkDescentPx", superscriptVerticalMetrics?.inkDescentPx)
+        putDetail("superscriptPaintedInkTopPx", upper?.inkBounds?.top)
+        putDetail("superscriptPaintedInkBottomPx", upper?.inkBounds?.bottom)
+        putDetail("subscriptLogicalAscentPx", subscriptVerticalMetrics?.logicalAscentPx)
+        putDetail("subscriptLogicalDescentPx", subscriptVerticalMetrics?.logicalDescentPx)
+        putDetail("subscriptInkTopPx", subscriptVerticalMetrics?.inkTopPx)
+        putDetail("subscriptInkBottomPx", subscriptVerticalMetrics?.inkBottomPx)
+        putDetail("subscriptInkAscentPx", subscriptVerticalMetrics?.inkAscentPx)
+        putDetail("subscriptInkDescentPx", subscriptVerticalMetrics?.inkDescentPx)
+        putDetail("subscriptPaintedInkTopPx", lower?.inkBounds?.top)
+        putDetail("subscriptPaintedInkBottomPx", lower?.inkBounds?.bottom)
+        putDetail("standardSuperscriptShiftUpPx", standardSuperscriptShift)
+        putDetail("standardSubscriptShiftDownPx", standardSubscriptShift)
+        putDetail("superscriptBottomMinPx", verticalConstraints.superscriptBottomMinPx)
+        putDetail("superscriptBaselineDropMaxPx", verticalConstraints.superscriptBaselineDropMaxPx)
+        putDetail("superscriptBaselineDropStyle", style.superscript())
+        putDetail("subscriptTopMaxPx", verticalConstraints.subscriptTopMaxPx)
+        putDetail("subscriptBaselineDropMinPx", verticalConstraints.subscriptBaselineDropMinPx)
+        putDetail("subscriptBaselineDropStyle", style.subscript())
+        putDetail("subSuperscriptGapMinPx", verticalConstraints.subSuperscriptGapMinPx)
+        putDetail("superscriptBottomMaxWithSubscriptPx", verticalConstraints.superscriptBottomMaxWithSubscriptPx)
+        putDetail("superscriptShiftBeforePairGapPx", verticalPlacement.superscriptShiftBeforePairGapPx)
+        putDetail("subscriptShiftBeforePairGapPx", verticalPlacement.subscriptShiftBeforePairGapPx)
+        putDetail("pairGapBeforeAdjustmentPx", verticalPlacement.pairGapBeforeAdjustmentPx)
+        putDetail("pairGapDeficitPx", verticalPlacement.pairGapDeficitPx)
+        putDetail("superscriptPairGapMovePx", verticalPlacement.superscriptPairGapMovePx)
+        putDetail("subscriptPairGapMovePx", verticalPlacement.subscriptPairGapMovePx)
+        putDetail("finalInkGapPx", verticalPlacement.finalInkGapPx)
+        putDetail("superscriptInkBottomAfterShiftPx", superscriptVerticalMetrics?.let {
             -superscriptShift + it.inkBottomPx
-        },
-        "subscriptInkTopAfterShiftPx" to subscriptVerticalMetrics?.let {
+        })
+        putDetail("subscriptInkTopAfterShiftPx", subscriptVerticalMetrics?.let {
             subscriptShift + it.inkTopPx
-        },
-        "texCleanBoxPlacementPolicy" to "SamePlacementAsPaintedGlyphs",
-        "texCleanBoxSuperscriptShiftPx" to superscriptShift,
-        "texCleanBoxSubscriptShiftPx" to subscriptShift,
-        "boxKernPolicy" to "single-glyph-corners-else-zero",
-    )
+        })
+        putDetail("texCleanBoxPlacementPolicy", "SamePlacementAsPaintedGlyphs")
+        putDetail("texCleanBoxSuperscriptShiftPx", superscriptShift)
+        putDetail("texCleanBoxSubscriptShiftPx", subscriptShift)
+        putDetail("boxKernPolicy", "single-glyph-corners-else-zero")
+    }
     val scriptBox = composeChildren(
         width,
         node.range,

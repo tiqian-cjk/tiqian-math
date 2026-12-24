@@ -16,15 +16,18 @@ class LayoutDecisionLogTest {
         log.record { MathLayoutDecision("before", range, emptyMap()) }
         log.measuring(outer) {
             log.record { error("The probe must not request a replay decision") }
-            log.scriptPlacement(range, "shift" to 1, "base" to null)
+            log.scriptPlacement(range) {
+                putDetail("shift", 1)
+                putDetail("base", null)
+            }
             log.measuring(null) {
-                log.scriptPlacement(range, "shift" to 2)
+                log.scriptPlacement(range) { error("A width probe does not need script fields") }
                 log.record { error("A width probe does not publish a decision") }
             }
-            log.measuring(inner) { log.scriptPlacement(range, "shift" to 3) }
-            log.scriptPlacement(range, "shift" to 4)
+            log.measuring(inner) { log.scriptPlacement(range) { putDetail("shift", 3) } }
+            log.scriptPlacement(range) { putDetail("shift", 4) }
         }
-        log.scriptPlacement(range, "shift" to 5)
+        log.scriptPlacement(range) { putDetail("shift", 5) }
         assertEquals(listOf("{shift=1, base=null}", "{shift=4}"), outer)
         assertEquals(listOf("{shift=3}"), inner)
         assertEquals(listOf("before", "OpenTypeMathScriptPlacement"), log.entries.map { it.name })
@@ -41,7 +44,7 @@ class LayoutDecisionLogTest {
                 try {
                     log.measuring(null) { error("cancel measurement") }
                 } finally {
-                    log.scriptPlacement(range, "name" to "outer")
+                    log.scriptPlacement(range) { putDetail("name", "outer") }
                 }
             }
         }

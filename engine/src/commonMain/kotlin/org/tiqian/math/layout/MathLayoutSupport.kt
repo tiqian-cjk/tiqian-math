@@ -22,13 +22,6 @@ internal enum class ScriptBaseKind {
 internal fun MathBox.singleGlyphOrNull(): MathGlyphPlacement? =
     if (rules.isEmpty() && hostTextRuns.isEmpty() && glyphs.size == 1) glyphs.single() else null
 
-internal fun MathBox.sideScriptVerticalMetrics(): SideScriptBoxVerticalMetrics =
-    SideScriptBoxVerticalMetrics(
-        logicalAscentPx = ascent,
-        logicalDescentPx = descent,
-        inkTopPx = inkBounds.top,
-        inkBottomPx = inkBounds.bottom,
-    )
 
 internal fun MathBox.texCleanSideScriptVerticalMetrics(): SideScriptBoxVerticalMetrics =
     SideScriptBoxVerticalMetrics(

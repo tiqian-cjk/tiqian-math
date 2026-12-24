@@ -11,20 +11,22 @@ internal class LayoutDecisionLog {
     private val committed = ArrayList<MathLayoutDecision>()
     val entries: List<MathLayoutDecision> get() = committed
 
-    private class Probe(val scripts: MutableList<String>?)
-    private var probe: Probe? = null
+    var recording: Boolean = true
+        private set
+    private var scriptSink: MutableList<String>? = null
 
     fun <T> measuring(scripts: MutableList<String>?, block: () -> T): T {
-        val outer = probe
-        probe = Probe(scripts)
+        val wasRecording = recording
+        val outerScripts = scriptSink
+        recording = false
+        scriptSink = scripts
         try {
             return block()
         } finally {
-            probe = outer
+            recording = wasRecording
+            scriptSink = outerScripts
         }
     }
-
-    val recording: Boolean get() = probe == null
 
     inline fun record(create: () -> MathLayoutDecision) {
         if (recording) committed.add(create())
@@ -34,12 +36,19 @@ internal class LayoutDecisionLog {
         record { MathLayoutDecision(name, range, fields(details)) }
     }
 
-    fun scriptPlacement(range: SourceRange, vararg details: Pair<String, Any?>) {
-        val current = probe
-        if (current == null) {
-            record("OpenTypeMathScriptPlacement", range, details)
+    /** Width-only probes never build the script explanation or evaluate its fields. */
+    inline fun scriptPlacement(
+        range: SourceRange,
+        capacity: Int = 4,
+        write: MutableMap<String, String>.() -> Unit,
+    ) {
+        val sink = scriptSink
+        if (!recording && sink == null) return
+        val details = buildMap(capacity, write)
+        if (sink != null) {
+            sink.add(details.toString())
         } else {
-            current.scripts?.add(fields(details).toString())
+            committed.add(MathLayoutDecision("OpenTypeMathScriptPlacement", range, details))
         }
     }
 
@@ -47,4 +56,13 @@ internal class LayoutDecisionLog {
         buildMap(details.size) {
             for ((key, value) in details) put(key, value.toString())
         }
+}
+
+/** Store the string directly, without a Pair and vararg array for each explanation. */
+internal fun MutableMap<String, String>.putDetail(name: String, value: Any?) {
+    put(name, value.toString())
+}
+
+internal fun MutableMap<String, String>.putDetail(name: String, value: Float) {
+    put(name, value.toString())
 }
