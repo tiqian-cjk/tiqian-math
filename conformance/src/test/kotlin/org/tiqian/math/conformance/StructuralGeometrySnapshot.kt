@@ -53,15 +53,12 @@ internal fun assertPaintBoundsContained(result: MathLayoutResult) {
 
 // Only decimal measurements receive tolerance. Integer IDs/ranges and all textual structure
 // remain exact; identifiers such as policy version numbers are not numeric measurements.
-// A double dot separates endpoints (rule=-61.86..-60.5). A single dot can belong to a version.
-private val decimalMeasurement = Regex(
-    """(?:(?<![A-Za-z0-9_.])|(?<=\.\.))[-+]?\d+\.\d+(?:[Ee][+-]?\d+)?(?:(?![A-Za-z0-9_.])|(?=\.\.))""",
-)
+private val decimalMeasurement = Regex("(?<![A-Za-z0-9_.])[-+]?\\d+\\.\\d+(?:[Ee][+-]?\\d+)?(?![A-Za-z0-9_.])")
 
 internal fun assertStructuralGeometryEquals(expected: String, actual: String) {
     assertEquals(decimalMeasurement.replace(expected, "<measurement>"), decimalMeasurement.replace(actual, "<measurement>"))
-    val before = decimalMeasurement.findAll(expected)
-    val after = decimalMeasurement.findAll(actual)
+    val before = decimalMeasurement.findAll(expected).toList()
+    val after = decimalMeasurement.findAll(actual).toList()
     before.zip(after).forEach { (left, right) ->
         assertTrue(abs(left.value.toDouble() - right.value.toDouble()) <= 0.001,
             "Geometry measurement at offset ${left.range.first}: expected ${left.value}, actual ${right.value}")

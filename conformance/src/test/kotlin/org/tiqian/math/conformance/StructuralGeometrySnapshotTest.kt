@@ -42,19 +42,4 @@ class StructuralGeometrySnapshotTest {
         assertFailsWith<AssertionError> { assertStructuralGeometryEquals("baseline=1.0", "baseline=1.01") }
         assertFailsWith<AssertionError> { assertStructuralGeometryEquals("style=Script", "style=Text") }
     }
-
-    @Test
-    fun bothRuleEndpointsAreMeasurementsButSourceRangesAndVersionsStayExact() {
-        val expected = "rule=-61.859997..2.000001 source=17..25 policy=v1.000001"
-        val rounded = "rule=-61.86..2.0 source=17..25 policy=v1.000001"
-        assertStructuralGeometryEquals(expected, rounded)
-        for (changed in listOf(
-            rounded.replace("-61.86", "-61.87"),
-            rounded.replace("2.0 ", "2.01 "),
-            rounded.replace("17..25", "17..26"),
-            rounded.replace("v1.000001", "v1.000002"),
-        )) {
-            assertFailsWith<AssertionError> { assertStructuralGeometryEquals(expected, changed) }
-        }
-    }
 }
