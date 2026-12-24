@@ -11,7 +11,6 @@ import androidx.compose.ui.layout.SubcomposeLayout
 import org.tiqian.math.core.MathBrokenLayout
 import org.tiqian.math.core.MathLayoutResult
 import org.tiqian.math.font.MathReplayableFontFace
-import org.tiqian.math.font.MathTextRunProvider
 import org.tiqian.math.layout.MathFormulaCapabilityClassifier
 import org.tiqian.math.layout.MathFormulaCapabilityResult
 import org.tiqian.math.layout.MathFormulaStrictException
@@ -36,7 +35,7 @@ internal fun InlineTiqianMath(
     color: Color,
     softWrap: Boolean,
     face: MathReplayableFontFace,
-    textRunProvider: MathTextRunProvider?,
+    textReplay: FormulaTextReplay,
     onMathLayout: (MathLayoutResult) -> Unit,
     fallback: (@Composable (MathFormulaCapabilityResult.FallbackRequired) -> Unit)?,
 ) {
@@ -60,7 +59,7 @@ internal fun InlineTiqianMath(
             }
             subcompose(InlineFormulaSlot.Math) {
                 SideEffect { onMathLayout(result) }
-                FixedTiqianMathPlan(plan, Modifier, color, face, textRunProvider)
+                FixedTiqianMathPlan(plan, Modifier, color, face, textReplay)
             }.single()
         }
         val child = measurable.measure(constraints)

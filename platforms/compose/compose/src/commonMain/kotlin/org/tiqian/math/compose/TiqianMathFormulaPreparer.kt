@@ -25,6 +25,7 @@ class TiqianMathFormulaPreparer internal constructor(
 ) {
     private val faces = mutableMapOf<MathFontWeight, MathReplayableFontFace>()
     private val engines = mutableMapOf<MathFontWeight, MathFormulaCapabilityEngine>()
+    private val textReplay = FormulaTextReplay(textRunProvider)
 
     @Synchronized
     fun prepare(
@@ -74,7 +75,7 @@ class TiqianMathFormulaPreparer internal constructor(
         return TiqianMathFormula(
             ResolvedFormulaCapability(
                 face = face,
-                textRunProvider = textRunProvider,
+                textReplay = textReplay,
                 capability = capability.withAdaptedAuthorColors(authorColorAdapter, authorColorBackdrop, color),
                 requestedLineHeightPx = requestedLineHeightPx,
                 resolvedFontSizePx = fontSizePx,

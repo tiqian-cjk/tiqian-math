@@ -13,7 +13,6 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import org.tiqian.math.core.MathLayoutResult
 import org.tiqian.math.font.MathReplayableFontFace
-import org.tiqian.math.font.MathTextRunProvider
 import org.tiqian.math.layout.MathFormulaCapabilityResult
 import org.tiqian.math.layout.MathFormulaStrictException
 import org.tiqian.math.layout.MathRenderPlan
@@ -29,7 +28,7 @@ internal fun ScrollableDisplayTiqianMath(
     color: Color,
     softWrap: Boolean,
     face: MathReplayableFontFace,
-    textRunProvider: MathTextRunProvider?,
+    textReplay: FormulaTextReplay,
     scrollState: ScrollState,
     horizontalInsetPx: Float,
     displayContentWidthPx: Float?,
@@ -84,10 +83,10 @@ internal fun ScrollableDisplayTiqianMath(
         modifier = modifier,
         content = {
             Box(Modifier.horizontalScroll(scrollState)) {
-                FixedTiqianMathPlan(boundedPlan, Modifier, color, face, textRunProvider)
+                FixedTiqianMathPlan(boundedPlan, Modifier, color, face, textReplay)
             }
             if (pinnedPlan != null) {
-                FixedTiqianMathPlan(pinnedPlan, Modifier, color, face, textRunProvider)
+                FixedTiqianMathPlan(pinnedPlan, Modifier, color, face, textReplay)
             }
         },
     ) { measurables, constraints ->
@@ -120,7 +119,7 @@ internal fun TaggedDisplayTiqianMath(
     /** Equation tags are navigation labels, not formula content; unspecified inherits [color]. */
     tagColor: Color,
     face: MathReplayableFontFace,
-    textRunProvider: MathTextRunProvider?,
+    textReplay: FormulaTextReplay,
     scrollState: ScrollState,
     horizontalInsetPx: Float,
     modifier: Modifier,
@@ -141,11 +140,11 @@ internal fun TaggedDisplayTiqianMath(
         modifier = modifier,
         content = {
             Box(Modifier.horizontalScroll(scrollState)) {
-                FixedTiqianMathPlan(boundedBodyPlan, Modifier, color, face, textRunProvider)
+                FixedTiqianMathPlan(boundedBodyPlan, Modifier, color, face, textReplay)
             }
-            FixedTiqianMathPlan(plans.tags, Modifier, resolvedTagColor, face, textRunProvider)
+            FixedTiqianMathPlan(plans.tags, Modifier, resolvedTagColor, face, textReplay)
             plans.pinnedClauses?.let { pinnedPlan ->
-                FixedTiqianMathPlan(pinnedPlan, Modifier, color, face, textRunProvider)
+                FixedTiqianMathPlan(pinnedPlan, Modifier, color, face, textReplay)
             }
         },
     ) { measurables, constraints ->

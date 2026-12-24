@@ -14,7 +14,6 @@ import androidx.compose.ui.unit.Constraints
 import org.tiqian.math.core.MathLayoutResult
 import org.tiqian.math.core.MathMode
 import org.tiqian.math.font.MathReplayableFontFace
-import org.tiqian.math.font.MathTextRunProvider
 import org.tiqian.math.layout.MathFormulaCapabilityResult
 import org.tiqian.math.layout.MathRenderPlan
 import kotlin.math.ceil
@@ -28,7 +27,7 @@ internal fun ReadyTiqianMath(
     displayEquationTagColor: Color,
     softWrap: Boolean,
     face: MathReplayableFontFace,
-    textRunProvider: MathTextRunProvider?,
+    textReplay: FormulaTextReplay,
     onMathLayout: (MathLayoutResult) -> Unit,
     displayScrollState: ScrollState?,
     displayHorizontalInsetPx: Float,
@@ -45,7 +44,7 @@ internal fun ReadyTiqianMath(
                 color = color,
                 tagColor = displayEquationTagColor,
                 face = face,
-                textRunProvider = textRunProvider,
+                textReplay = textReplay,
                 scrollState = resolvedDisplayScrollState,
                 horizontalInsetPx = displayHorizontalInsetPx,
                 modifier = modifier,
@@ -57,7 +56,7 @@ internal fun ReadyTiqianMath(
                 color = color,
                 softWrap = softWrap,
                 face = face,
-                textRunProvider = textRunProvider,
+                textReplay = textReplay,
                 scrollState = resolvedDisplayScrollState,
                 horizontalInsetPx = displayHorizontalInsetPx,
                 displayContentWidthPx = displayContentWidthPx,
@@ -76,7 +75,7 @@ internal fun ReadyTiqianMath(
         color = color,
         softWrap = softWrap,
         face = face,
-        textRunProvider = textRunProvider,
+        textReplay = textReplay,
         onMathLayout = onMathLayout,
         fallback = fallback,
     )
@@ -88,13 +87,13 @@ internal fun FixedTiqianMathPlan(
     modifier: Modifier,
     color: Color,
     face: MathReplayableFontFace,
-    textRunProvider: MathTextRunProvider?,
+    textReplay: FormulaTextReplay,
 ) {
     Layout(
         modifier = modifier,
         content = {
             Canvas(Modifier.fillMaxSize()) {
-                drawPlatformMathPlan(face, textRunProvider, plan, color)
+                drawPlatformMathPlan(face, textReplay, plan, color)
             }
         },
     ) { measurables, constraints ->

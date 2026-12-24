@@ -165,7 +165,7 @@ fun TiqianMathFormulaCanvas(
         modifier = modifier,
         color = formula.resolved.color,
         face = formula.resolved.face,
-        textRunProvider = formula.resolved.textRunProvider,
+        textReplay = formula.resolved.textReplay,
     )
 }
 
@@ -183,7 +183,7 @@ fun TiqianMathFormulaCanvas(
         modifier = modifier,
         color = formula.resolved.color,
         face = formula.resolved.face,
-        textRunProvider = formula.resolved.textRunProvider,
+        textReplay = formula.resolved.textReplay,
     )
 }
 
@@ -201,7 +201,7 @@ fun TiqianMathLogicalFragmentCanvas(
         modifier = modifier,
         color = formula.resolved.color,
         face = formula.resolved.face,
-        textRunProvider = formula.resolved.textRunProvider,
+        textReplay = formula.resolved.textReplay,
     )
 }
 

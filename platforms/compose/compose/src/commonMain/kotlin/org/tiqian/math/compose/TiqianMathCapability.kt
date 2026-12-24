@@ -87,7 +87,7 @@ internal fun FormulaCapabilityContent(
             displayEquationTagColor,
             softWrap,
             resolved.face,
-            resolved.textRunProvider,
+            resolved.textReplay,
             onMathLayout,
             displayScrollState,
             displayHorizontalInsetPx,
@@ -154,7 +154,7 @@ internal fun MathFormulaCapabilityResult.withAdaptedAuthorColors(
 
 internal data class ResolvedFormulaCapability(
     val face: MathReplayableFontFace,
-    val textRunProvider: MathTextRunProvider?,
+    val textReplay: FormulaTextReplay,
     val capability: MathFormulaCapabilityResult,
     val requestedLineHeightPx: Float?,
     val resolvedFontSizePx: Float,
@@ -194,7 +194,7 @@ internal fun rememberResolvedFormulaCapability(
         null
     }
     val densityScale = density.density
-    val composeTextRunProvider = rememberComposeMathTextRunProvider(style, density)
+    val composeTextRunProvider = if (textRunProvider == null) rememberComposeMathTextRunProvider(style, density) else null
     val resolvedTextRunProvider = textRunProvider ?: composeTextRunProvider
     val resolvedColor = when {
         color != Color.Unspecified -> color
@@ -213,7 +213,7 @@ internal fun rememberResolvedFormulaCapability(
     val prepared = remember(source, capabilityEngine) {
         tiqianMathTraceSection("TiqianMath.prepare") { capabilityEngine.prepare(source) }
     }
-    val capability = remember(
+    val (capability, textReplay) = remember(
         prepared,
         mode,
         resolvedFontSizePx,
@@ -227,19 +227,22 @@ internal fun rememberResolvedFormulaCapability(
         softWrapDisplay,
     ) {
         tiqianMathTraceSection("TiqianMath.evaluate") {
-            prepared.evaluate(
-                MathLayoutOptions(
-                    mode = mode,
-                    fontSizePx = resolvedFontSizePx,
-                    nullDelimiterSpacePx = nullDelimiterSpacePx,
-                    scriptSpacePx = scriptSpacePx,
-                    delimiterFactor = delimiterFactor,
-                    delimiterShortfallPx = delimiterShortfallPx,
-                    textLocale = textLocale,
-                    displayWidthPx = displayWidthPx,
-                    softWrapDisplay = softWrapDisplay,
-                ).withDensityScaledLatexDimensions(densityScale),
-            )
+            val options = MathLayoutOptions(
+                mode = mode,
+                fontSizePx = resolvedFontSizePx,
+                nullDelimiterSpacePx = nullDelimiterSpacePx,
+                scriptSpacePx = scriptSpacePx,
+                delimiterFactor = delimiterFactor,
+                delimiterShortfallPx = delimiterShortfallPx,
+                textLocale = textLocale,
+                displayWidthPx = displayWidthPx,
+                softWrapDisplay = softWrapDisplay,
+            ).withDensityScaledLatexDimensions(densityScale)
+            if (composeTextRunProvider != null) {
+                composeTextRunProvider.evaluate(prepared, options)
+            } else {
+                prepared.evaluate(options) to FormulaTextReplay(textRunProvider)
+            }
         }
     }
     val adaptedCapability = remember(capability, authorColorAdapter, authorColorBackdrop, resolvedColor) {
@@ -247,7 +250,7 @@ internal fun rememberResolvedFormulaCapability(
     }
     return ResolvedFormulaCapability(
         resolvedFace,
-        resolvedTextRunProvider,
+        textReplay,
         adaptedCapability,
         requestedLineHeightPx,
         resolvedFontSizePx,
