@@ -285,25 +285,6 @@ internal fun MathLayoutPass.layoutRadical(
         outlinePolicy = MathConstructionOutlinePolicy.RequireOutlineUnion,
         faceId = constructionFaceId,
     )
-    val ruleInB = MathRulePlacement(
-        left = radicalTopStrokeRightPx,
-        top = ruleTopInB,
-        right = radicandXInB + radicand.width,
-        bottom = ruleBottomInB,
-        sourceRange = node.commandRange,
-        constructionGroupId = constructionPaintGroup.id,
-    )
-    val unindexedBox = radicalBodyBox(
-        sign = rawRadical,
-        signBaseline = radicalBaselineInB,
-        radicand = radicand,
-        bar = ruleInB,
-        group = constructionPaintGroup,
-        ascent = unindexedAscent,
-        descent = unindexedDescent,
-        range = node.range,
-    )
-
     // unicode-math's XeTeX root wrapper supplies signed MATH kerns and raises the degree by
     // (height(B) - depth(B)) * RadicalDegreeBottomRaisePercent. Horizontal TeX clamping is
     // independent and remains unchanged.
@@ -315,33 +296,17 @@ internal fun MathLayoutPass.layoutRadical(
         constructionConstants.radicalKernAfterDegree,
         size,
     )
-    val degreeHorizontalPlacement = degree?.let {
-        resolveRadicalDegreeHorizontalPlacement(
-            degreeWidthPx = it.width,
-            kernBeforeDegreePx = kernBeforeDegree,
-            kernAfterDegreePx = kernAfterDegree,
+    val degreeRaisePercent = constructionConstants.radicalDegreeBottomRaisePercent
+    val index = degree?.let {
+        RadicalDegreePlacement(
+            it, kernBeforeDegree, kernAfterDegree, unindexedAscent - unindexedDescent, degreeRaisePercent,
         )
     }
-    val adjustedKernAfterDegree = degreeHorizontalPlacement?.adjustedKernAfterDegreePx ?: 0f
-    val degreeX = degreeHorizontalPlacement?.degreeX
+    val degreeHorizontalPlacement = index?.horizontal
     val unindexedX = degreeHorizontalPlacement?.radicalX ?: 0f
-    val logicalWidth = unindexedX + unindexedBox.width
-    val degreeRaisePercent = constructionConstants.radicalDegreeBottomRaisePercent
-    val degreeRaiseReferencePx = if (degree == null) null else unindexedBox.ascent - unindexedBox.descent
-    val degreeRaisePx = if (degree == null) {
-        null
-    } else {
-        degreeRaiseReferencePx!! * degreeRaisePercent / 100f
-    }
-    val degreeBaselineY = if (degree == null) {
-        null
-    } else {
-        -degreeRaisePx!!
-    }
-    val shiftedRadicalInk = rawRadical.inkBounds.translated(0f, radicalBaselineInB).translated(unindexedX, 0f)
-    val shiftedRadicandInk = radicand.inkBounds.translated(radicandXInB, 0f).translated(unindexedX, 0f)
-    val coversRadicandBottom =
-        shiftedRadicalInk.bottom + GEOMETRY_EPSILON_PX >= shiftedRadicandInk.bottom
+    val radicalInkBottom = rawRadical.inkBounds.bottom + radicalBaselineInB + 0f
+    val radicandInkBottom = radicand.inkBounds.bottom + 0f
+    val coversRadicandBottom = radicalInkBottom + GEOMETRY_EPSILON_PX >= radicandInkBottom
     if (!coversRadicandBottom) {
         diagnostics += MathDiagnostic(
             DiagnosticCode.MathVariantTooShort,
@@ -350,23 +315,25 @@ internal fun MathLayoutPass.layoutRadical(
             DiagnosticSeverity.Warning,
         )
     }
-    val box = if (degree == null) {
-        unindexedBox
-    } else {
-        composeChildren(
-            width = logicalWidth,
-            range = node.range,
-            children = listOf(
-                LayoutChild(unindexedBox, unindexedX),
-                LayoutChild(degree, checkNotNull(degreeX), checkNotNull(degreeBaselineY)),
-            ),
-        )
-    }
-    val rule = if (degree == null) unindexedBox.rules.last() else ruleInB.translated(unindexedX, 0f)
-    val radicalX = unindexedX
-    val radicandX = unindexedX + radicandXInB
-    val degreeLogicalBottomY = if (degree == null) null else degreeBaselineY!! + degree.descent
-    val degreeInkBottomY = degree?.let { it.inkBounds.bottom + checkNotNull(degreeBaselineY) }
+    val rule = MathRulePlacement(
+        left = radicalTopStrokeRightPx + unindexedX,
+        top = ruleTopInB + 0f,
+        right = radicandXInB + radicand.width + unindexedX,
+        bottom = ruleBottomInB + 0f,
+        sourceRange = node.commandRange,
+        constructionGroupId = constructionPaintGroup.id,
+    )
+    val box = placeRadical(
+        sign = rawRadical,
+        signBaseline = radicalBaselineInB,
+        radicand = radicand,
+        bar = rule,
+        group = constructionPaintGroup,
+        bodyAscent = unindexedAscent,
+        bodyDescent = unindexedDescent,
+        index = index,
+        range = node.range,
+    )
 
     decisionLog.record("TeXRadicalNoad", node.range, capacity = 10) {
         putDetail("sourceText", node.sourceText)
@@ -487,16 +454,16 @@ internal fun MathLayoutPass.layoutRadical(
         putDetail("radicalKernAfterDegreePx", kernAfterDegree)
         putDetail("usedRadicalKernBeforeDegreePx", degreeHorizontalPlacement?.rawKernBeforeDegreePx)
         putDetail("radicalDegreeAfterKernClampLowerBoundPx", degreeHorizontalPlacement?.afterKernClampLowerBoundPx)
-        putDetail("adjustedRadicalKernAfterDegreePx", adjustedKernAfterDegree)
+        putDetail("adjustedRadicalKernAfterDegreePx", degreeHorizontalPlacement?.adjustedKernAfterDegreePx ?: 0f)
         putDetail("degreeHorizontalPlacementPolicy", if (degree == null) {
             null
         } else {
             "TeXMakeRadicalSignedBeforeAndWidthPlusBeforeAfterClamp"
         })
         putDetail("radicalDegreeBottomRaisePercent", degreeRaisePercent)
-        putDetail("degreeRaiseReferencePx", degreeRaiseReferencePx)
-        putDetail("degreeRaiseReferenceAscentPx", if (degree == null) null else unindexedBox.ascent)
-        putDetail("degreeRaiseReferenceDescentPx", if (degree == null) null else unindexedBox.descent)
+        putDetail("degreeRaiseReferencePx", index?.raiseReference)
+        putDetail("degreeRaiseReferenceAscentPx", if (degree == null) null else unindexedAscent)
+        putDetail("degreeRaiseReferenceDescentPx", if (degree == null) null else unindexedDescent)
         putDetail("degreeRaiseReferenceMetric", if (degree == null) {
             null
         } else {
@@ -552,34 +519,34 @@ internal fun MathLayoutPass.layoutRadical(
         putDetail("texDelimiterContributedDescentPx", texDelimiterDescentInB)
         putDetail("radicandAscentPx", radicand.ascent)
         putDetail("radicandDescentPx", radicand.descent)
-        putDetail("unindexedAscentPx", unindexedBox.ascent)
-        putDetail("unindexedDescentPx", unindexedBox.descent)
-        putDetail("unindexedBlockSizePx", unindexedBox.height)
+        putDetail("unindexedAscentPx", unindexedAscent)
+        putDetail("unindexedDescentPx", unindexedDescent)
+        putDetail("unindexedBlockSizePx", unindexedAscent + unindexedDescent)
         putDetail("unindexedX", unindexedX)
         putDetail("degreeWidthPx", degree?.width)
         putDetail("degreeAscentPx", degree?.ascent)
         putDetail("degreeDescentPx", degree?.descent)
-        putDetail("degreeRaisePx", degreeRaisePx)
-        putDetail("degreeBaselineY", degreeBaselineY)
-        putDetail("degreeLogicalBottomY", degreeLogicalBottomY)
-        putDetail("degreeInkBottomY", degreeInkBottomY)
-        putDetail("degreeX", degreeX)
-        putDetail("radicalX", radicalX)
-        putDetail("radicandX", radicandX)
+        putDetail("degreeRaisePx", index?.raise)
+        putDetail("degreeBaselineY", index?.child?.baseline)
+        putDetail("degreeLogicalBottomY", index?.child?.let { it.baseline + it.box.descent })
+        putDetail("degreeInkBottomY", index?.child?.let { it.box.inkBounds.bottom + it.baseline })
+        putDetail("degreeX", index?.child?.x)
+        putDetail("radicalX", unindexedX)
+        putDetail("radicandX", unindexedX + radicandXInB)
         putDetail("radicandWidthPx", radicand.width)
-        putDetail("radicalInkTopPx", shiftedRadicalInk.top)
-        putDetail("radicalInkBottomPx", shiftedRadicalInk.bottom)
-        putDetail("radicandInkTopPx", shiftedRadicandInk.top)
-        putDetail("radicandInkBottomPx", shiftedRadicandInk.bottom)
+        putDetail("radicalInkTopPx", radicalInkTopInB + 0f)
+        putDetail("radicalInkBottomPx", radicalInkBottom)
+        putDetail("radicandInkTopPx", radicand.inkBounds.top + 0f)
+        putDetail("radicandInkBottomPx", radicandInkBottom)
         putDetail("coversRadicandBottom", coversRadicandBottom)
         putDetail("ruleLeft", rule.left)
         putDetail("ruleTop", rule.top)
         putDetail("ruleRight", rule.right)
         putDetail("ruleBottom", rule.bottom)
-        putDetail("logicalWidthPx", logicalWidth)
+        putDetail("logicalWidthPx", box.width)
         putDetail("visualLeftPx", box.visualLeft)
         putDetail("visualRightPx", box.visualRight)
-        putDetail("reservedTopPx", -unindexedBox.ascent)
+        putDetail("reservedTopPx", -unindexedAscent)
     }
     return LaidNode(
         node = node,
@@ -588,49 +555,5 @@ internal fun MathLayoutPass.layoutRadical(
         italicCorrectionPx = 0f,
         style = style,
         scriptBaseKind = ScriptBaseKind.CompoundBox,
-    )
-}
-
-/** Complete TeX's unindexed box B once. Only the radical sign and bar share the new paint group. */
-private fun MathLayoutPass.radicalBodyBox(
-    sign: MathBox,
-    signBaseline: Float,
-    radicand: MathBox,
-    bar: MathRulePlacement,
-    group: MathConstructionPaintGroup,
-    ascent: Float,
-    descent: Float,
-    range: SourceRange,
-): MathBox {
-    // B is already in the formula coordinate system for an ordinary root. Apply the
-    // origin to the sign and bar here so a zero offset also normalizes signed zero.
-    val radicandX = sign.width + 0f
-    val signY = signBaseline + 0f
-    val glyphs = ArrayList<MathGlyphPlacement>(sign.glyphs.size + radicand.glyphs.size)
-    sign.glyphs.mapTo(glyphs) { it.translated(0f, signY, group.id) }
-    radicand.glyphs.mapTo(glyphs) { it.translated(radicandX, 0f) }
-    val rules = ArrayList<MathRulePlacement>(radicand.rules.size + 1)
-    radicand.rules.mapTo(rules) { it.translated(radicandX, 0f) }
-    rules.add(bar.translated(0f, 0f))
-    val painted = geometryExtents(
-        width = radicandX + radicand.width,
-        glyphs = glyphs,
-        rules = rules,
-        range = range,
-        constructionPaintGroups = listOf(group) + radicand.constructionPaintGroups,
-        hostTextRuns = radicand.hostTextRuns.map { it.translated(radicandX, 0f) },
-    )
-    return painted.copy(
-        ascent = ascent,
-        descent = descent,
-        texCleanBoxMetrics = MathTeXCleanBoxMetrics(
-            ascent = ascent,
-            descent = descent,
-            policy = MathTeXCleanBoxPolicy.CompletedLayoutBox,
-            evidence = buildSet {
-                addAll(painted.texCleanBoxMetrics.evidence)
-                add(MathTeXCleanBoxEvidence.CompletedChildBox)
-            },
-        ),
     )
 }
