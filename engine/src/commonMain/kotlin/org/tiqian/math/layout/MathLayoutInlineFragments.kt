@@ -25,7 +25,7 @@ internal fun unwrapWholeFormulaGroups(root: MathList): MathList {
 }
 
 internal fun MathLayoutPass.inlineFragments(
-    horizontal: MathLayoutPass.HorizontalLayout,
+    horizontal: HorizontalLayout,
 ): List<MathInlineFragment> {
     val result = ArrayList<MathInlineFragment>(horizontal.items.size)
     horizontal.items.forEachIndexed { itemIndex, item ->

@@ -1,6 +1,7 @@
 package org.tiqian.math.layout
 
 import org.tiqian.math.core.*
+import org.tiqian.math.font.openTypeScriptLevel
 import kotlin.math.floor
 import kotlin.math.max
 import org.tiqian.math.layout.MathLayoutPass.AccentAttachmentEvidence
@@ -147,16 +148,11 @@ internal fun MathLayoutPass.layoutNegation(
             ),
         )
     }
-    val nucleusFaceIds = laidTarget.box.glyphs.map { it.faceId }.distinct()
+    val nucleusFaceIds = laidTarget.box.glyphs.mapTo(linkedSetOf()) { it.faceId }
     val overlayFaceId = nucleusFaceIds.singleOrNull()
     val overlayMathFont = overlayFaceId?.let(::mathFontForFaceOrNull)
     val overlayGlyphId = if (resolvedSymbolWithOverlay == null) {
-        val scriptStyleLevel = when (style.level) {
-            MathStyleLevel.Display, MathStyleLevel.Text -> 0
-            MathStyleLevel.Script -> 1
-            MathStyleLevel.ScriptScript -> 2
-        }
-        overlayMathFont?.glyphForScalar(NOT_ACCENT_SCALAR, scriptStyleLevel)
+        overlayMathFont?.glyphForScalar(NOT_ACCENT_SCALAR, style.openTypeScriptLevel)
     } else {
         resolvedSymbolWithOverlay.second.requiredGlyphId.takeIf {
             resolvedSymbolWithOverlay.second.owningFaceId == overlayFaceId
@@ -487,7 +483,7 @@ internal fun MathLayoutPass.layoutGroup(
 private fun MathLayoutPass.completeGroupLayout(
     node: MathGroup,
     style: MathStyle,
-    horizontal: MathLayoutPass.HorizontalLayout,
+    horizontal: HorizontalLayout,
 ): LaidNode {
     decision(
         "TeXOrdSubMlist",

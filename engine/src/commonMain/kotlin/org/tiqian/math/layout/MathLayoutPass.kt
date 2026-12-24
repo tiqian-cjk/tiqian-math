@@ -491,23 +491,6 @@ internal class MathLayoutPass(
     internal fun LaidNode.completedTeXScriptFieldWidth(): Float =
         box.width + italicCorrectionPx.coerceAtLeast(0f)
 
-    internal fun PendingHorizontalItem.layoutIndividually(): HorizontalItem {
-        val laid = withUserSizeScale(sizeScale) {
-            layoutNode(node, style, alphabetOverride).let { result ->
-                if (paintColor == null) result else result.copy(box = result.box.withInheritedPaintColor(paintColor))
-            }
-        }
-        return HorizontalItem(
-            node = node,
-            laid = laid,
-            glueBefore = MathGlueAdjustment.Zero,
-            atomClass = MathAtomClass.Ordinary,
-            participatesInNoadSpacing = node !is MathExplicitSpace,
-            leadingKernPx = laid.horizontalKernPx,
-            sizeScale = sizeScale,
-        )
-    }
-
     internal fun fontSize(style: MathStyle): Float = userSizeScale * when (style.level) {
         MathStyleLevel.Display, MathStyleLevel.Text -> baseFontSizePx
         MathStyleLevel.Script -> baseFontSizePx * constants.scriptPercentScaleDown / 100f
@@ -609,33 +592,6 @@ internal class MathLayoutPass(
         val requestedExtentPx: Float? = null,
         val vcenterAscentPx: Float? = null,
         val vcenterDescentPx: Float? = null,
-    )
-
-    internal data class HorizontalItem(
-        val node: MathNode,
-        val laid: LaidNode,
-        val glueBefore: MathGlueAdjustment,
-        val atomClass: MathAtomClass,
-        val leadingKernPx: Float = 0f,
-        val trailingItalicCorrectionPx: Float = 0f,
-        /** False for explicit glue/kern nodes, which never become TeX noads or alter Bin repair. */
-        val participatesInNoadSpacing: Boolean = true,
-        /** The size declaration active over this atom; the pair glue before it uses this scale. */
-        val sizeScale: Float? = null,
-    )
-
-    internal data class PendingHorizontalItem(
-        val node: MathNode,
-        val style: MathStyle,
-        val alphabetOverride: MathAlphabetOverride?,
-        val paintColor: MathPaintColor?,
-        /** Absolute size override from a LaTeX size declaration; null inherits the ambient size. */
-        val sizeScale: Float? = null,
-    )
-
-    internal data class HorizontalLayout(
-        val laid: LaidNode,
-        val items: List<HorizontalItem>,
     )
 
     internal data class MathAlphabetOverride(

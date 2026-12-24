@@ -39,7 +39,7 @@ internal fun MathLayoutPass.responsiveWrapDecisionDetails(
 }
 
 internal fun MathLayoutPass.resolveSoftWrappedDisplayBody(
-    horizontal: MathLayoutPass.HorizontalLayout,
+    horizontal: HorizontalLayout,
     style: MathStyle,
     range: SourceRange,
     targetWidthPx: Float?,

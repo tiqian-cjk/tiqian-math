@@ -27,6 +27,17 @@ internal fun MathLayoutPass.formulaLineMetrics(box: MathBox, style: MathStyle): 
     )
 }
 
+// Most boxes contain one kind of evidence. Keep the singleton immutable and
+// promote it only when a second source appears, preserving first-observation order.
+private val singleEvidence = MathTeXCleanBoxEvidence.entries.map { buildSet { add(it) } }
+
+private fun Set<MathTeXCleanBoxEvidence>.including(item: MathTeXCleanBoxEvidence): Set<MathTeXCleanBoxEvidence> =
+    when {
+        isEmpty() -> singleEvidence[item.ordinal]
+        item in this -> this
+        else -> this + item
+    }
+
 internal fun MathLayoutPass.geometryExtents(
     width: Float,
     glyphs: List<MathGlyphPlacement>,
@@ -35,7 +46,7 @@ internal fun MathLayoutPass.geometryExtents(
     constructionPaintGroups: List<MathConstructionPaintGroup> = emptyList(),
     hostTextRuns: List<MathHostTextPlacement> = emptyList(),
 ): MathBox {
-    val cleanEvidence = mutableSetOf<MathTeXCleanBoxEvidence>()
+    var cleanEvidence = emptySet<MathTeXCleanBoxEvidence>()
     var hasGlyph = false
     var glyphLeft = 0f
     var glyphTop = 0f
@@ -56,33 +67,32 @@ internal fun MathLayoutPass.geometryExtents(
             glyphBottom = maxOf(glyphBottom, placement.inkBounds.bottom)
         }
 
-        val cleanBounds = if (mathFontForFaceOrNull(placement.faceId) == null) {
-            cleanEvidence += MathTeXCleanBoxEvidence.GlyphOutline
-            placement.inkBounds
-        } else {
-            val measured = measureGlyphOutlineForFace(
+        val measured = if (mathFontForFaceOrNull(placement.faceId) == null) null else {
+            measureGlyphOutlineForFace(
                 placement.faceId,
                 placement.glyphId,
                 placement.fontSizePx,
                 placement.style,
                 placement.sourceRange,
             )
-            cleanEvidence += if (measured.boundsSource == MathGlyphBoundsSource.Outline) {
-                MathTeXCleanBoxEvidence.GlyphOutline
-            } else {
-                MathTeXCleanBoxEvidence.FontReportedGlyphBounds
-            }
-            measured.glyphs.singleOrNull()?.inkBounds
-                ?.translated(placement.x, placement.baselineY)
-                ?: placement.inkBounds
         }
+        val evidence = if (measured == null || measured.boundsSource == MathGlyphBoundsSource.Outline) {
+            MathTeXCleanBoxEvidence.GlyphOutline
+        } else {
+            MathTeXCleanBoxEvidence.FontReportedGlyphBounds
+        }
+        cleanEvidence = cleanEvidence.including(evidence)
+        // The clean box uses only the vertical projections of the local outline.
+        val localInk = measured?.glyphs?.singleOrNull()?.inkBounds
+        val top = if (localInk != null) localInk.top + placement.baselineY else placement.inkBounds.top
+        val bottom = if (localInk != null) localInk.bottom + placement.baselineY else placement.inkBounds.bottom
         if (!hasGlyph) {
-            cleanGlyphTop = cleanBounds.top
-            cleanGlyphBottom = cleanBounds.bottom
+            cleanGlyphTop = top
+            cleanGlyphBottom = bottom
             hasGlyph = true
         } else {
-            cleanGlyphTop = minOf(cleanGlyphTop, cleanBounds.top)
-            cleanGlyphBottom = maxOf(cleanGlyphBottom, cleanBounds.bottom)
+            cleanGlyphTop = minOf(cleanGlyphTop, top)
+            cleanGlyphBottom = maxOf(cleanGlyphBottom, bottom)
         }
     }
     var hasHostText = false
@@ -104,7 +114,7 @@ internal fun MathLayoutPass.geometryExtents(
             hostTextBottom = maxOf(hostTextBottom, placement.inkBounds.bottom)
         }
     }
-    if (hostTextRuns.isNotEmpty()) cleanEvidence += MathTeXCleanBoxEvidence.HostTextRunMetrics
+    if (hostTextRuns.isNotEmpty()) cleanEvidence = cleanEvidence.including(MathTeXCleanBoxEvidence.HostTextRunMetrics)
     var hasRule = false
     var ruleLeft = 0f
     var ruleTop = 0f
@@ -124,9 +134,9 @@ internal fun MathLayoutPass.geometryExtents(
             ruleBottom = maxOf(ruleBottom, rule.bottom)
         }
     }
-    if (rules.isNotEmpty()) cleanEvidence += MathTeXCleanBoxEvidence.RuleGeometry
+    if (rules.isNotEmpty()) cleanEvidence = cleanEvidence.including(MathTeXCleanBoxEvidence.RuleGeometry)
     if (glyphs.isEmpty() && rules.isEmpty() && hostTextRuns.isEmpty()) {
-        cleanEvidence += MathTeXCleanBoxEvidence.Empty
+        cleanEvidence = cleanEvidence.including(MathTeXCleanBoxEvidence.Empty)
     }
     var left = minOf(if (hasGlyph) glyphLeft else 0f, if (hasRule) ruleLeft else 0f)
     var top = minOf(if (hasGlyph) glyphTop else 0f, if (hasRule) ruleTop else 0f)
