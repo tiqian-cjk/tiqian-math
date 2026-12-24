@@ -13,109 +13,32 @@ internal fun MathLayoutPass.layoutList(
     alphabetOverride: MathAlphabetOverride? = null,
 ): HorizontalLayout {
     val raw = flattenListChildren(list, style, alphabetOverride)
-    val classes = raw.map { it.laid.atomClass }.toMutableList()
-    val noadIndices = raw.indices.filter { raw[it].participatesInNoadSpacing }
-    for (position in noadIndices.indices) {
-        val index = noadIndices[position]
-        val previousIndex = noadIndices.getOrNull(position - 1)
-        val previous = previousIndex?.let(classes::get)
-        val current = classes[index]
-        if (previous == MathAtomClass.Binary && current in binaryRightCanceller) {
-            classes[checkNotNull(previousIndex)] = MathAtomClass.Ordinary
-        }
-        val resolvedPrevious = previousIndex?.let(classes::get)
-        if (current == MathAtomClass.Binary && (resolvedPrevious == null || resolvedPrevious in binaryLeftCanceller)) {
-            classes[index] = MathAtomClass.Ordinary
-        }
-    }
-    noadIndices.lastOrNull()?.let { last ->
-        if (classes[last] == MathAtomClass.Binary) classes[last] = MathAtomClass.Ordinary
-    }
-    raw.indices.forEach { index ->
-        if (raw[index].laid.atomClass != classes[index]) {
-            decision(
-                "TeXBinaryAtomReclassification",
-                raw[index].node.range,
-                "from" to raw[index].laid.atomClass,
-                "to" to classes[index],
-                "listRange" to "${list.range.start}..${list.range.endExclusive}",
-            )
-        }
-    }
+    val classes = resolveAtomClasses(raw, list.range)
+    val items = spaceHorizontalItems(raw, classes)
+    recordItalicCorrections(items)
 
-    // TeX spacing and italic-correction ownership need the nearest real noad on either side.
-    // Resolve both directions once: repeated lastOrNull/firstOrNull scans make a flat n-noad
-    // formula quadratic even though the neighboring noads are a purely linear relation.
-    val previousNoadIndex = IntArray(raw.size) { -1 }
-    var previousNoad = -1
-    raw.indices.forEach { index ->
-        previousNoadIndex[index] = previousNoad
-        if (raw[index].participatesInNoadSpacing) previousNoad = index
-    }
-    val nextNoadIndex = IntArray(raw.size) { -1 }
-    var nextNoad = -1
-    for (index in raw.indices.reversed()) {
-        nextNoadIndex[index] = nextNoad
-        if (raw[index].participatesInNoadSpacing) nextNoad = index
-    }
-
-    val spacedItems = raw.mapIndexed { index, item ->
-        val leftIndex = previousNoadIndex[index].takeIf { it >= 0 }
-        val leftClass = leftIndex?.let(classes::get)
-        val rightClass = classes[index]
-        val glue = when {
-            !item.participatesInNoadSpacing || leftClass == null -> MathGlueAdjustment.Zero
-            // FullwidthClauseSeparatorCarriesOwnSpace: the fullwidth glyph already ends with its
-            // blank half, so the Punctuation pair glue is not stacked on top of it.
-            (raw[checkNotNull(leftIndex)].node as? MathText)?.isCjkClauseSeparator == true ->
-                MathGlueAdjustment.Zero
-            // Pair glue lives in the size context of its right atom, matching MathJax's
-            // scaled-mstyle spacing and TeX's mu-follows-current-font model.
-            else -> withUserSizeScale(item.sizeScale) {
-                atomGlue(leftClass, rightClass, item.laid.style, item.node.range)
-            }
-        }
-        item.copy(glueBefore = glue, atomClass = rightClass)
-    }
-    val items = spacedItems.mapIndexed { index, item ->
-        val rightClass = nextNoadIndex[index].takeIf { it >= 0 }?.let(classes::get)
-        val correction = item.laid.italicCorrectionPx.coerceAtLeast(0f)
-        if (correction > 0f) {
-            decision(
-                "OpenTypeItalicCorrectionBoundary",
-                item.node.range,
-                "rightClass" to rightClass,
-                "correctionPx" to correction,
-                "owner" to when (item.node) {
-                    is MathList -> "compatible-ord-run-final-glyph"
-                    is MathOperator -> "operator-noad"
-                    else -> "character-noad"
-                },
-                "policy" to "nucleus-owned-not-next-atom-classified",
-            )
-        }
-        item.copy(trailingItalicCorrectionPx = correction)
-    }
     var x = 0f
     val glyphs = mutableListOf<MathGlyphPlacement>()
     val hostTextRuns = mutableListOf<MathHostTextPlacement>()
     val rules = mutableListOf<MathRulePlacement>()
-    items.forEach { item ->
+    for (item in items) {
         x += item.leadingKernPx
         x += item.glueBefore.naturalPx
-        val shifted = item.laid.box.translated(x, 0f)
-        glyphs += shifted.glyphs
-        hostTextRuns += shifted.hostTextRuns
-        rules += shifted.rules
-        x += item.laid.box.width + item.trailingItalicCorrectionPx
+        val box = item.laid.box
+        box.glyphs.mapTo(glyphs) { it.translated(x, 0f) }
+        box.hostTextRuns.mapTo(hostTextRuns) { it.translated(x, 0f) }
+        box.rules.mapTo(rules) { it.translated(x, 0f) }
+        x += box.width + item.trailingItalicCorrectionPx
     }
     val box = geometryExtentsPreservingLogicalChildren(
         x.coerceAtLeast(0f),
         glyphs,
         rules,
         list.range,
-        items.map { it.laid.box to 0f },
+        items,
         hostTextRuns = hostTextRuns,
+        boxOf = { it.laid.box },
+        baselineOf = { 0f },
     )
     val atomClass = items.singleOrNull()?.atomClass ?: MathAtomClass.Ordinary
     return HorizontalLayout(
@@ -131,26 +54,113 @@ internal fun MathLayoutPass.layoutList(
     )
 }
 
+/** Explicit glue and kerns never participate in TeX binary cancellation. */
+private fun MathLayoutPass.resolveAtomClasses(raw: List<HorizontalItem>, range: SourceRange): Array<MathAtomClass> {
+    val classes = Array(raw.size) { raw[it].laid.atomClass }
+    var previous = -1
+    for (index in raw.indices) {
+        if (!raw[index].participatesInNoadSpacing) continue
+        val current = classes[index]
+        if (previous >= 0 && classes[previous] == MathAtomClass.Binary && current in binaryRightCanceller) {
+            classes[previous] = MathAtomClass.Ordinary
+        }
+        if (current == MathAtomClass.Binary && (previous < 0 || classes[previous] in binaryLeftCanceller)) {
+            classes[index] = MathAtomClass.Ordinary
+        }
+        previous = index
+    }
+    if (previous >= 0 && classes[previous] == MathAtomClass.Binary) classes[previous] = MathAtomClass.Ordinary
+    raw.indices.forEach { index ->
+        if (raw[index].laid.atomClass != classes[index]) {
+            decision(
+                "TeXBinaryAtomReclassification",
+                raw[index].node.range,
+                "from" to raw[index].laid.atomClass,
+                "to" to classes[index],
+                "listRange" to "${range.start}..${range.endExclusive}",
+            )
+        }
+    }
+
+    return classes
+}
+
+private fun MathLayoutPass.spaceHorizontalItems(
+    raw: List<HorizontalItem>,
+    classes: Array<MathAtomClass>,
+): List<HorizontalItem> {
+    var previous = -1
+    return raw.mapIndexed { index, item ->
+        val rightClass = classes[index]
+        val glue = when {
+            !item.participatesInNoadSpacing || previous < 0 -> MathGlueAdjustment.Zero
+            // A fullwidth separator already ends with its blank half.
+            (raw[previous].node as? MathText)?.isCjkClauseSeparator == true -> MathGlueAdjustment.Zero
+            // Pair glue uses the size context of its right atom.
+            else -> withUserSizeScale(item.sizeScale) {
+                atomGlue(classes[previous], rightClass, item.laid.style, item.node.range)
+            }
+        }
+        if (item.participatesInNoadSpacing) previous = index
+        item.copy(
+            glueBefore = glue,
+            atomClass = rightClass,
+            trailingItalicCorrectionPx = item.laid.italicCorrectionPx.coerceAtLeast(0f),
+        )
+    }
+}
+
+/** Explanations follow all spacing decisions, in source order. The next real noad only moves forward. */
+private fun MathLayoutPass.recordItalicCorrections(items: List<HorizontalItem>) {
+    var next = 0
+    items.forEachIndexed { index, item ->
+        val correction = item.trailingItalicCorrectionPx
+        if (correction > 0f) {
+            next = maxOf(next, index + 1)
+            while (next < items.size && !items[next].participatesInNoadSpacing) next++
+            val rightClass = items.getOrNull(next)?.atomClass
+            decision(
+                "OpenTypeItalicCorrectionBoundary",
+                item.node.range,
+                "rightClass" to rightClass,
+                "correctionPx" to correction,
+                "owner" to when (item.node) {
+                    is MathList -> "compatible-ord-run-final-glyph"
+                    is MathOperator -> "operator-noad"
+                    else -> "character-noad"
+                },
+                "policy" to "nucleus-owned-not-next-atom-classified",
+            )
+        }
+    }
+}
+
 private fun MathLayoutPass.flattenListChildren(
     list: MathList,
     initialStyle: MathStyle,
     alphabetOverride: MathAlphabetOverride?,
-): List<HorizontalItem> = layoutPendingItems(
-    flattenPendingListChildren(list, initialStyle, alphabetOverride),
-)
+): List<HorizontalItem> {
+    val pending = ArrayList<PendingHorizontalItem>(list.children.size)
+    appendPendingChildren(list, initialStyle, alphabetOverride, null, null, pending)
+    return layoutPendingItems(pending)
+}
 
-private fun MathLayoutPass.flattenPendingListChildren(
+/** Each alphabet scope inherits declarations and restores them on return, sharing only the output. */
+private fun MathLayoutPass.appendPendingChildren(
     list: MathList,
     initialStyle: MathStyle,
     alphabetOverride: MathAlphabetOverride?,
-): List<PendingHorizontalItem> {
+    paintColor: MathPaintColor?,
+    sizeScale: Float?,
+    pending: MutableList<PendingHorizontalItem>,
+) {
     var currentStyle = initialStyle
     var currentAlphabetOverride = alphabetOverride
-    var currentPaintColor: MathPaintColor? = null
-    var currentSizeScale: Float? = null
-    return buildList {
-        list.children.forEach { child ->
-            if (child is MathStyleDeclaration) {
+    var currentPaintColor = paintColor
+    var currentSizeScale = sizeScale
+    for (child in list.children) {
+        when (child) {
+            is MathStyleDeclaration -> {
                 val nextStyle = styleForLevel(child.requestedLevel)
                 decision(
                     "TeXMathStyleDeclaration",
@@ -160,7 +170,8 @@ private fun MathLayoutPass.flattenPendingListChildren(
                     "listRange" to "${list.range.start}..${list.range.endExclusive}",
                 )
                 currentStyle = nextStyle
-            } else if (child is MathAlphabetDeclaration) {
+            }
+            is MathAlphabetDeclaration -> {
                 currentAlphabetOverride = MathAlphabetOverride(child.family, child.alphabet)
                 decision(
                     "TeXMathAlphabetDeclaration",
@@ -170,7 +181,8 @@ private fun MathLayoutPass.flattenPendingListChildren(
                     "listRange" to "${list.range.start}..${list.range.endExclusive}",
                     "policy" to "LegacyTeXListDeclaration",
                 )
-            } else if (child is MathVersionDeclaration) {
+            }
+            is MathVersionDeclaration -> {
                 currentAlphabetOverride = (currentAlphabetOverride ?: MathAlphabetOverride()).copy(
                     version = child.version,
                 )
@@ -182,7 +194,8 @@ private fun MathLayoutPass.flattenPendingListChildren(
                     "scopePolicy" to "TeXDeclarationUntilCurrentMathListGroupEnd",
                     "versionPolicy" to "UnicodeMathBoldVersionCompatibilityForLegacyBf",
                 )
-            } else if (child is MathSizeDeclaration) {
+            }
+            is MathSizeDeclaration -> {
                 val resolvedFontSizePx = baseFontSizePx * child.scale
                 currentSizeScale = if (
                     validatedResolvedDimension(
@@ -206,7 +219,8 @@ private fun MathLayoutPass.flattenPendingListChildren(
                     "scopePolicy" to "TeXDeclarationUntilCurrentMathListGroupEnd",
                     "scalePolicy" to "AbsoluteLatexTenPointClassRatios",
                 )
-            } else if (child is MathColorDeclaration) {
+            }
+            is MathColorDeclaration -> {
                 currentPaintColor = child.color
                 decision(
                     "XColorMathDeclaration",
@@ -219,48 +233,26 @@ private fun MathLayoutPass.flattenPendingListChildren(
                     "scopePolicy" to "TeXDeclarationUntilCurrentMathListGroupEnd",
                     "resolutionPolicy" to "XColorBaseNamesHtmlHexTripletsAndCssSvgKeywords",
                 )
-            } else {
-                addAll(
-                    flattenPendingHorizontal(
-                        child,
-                        currentStyle,
-                        currentAlphabetOverride,
-                        currentPaintColor,
-                        currentSizeScale,
-                    ),
-                )
             }
+            is MathAlphabetScope -> {
+                val override = alphabetOverrideFor(child)
+                val body = child.body
+                val nested = when (body) {
+                    is MathGroup -> body.body
+                    is MathList -> body
+                    else -> null
+                }
+                if (nested != null) {
+                    appendPendingChildren(nested, currentStyle, override, currentPaintColor, currentSizeScale, pending)
+                } else {
+                    pending += PendingHorizontalItem(body, currentStyle, override, currentPaintColor, currentSizeScale)
+                }
+            }
+            else -> pending += PendingHorizontalItem(
+                child, currentStyle, currentAlphabetOverride, currentPaintColor, currentSizeScale,
+            )
         }
     }
-}
-
-private fun MathLayoutPass.flattenPendingHorizontal(
-    node: MathNode,
-    style: MathStyle,
-    alphabetOverride: MathAlphabetOverride?,
-    paintColor: MathPaintColor?,
-    sizeScale: Float?,
-): List<PendingHorizontalItem> = when (node) {
-    is MathAlphabetScope -> {
-        val override = MathAlphabetOverride(node.family, node.alphabet)
-        decision(
-            "TeXMathAlphabetScope",
-            node.range,
-            "family" to node.family,
-            "alphabet" to node.alphabet,
-            "appliesTo" to MathFamilyBinding.Variable,
-        )
-        when (val body = node.body) {
-            is MathGroup -> flattenPendingListChildren(body.body, style, override).map {
-                it.copy(paintColor = it.paintColor ?: paintColor, sizeScale = it.sizeScale ?: sizeScale)
-            }
-            is MathList -> flattenPendingListChildren(body, style, override).map {
-                it.copy(paintColor = it.paintColor ?: paintColor, sizeScale = it.sizeScale ?: sizeScale)
-            }
-            else -> listOf(PendingHorizontalItem(body, style, override, paintColor, sizeScale))
-        }
-    }
-    else -> listOf(PendingHorizontalItem(node, style, alphabetOverride, paintColor, sizeScale))
 }
 
 private fun MathLayoutPass.layoutPendingItems(pending: List<PendingHorizontalItem>): List<HorizontalItem> {
@@ -304,16 +296,35 @@ private fun MathLayoutPass.layoutPendingItems(pending: List<PendingHorizontalIte
     return pending.map { it.layoutIndividually() }
 }
 
+// Equal styles can have different em sizes under a LaTeX size declaration. Keep the
+// actual mu with the full style, including crampedness recorded in the explanation.
+internal data class AtomSpacingKey(
+    val left: MathAtomClass,
+    val right: MathAtomClass,
+    val rightStyle: MathStyle,
+    val mu: Float,
+)
+
+internal class AtomSpacing(val glue: MathGlueAdjustment, val details: Map<String, String>)
+
 internal fun MathLayoutPass.atomGlue(
     left: MathAtomClass,
     right: MathAtomClass,
     rightStyle: MathStyle,
     range: SourceRange,
 ): MathGlueAdjustment {
+    val key = AtomSpacingKey(left, right, rightStyle, fontSize(rightStyle) / 18f)
+    val spacing = atomSpacings.getOrPut(key) { resolveAtomSpacing(key) }
+    // Only the immutable payload is shared. Each boundary keeps its own range and replay order.
+    decisions += MathLayoutDecision("TeXMathAtomSpacing", range, spacing.details)
+    return spacing.glue
+}
+
+private fun MathLayoutPass.resolveAtomSpacing(key: AtomSpacingKey): AtomSpacing {
+    val (left, right, rightStyle, mu) = key
     val tight = rightStyle.level == MathStyleLevel.Script || rightStyle.level == MathStyleLevel.ScriptScript
     val kind = TeXMathSpacing.kind(left, right, tight)
     val priority = adjustmentPriority(left, right)
-    val mu = fontSize(rightStyle) / 18f
     // TeX's thinmuskip/thickmuskip are shrink-free, but an inline formula justified inside a CJK
     // line lets its relation and punctuation spaces fully compress (shrink to zero, like binary's
     // medmuskip) as well as stretch, so a break-trailing space is equally shrinkable and
@@ -328,20 +339,18 @@ internal fun MathLayoutPass.atomGlue(
         MathGlueKind.Medium -> glue(kind, 4f * mu, 0f, 6f * mu, priority)
         MathGlueKind.Thick -> glue(kind, 5f * mu, 0f, 10f * mu, priority)
     }
-    decision(
-        "TeXMathAtomSpacing",
-        range,
-        "left" to left,
-        "right" to right,
-        "style" to rightStyle,
-        "table" to if (tight) "tight" else "display-text",
-        "kind" to kind,
-        "naturalPx" to glue.naturalPx,
-        "minimumPx" to glue.minimumPx,
-        "maximumPx" to glue.maximumPx,
-        "priority" to glue.priority,
-    )
-    return glue
+    val details = buildMap(9) {
+        put("left", left.toString())
+        put("right", right.toString())
+        put("style", rightStyle.toString())
+        put("table", if (tight) "tight" else "display-text")
+        put("kind", kind.toString())
+        put("naturalPx", glue.naturalPx.toString())
+        put("minimumPx", glue.minimumPx.toString())
+        put("maximumPx", glue.maximumPx.toString())
+        put("priority", glue.priority.toString())
+    }
+    return AtomSpacing(glue, details)
 }
 
 internal fun MathLayoutPass.glue(

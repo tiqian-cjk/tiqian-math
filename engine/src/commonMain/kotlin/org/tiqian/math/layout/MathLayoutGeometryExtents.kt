@@ -161,7 +161,7 @@ internal fun MathLayoutPass.geometryExtents(
         glyphs,
         rules,
         range,
-        constructionPaintGroups.distinctBy { it.id },
+        if (constructionPaintGroups.isEmpty()) emptyList() else constructionPaintGroups.distinctBy { it.id },
         MathTeXCleanBoxMetrics(
             ascent = (-cleanTop).coerceAtLeast(0f),
             descent = cleanBottom.coerceAtLeast(0f),
@@ -184,37 +184,58 @@ internal fun MathLayoutPass.geometryExtentsPreservingLogicalChildren(
     children: List<Pair<MathBox, Float>>,
     constructionPaintGroups: List<MathConstructionPaintGroup> = emptyList(),
     hostTextRuns: List<MathHostTextPlacement> = emptyList(),
+): MathBox = geometryExtentsPreservingLogicalChildren(
+    width, glyphs, rules, range, children, constructionPaintGroups, hostTextRuns,
+    boxOf = { it.first },
+    baselineOf = { it.second },
+)
+
+/** Consume positioned children directly, including flat lists with an implicit zero baseline. */
+internal inline fun <T> MathLayoutPass.geometryExtentsPreservingLogicalChildren(
+    width: Float,
+    glyphs: List<MathGlyphPlacement>,
+    rules: List<MathRulePlacement>,
+    range: SourceRange,
+    children: List<T>,
+    constructionPaintGroups: List<MathConstructionPaintGroup> = emptyList(),
+    hostTextRuns: List<MathHostTextPlacement> = emptyList(),
+    boxOf: (T) -> MathBox,
+    baselineOf: (T) -> Float,
 ): MathBox {
-    val paintGroups = (constructionPaintGroups + children.flatMap { it.first.constructionPaintGroups })
-        .distinctBy { it.id }
+    // geometryExtents deduplicates groups in first-occurrence order.
+    val paintGroups = ArrayList<MathConstructionPaintGroup>(constructionPaintGroups.size)
+    if (constructionPaintGroups.isNotEmpty()) paintGroups.addAll(constructionPaintGroups)
+    var logicalAscent = Float.NEGATIVE_INFINITY
+    var logicalDescent = Float.NEGATIVE_INFINITY
+    var cleanAscent = Float.NEGATIVE_INFINITY
+    var cleanDescent = Float.NEGATIVE_INFINITY
+    for (child in children) {
+        val box = boxOf(child)
+        val baselineY = baselineOf(child)
+        if (box.constructionPaintGroups.isNotEmpty()) paintGroups.addAll(box.constructionPaintGroups)
+        logicalAscent = maxOf(logicalAscent, box.ascent - baselineY)
+        logicalDescent = maxOf(logicalDescent, box.descent + baselineY)
+        cleanAscent = maxOf(cleanAscent, box.texCleanBoxMetrics.ascent - baselineY)
+        cleanDescent = maxOf(cleanDescent, box.texCleanBoxMetrics.descent + baselineY)
+    }
     val inkBox = geometryExtents(width, glyphs, rules, range, paintGroups, hostTextRuns)
-    val logicalAscent = children.maxOfOrNull { (box, baselineY) ->
-        (box.ascent - baselineY).coerceAtLeast(0f)
-    } ?: 0f
-    val logicalDescent = children.maxOfOrNull { (box, baselineY) ->
-        (box.descent + baselineY).coerceAtLeast(0f)
-    } ?: 0f
     // Children are the completed TeX box list. Flattened paint must not supersede the
     // child's clean-box metric; side scripts now place these same child boxes directly.
-    val cleanAscent = children.maxOfOrNull { (box, baselineY) ->
-        (box.texCleanBoxMetrics.ascent - baselineY).coerceAtLeast(0f)
-    } ?: inkBox.texCleanBoxMetrics.ascent
-    val cleanDescent = children.maxOfOrNull { (box, baselineY) ->
-        (box.texCleanBoxMetrics.descent + baselineY).coerceAtLeast(0f)
-    } ?: inkBox.texCleanBoxMetrics.descent
     return inkBox.copy(
         // TeX box height/depth come from the positioned child box list. Painted ink may
         // overhang that box and remains available through inkBounds/visual extents; it must
         // not silently become recursive noad reserve or host line-height reserve.
-        ascent = logicalAscent,
-        descent = logicalDescent,
+        ascent = logicalAscent.coerceAtLeast(0f),
+        descent = logicalDescent.coerceAtLeast(0f),
         texCleanBoxMetrics = MathTeXCleanBoxMetrics(
-            ascent = cleanAscent,
-            descent = cleanDescent,
+            ascent = if (children.isEmpty()) inkBox.texCleanBoxMetrics.ascent else cleanAscent.coerceAtLeast(0f),
+            descent = if (children.isEmpty()) inkBox.texCleanBoxMetrics.descent else cleanDescent.coerceAtLeast(0f),
             policy = MathTeXCleanBoxPolicy.CompletedLayoutBox,
-            evidence = inkBox.texCleanBoxMetrics.evidence +
-                children.flatMap { it.first.texCleanBoxMetrics.evidence } +
-                MathTeXCleanBoxEvidence.CompletedChildBox,
+            evidence = buildSet {
+                addAll(inkBox.texCleanBoxMetrics.evidence)
+                for (child in children) addAll(boxOf(child).texCleanBoxMetrics.evidence)
+                add(MathTeXCleanBoxEvidence.CompletedChildBox)
+            },
         ),
     )
 }

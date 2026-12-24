@@ -50,36 +50,36 @@ internal fun MathBox.texCleanSideScriptVerticalMetrics(): SideScriptBoxVerticalM
 
 internal fun MathBox.translated(dx: Float, dy: Float): MathBox = copy(
     inkBounds = inkBounds.translated(dx, dy),
-    glyphs = glyphs.map { glyph ->
-        glyph.copy(
-            x = glyph.x + dx,
-            baselineY = glyph.baselineY + dy,
-            inkBounds = glyph.inkBounds.translated(dx, dy),
+    glyphs = glyphs.map { it.translated(dx, dy) },
+    rules = rules.map { it.translated(dx, dy) },
+    hostTextRuns = hostTextRuns.map { it.translated(dx, dy) },
+)
+
+internal fun MathGlyphPlacement.translated(dx: Float, dy: Float) = copy(
+    x = x + dx,
+    baselineY = baselineY + dy,
+    inkBounds = inkBounds.translated(dx, dy),
+)
+
+internal fun MathRulePlacement.translated(dx: Float, dy: Float) = copy(
+    left = left + dx,
+    right = right + dx,
+    top = top + dy,
+    bottom = bottom + dy,
+    lineSegment = lineSegment?.let { line ->
+        line.copy(
+            startX = line.startX + dx,
+            startY = line.startY + dy,
+            endX = line.endX + dx,
+            endY = line.endY + dy,
         )
     },
-    rules = rules.map { rule ->
-        rule.copy(
-            left = rule.left + dx,
-            right = rule.right + dx,
-            top = rule.top + dy,
-            bottom = rule.bottom + dy,
-            lineSegment = rule.lineSegment?.let { line ->
-                line.copy(
-                    startX = line.startX + dx,
-                    startY = line.startY + dy,
-                    endX = line.endX + dx,
-                    endY = line.endY + dy,
-                )
-            },
-        )
-    },
-    hostTextRuns = hostTextRuns.map { run ->
-        run.copy(
-            x = run.x + dx,
-            baselineY = run.baselineY + dy,
-            inkBounds = run.inkBounds.translated(dx, dy),
-        )
-    },
+)
+
+internal fun MathHostTextPlacement.translated(dx: Float, dy: Float) = copy(
+    x = x + dx,
+    baselineY = baselineY + dy,
+    inkBounds = inkBounds.translated(dx, dy),
 )
 
 /** Applies a surrounding color declaration without overwriting a nested declaration. */

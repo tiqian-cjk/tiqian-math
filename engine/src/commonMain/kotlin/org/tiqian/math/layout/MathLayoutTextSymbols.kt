@@ -12,8 +12,10 @@ import org.tiqian.math.layout.MathLayoutPass.LaidNode
 import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
 import kotlin.math.max
 
-internal fun MathLayoutPass.layoutAlphabetScopeNode(node: MathAlphabetScope, style: MathStyle): LaidNode {
-    val override = MathAlphabetOverride(node.family, node.alphabet)
+internal fun MathLayoutPass.layoutAlphabetScopeNode(node: MathAlphabetScope, style: MathStyle): LaidNode =
+    layoutScopedBody(node, node.body, style, alphabetOverrideFor(node))
+
+internal fun MathLayoutPass.alphabetOverrideFor(node: MathAlphabetScope): MathAlphabetOverride {
     decision(
         "TeXMathAlphabetScope",
         node.range,
@@ -21,7 +23,7 @@ internal fun MathLayoutPass.layoutAlphabetScopeNode(node: MathAlphabetScope, sty
         "alphabet" to node.alphabet,
         "appliesTo" to MathFamilyBinding.Variable,
     )
-    return layoutScopedBody(node, node.body, style, override)
+    return MathAlphabetOverride(node.family, node.alphabet)
 }
 
 internal fun MathLayoutPass.layoutMathVersionScopeNode(node: MathVersionScope, style: MathStyle): LaidNode {
