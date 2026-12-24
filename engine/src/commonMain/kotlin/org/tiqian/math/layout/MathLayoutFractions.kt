@@ -36,19 +36,17 @@ internal fun MathLayoutPass.layoutFraction(node: MathFraction, style: MathStyle,
     } else {
         fractionNoad
     }
-    decision(
-        "TeXFractionCommand",
-        node.range,
-        "origin" to node.origin,
-        "commandRange" to node.commandRange,
-        "outerStyle" to style,
-        "fractionStyle" to fractionStyle,
-        "styleOverride" to node.styleOverride,
-        "numeratorAlignment" to node.numeratorAlignment,
-        "alignmentRange" to node.alignmentRange,
-        "numeratorStrut" to node.numeratorStrut,
-        "retainRightNullDelimiterSpace" to node.retainRightNullDelimiterSpace,
-    )
+    decisionLog.record("TeXFractionCommand", node.range, capacity = 9) {
+        putDetail("origin", node.origin)
+        putDetail("commandRange", node.commandRange)
+        putDetail("outerStyle", style)
+        putDetail("fractionStyle", fractionStyle)
+        putDetail("styleOverride", node.styleOverride)
+        putDetail("numeratorAlignment", node.numeratorAlignment)
+        putDetail("alignmentRange", node.alignmentRange)
+        putDetail("numeratorStrut", node.numeratorStrut)
+        putDetail("retainRightNullDelimiterSpace", node.retainRightNullDelimiterSpace)
+    }
     return LaidNode(
         node,
         withDelimiters,
@@ -79,21 +77,19 @@ private fun MathLayoutPass.applyContinuedFractionNumeratorStrut(
             evidence = box.texCleanBoxMetrics.evidence + MathTeXCleanBoxEvidence.CompletedChildBox,
         ),
     )
-    decision(
-        "AmsmathContinuedFractionNumeratorStrut",
-        node.range,
-        "style" to style,
-        "fontSizePx" to size,
-        "strutAscentEm" to TEX_ARRAY_STRUT_ASCENT_EM,
-        "strutDescentEm" to TEX_ARRAY_STRUT_DESCENT_EM,
-        "minimumAscentPx" to minimumAscent,
-        "minimumDescentPx" to minimumDescent,
-        "inputAscentPx" to box.ascent,
-        "inputDescentPx" to box.descent,
-        "outputAscentPx" to result.ascent,
-        "outputDescentPx" to result.descent,
-        "policy" to "AmsmathCfracTextSizeStrut",
-    )
+    decisionLog.record("AmsmathContinuedFractionNumeratorStrut", node.range, capacity = 11) {
+        putDetail("style", style)
+        putDetail("fontSizePx", size)
+        putDetail("strutAscentEm", TEX_ARRAY_STRUT_ASCENT_EM)
+        putDetail("strutDescentEm", TEX_ARRAY_STRUT_DESCENT_EM)
+        putDetail("minimumAscentPx", minimumAscent)
+        putDetail("minimumDescentPx", minimumDescent)
+        putDetail("inputAscentPx", box.ascent)
+        putDetail("inputDescentPx", box.descent)
+        putDetail("outputAscentPx", result.ascent)
+        putDetail("outputDescentPx", result.descent)
+        putDetail("policy", "AmsmathCfracTextSizeStrut")
+    }
     return result
 }
 
@@ -101,42 +97,38 @@ private fun MathLayoutPass.applyContinuedFractionNumeratorStrut(
 private fun MathLayoutPass.refineFractionChildBox(box: MathBox, node: MathFraction, role: String): MathBox {
     val clean = box.texCleanBoxMetrics
     val refined = box.copy(ascent = clean.ascent, descent = clean.descent)
-    decision(
-        "TeXFractionChildBoxMetrics",
-        node.range,
-        "role" to role,
-        "policy" to "CompletedChildTeXCleanBoxMetrics",
-        "cleanBoxPolicy" to clean.policy,
-        "cleanBoxEvidence" to clean.evidence,
-        "logicalAdvanceBeforePx" to box.width,
-        "logicalAdvanceAfterPx" to refined.width,
-        "inkTopBeforePx" to box.inkBounds.top,
-        "inkBottomBeforePx" to box.inkBounds.bottom,
-        "inkTopAfterPx" to refined.inkBounds.top,
-        "inkBottomAfterPx" to refined.inkBounds.bottom,
-        "completedAscentBeforePx" to box.ascent,
-        "completedDescentBeforePx" to box.descent,
-        "cleanAscentPx" to clean.ascent,
-        "cleanDescentPx" to clean.descent,
-    )
+    decisionLog.record("TeXFractionChildBoxMetrics", node.range, capacity = 14) {
+        putDetail("role", role)
+        putDetail("policy", "CompletedChildTeXCleanBoxMetrics")
+        putDetail("cleanBoxPolicy", clean.policy)
+        putDetail("cleanBoxEvidence", clean.evidence)
+        putDetail("logicalAdvanceBeforePx", box.width)
+        putDetail("logicalAdvanceAfterPx", refined.width)
+        putDetail("inkTopBeforePx", box.inkBounds.top)
+        putDetail("inkBottomBeforePx", box.inkBounds.bottom)
+        putDetail("inkTopAfterPx", refined.inkBounds.top)
+        putDetail("inkBottomAfterPx", refined.inkBounds.bottom)
+        putDetail("completedAscentBeforePx", box.ascent)
+        putDetail("completedDescentBeforePx", box.descent)
+        putDetail("cleanAscentPx", clean.ascent)
+        putDetail("cleanDescentPx", clean.descent)
+    }
     return refined
 }
 
 private fun MathLayoutPass.addNullFractionDelimiters(stack: MathBox, node: MathFraction): MathBox {
     val rightSpace = if (node.retainRightNullDelimiterSpace) nullDelimiterSpacePx else 0f
-    decision(
-        "TeXFractionNullDelimiters",
-        node.range,
-        "leftSpacePx" to nullDelimiterSpacePx,
-        "rightSpacePx" to rightSpace,
-        "parameter" to "nullDelimiterSpacePx",
-        "styleInvariant" to true,
-        "rightSpacePolicy" to if (node.retainRightNullDelimiterSpace) {
+    decisionLog.record("TeXFractionNullDelimiters", node.range, capacity = 5) {
+        putDetail("leftSpacePx", nullDelimiterSpacePx)
+        putDetail("rightSpacePx", rightSpace)
+        putDetail("parameter", "nullDelimiterSpacePx")
+        putDetail("styleInvariant", true)
+        putDetail("rightSpacePolicy", if (node.retainRightNullDelimiterSpace) {
             "TeXFractionNullDelimiterSpace"
         } else {
             "AmsmathCfracTrailingNullDelimiterSpaceCancellation"
-        },
-    )
+        })
+    }
     return composeChildren(
         width = stack.width + nullDelimiterSpacePx + rightSpace,
         range = node.range,
@@ -189,24 +181,22 @@ private fun MathLayoutPass.layoutFractionStack(
         val actualNumeratorGap = ruleTop - (-numeratorShift + numerator.descent)
         val actualDenominatorGap = (denominatorShift - denominator.ascent) - ruleBottom
         rules = listOf(MathRulePlacement(0f, ruleTop, contentWidth, ruleBottom, node.range))
-        decision(
-            "OpenTypeMathFractionStack",
-            node.range,
-            "kind" to "barred",
-            "style" to style,
-            "axisPx" to -axisY,
-            "ruleThicknessPx" to thickness,
-            "numeratorShiftPx" to numeratorShift,
-            "denominatorShiftPx" to denominatorShift,
-            "numeratorGapMinPx" to numeratorGap,
-            "denominatorGapMinPx" to denominatorGap,
-            "gapConstantScalePolicy" to "XeTeXPostCleanBoxChildMathFontSize",
-            "actualNumeratorGapPx" to actualNumeratorGap,
-            "actualDenominatorGapPx" to actualDenominatorGap,
-            "numeratorAlignment" to node.numeratorAlignment,
-            "numeratorX" to numeratorX,
-            "denominatorX" to denominatorX,
-        )
+        decisionLog.record("OpenTypeMathFractionStack", node.range, capacity = 14) {
+            putDetail("kind", "barred")
+            putDetail("style", style)
+            putDetail("axisPx", -axisY)
+            putDetail("ruleThicknessPx", thickness)
+            putDetail("numeratorShiftPx", numeratorShift)
+            putDetail("denominatorShiftPx", denominatorShift)
+            putDetail("numeratorGapMinPx", numeratorGap)
+            putDetail("denominatorGapMinPx", denominatorGap)
+            putDetail("gapConstantScalePolicy", "XeTeXPostCleanBoxChildMathFontSize")
+            putDetail("actualNumeratorGapPx", actualNumeratorGap)
+            putDetail("actualDenominatorGapPx", actualDenominatorGap)
+            putDetail("numeratorAlignment", node.numeratorAlignment)
+            putDetail("numeratorX", numeratorX)
+            putDetail("denominatorX", denominatorX)
+        }
     } else {
         // TeX Rule 15c uses num1 in display and num3 otherwise, together with denom1/2,
         // then enforces stack clearance. XeTeX's same-OTF trace maps that asymmetry to
@@ -231,22 +221,20 @@ private fun MathLayoutPass.layoutFractionStack(
         denominatorShift += missingGap / 2f
         val finalGap = (denominatorShift - denominator.ascent) - (-numeratorShift + numerator.descent)
         rules = emptyList()
-        decision(
-            "OpenTypeMathFractionStack",
-            node.range,
-            "kind" to "ruleless",
-            "style" to style,
-            "numeratorShiftPx" to numeratorShift,
-            "denominatorShiftPx" to denominatorShift,
-            "gapMinPx" to minimumGap,
-            "gapConstantScalePolicy" to "XeTeXPostCleanBoxChildMathFontSize",
-            "symmetricGapCorrectionPx" to missingGap / 2f,
-            "actualGapPx" to finalGap,
-            "shiftPolicy" to "TeXRule15cNum1Num3Denom1Denom2WithOpenTypeStackGap",
-            "numeratorAlignment" to node.numeratorAlignment,
-            "numeratorX" to numeratorX,
-            "denominatorX" to denominatorX,
-        )
+        decisionLog.record("OpenTypeMathFractionStack", node.range, capacity = 12) {
+            putDetail("kind", "ruleless")
+            putDetail("style", style)
+            putDetail("numeratorShiftPx", numeratorShift)
+            putDetail("denominatorShiftPx", denominatorShift)
+            putDetail("gapMinPx", minimumGap)
+            putDetail("gapConstantScalePolicy", "XeTeXPostCleanBoxChildMathFontSize")
+            putDetail("symmetricGapCorrectionPx", missingGap / 2f)
+            putDetail("actualGapPx", finalGap)
+            putDetail("shiftPolicy", "TeXRule15cNum1Num3Denom1Denom2WithOpenTypeStackGap")
+            putDetail("numeratorAlignment", node.numeratorAlignment)
+            putDetail("numeratorX", numeratorX)
+            putDetail("denominatorX", denominatorX)
+        }
     }
 
     return composeChildren(
@@ -443,67 +431,69 @@ private fun MathLayoutPass.addFractionParentheses(
                 DiagnosticSeverity.Warning,
             )
         }
-        decision(
+        decisionLog.record(
             if (generalizedChoose) "GeneralizedChooseDelimiter" else "BinomialDelimiter",
             node.range,
-            "side" to side,
-            "style" to style,
-            "delimiterStyle" to delimiterStyle,
-            "baseGlyphId" to baseGlyphId,
-            "construction" to (construction?.kind ?: "BaseGlyph"),
-            "fractionOrigin" to node.origin,
-            "targetPolicy" to if (generalizedChoose) {
+            capacity = 43,
+        ) {
+            putDetail("side", side)
+            putDetail("style", style)
+            putDetail("delimiterStyle", delimiterStyle)
+            putDetail("baseGlyphId", baseGlyphId)
+            putDetail("construction", construction?.kind ?: "BaseGlyph")
+            putDetail("fractionOrigin", node.origin)
+            putDetail("targetPolicy", if (generalizedChoose) {
                 "XeTeXPrimitiveFractionDelim1Delim2OpenTypeMapping"
             } else {
                 "LaTeX2eXeTeXGenfracFixedStyleTarget"
-            },
-            "targetSource" to if (generalizedChoose) {
+            })
+            putDetail("targetSource", if (generalizedChoose) {
                 "xetex-math.c-make_fraction-and-xetex-XeTeXOTMath.cpp-get_native_mathsy_param"
             } else {
                 "amsmath-genfrac-XeTeX-fallback-no-OpenType-delim1-delim2"
-            },
-            "targetEmFactor" to targetEmFactor,
-            "chooseTargetParameter" to chooseTargetParameter,
-            "delimitedSubFormulaMinHeightPx" to delimitedSubFormulaMinHeightPx,
-            "chooseNonDisplayTargetPx" to if (generalizedChoose) chooseNonDisplayTargetPx else null,
-            "targetReferenceFontSizePx" to targetReferenceSize,
-            "delimiterFontSizePx" to delimiterFontSize,
-            "delimiterAxisPolicy" to if (generalizedChoose) {
+            })
+            putDetail("targetEmFactor", targetEmFactor)
+            putDetail("chooseTargetParameter", chooseTargetParameter)
+            putDetail("delimitedSubFormulaMinHeightPx", delimitedSubFormulaMinHeightPx)
+            putDetail("chooseNonDisplayTargetPx", if (generalizedChoose) chooseNonDisplayTargetPx else null)
+            putDetail("targetReferenceFontSizePx", targetReferenceSize)
+            putDetail("delimiterFontSizePx", delimiterFontSize)
+            putDetail("delimiterAxisPolicy", if (generalizedChoose) {
                 "XeTeXCurrentMathSizeVarDelimiterAxis"
             } else {
                 "InnerTextStyleVarDelimiterAxis"
-            },
-            "axisY" to axisY,
-            "boundsSource" to outlineMeasurements.joinToString(",") { it.run.boundsSource.toString() },
-            "outlineEvidenceAvailable" to outlineAvailable,
-            "constructionPaintGroupId" to paintGroup?.id,
-            "delimitedSubFormulaMinHeightUsed" to delimitedSubFormulaMinHeightUsed,
-            "targetPx" to targetHeight,
-            "achievedAdvancePx" to achievedAdvance,
-            "reachesTarget" to (achievedAdvance + GEOMETRY_EPSILON_PX >= targetHeight),
-            "inkHeightPx" to inkHeight,
-            "stackTopPx" to stack.inkBounds.top,
-            "stackBottomPx" to stack.inkBounds.bottom,
-            "delimiterTopPx" to box.inkBounds.top,
-            "delimiterBottomPx" to box.inkBounds.bottom,
-            "stackCoverageRequired" to false,
-            "coversStackTop" to coversStackTop,
-            "coversStackBottom" to coversStackBottom,
-            "extenderRepetitions" to construction?.extenderRepetitions,
-            "connectorOverlaps" to construction?.connectorOverlaps,
-            "placementOrigin" to (placedConstruction?.placementOrigin ?: "normal-glyph-baseline"),
-            "placementPolicy" to (placedConstruction?.placementPolicy ?: "NormalGlyphShaping"),
-            "constructionPolicy" to (construction?.constructionPolicy ?: if (assemblyValidation?.valid == false) {
+            })
+            putDetail("axisY", axisY)
+            putDetail("boundsSource", outlineMeasurements.joinToString(",") { it.run.boundsSource.toString() })
+            putDetail("outlineEvidenceAvailable", outlineAvailable)
+            putDetail("constructionPaintGroupId", paintGroup?.id)
+            putDetail("delimitedSubFormulaMinHeightUsed", delimitedSubFormulaMinHeightUsed)
+            putDetail("targetPx", targetHeight)
+            putDetail("achievedAdvancePx", achievedAdvance)
+            putDetail("reachesTarget", achievedAdvance + GEOMETRY_EPSILON_PX >= targetHeight)
+            putDetail("inkHeightPx", inkHeight)
+            putDetail("stackTopPx", stack.inkBounds.top)
+            putDetail("stackBottomPx", stack.inkBounds.bottom)
+            putDetail("delimiterTopPx", box.inkBounds.top)
+            putDetail("delimiterBottomPx", box.inkBounds.bottom)
+            putDetail("stackCoverageRequired", false)
+            putDetail("coversStackTop", coversStackTop)
+            putDetail("coversStackBottom", coversStackBottom)
+            putDetail("extenderRepetitions", construction?.extenderRepetitions)
+            putDetail("connectorOverlaps", construction?.connectorOverlaps)
+            putDetail("placementOrigin", placedConstruction?.placementOrigin ?: "normal-glyph-baseline")
+            putDetail("placementPolicy", placedConstruction?.placementPolicy ?: "NormalGlyphShaping")
+            putDetail("constructionPolicy", construction?.constructionPolicy ?: if (assemblyValidation?.valid == false) {
                 "MathMLCore5.3.2FailureAfterInvalidAssembly"
-            } else null),
-            "assemblyValid" to assemblyValidation?.valid,
-            "assemblyInvalidReasons" to assemblyValidation?.invalidReasons,
-            "assemblyValidationPolicy" to assemblyValidation?.validationPolicy,
-            "assemblySpecificationDivergence" to assemblyValidation?.specificationDivergence,
-            "assemblyCheckedConnectionCount" to assemblyValidation?.checkedConnectionCount,
-            "uniformConnectorOverlapDesignUnits" to construction?.uniformConnectorOverlap,
-            "orthogonalAdvancePx" to construction?.orthogonalAdvancePx,
-        )
+            } else null)
+            putDetail("assemblyValid", assemblyValidation?.valid)
+            putDetail("assemblyInvalidReasons", assemblyValidation?.invalidReasons)
+            putDetail("assemblyValidationPolicy", assemblyValidation?.validationPolicy)
+            putDetail("assemblySpecificationDivergence", assemblyValidation?.specificationDivergence)
+            putDetail("assemblyCheckedConnectionCount", assemblyValidation?.checkedConnectionCount)
+            putDetail("uniformConnectorOverlapDesignUnits", construction?.uniformConnectorOverlap)
+            putDetail("orthogonalAdvancePx", construction?.orthogonalAdvancePx)
+        }
         return box
     }
 
@@ -514,19 +504,17 @@ private fun MathLayoutPass.addFractionParentheses(
         // LaTeX's genfrac wrapper, there are no synthetic null delimiters or cancellation kerns.
         val stackX = leftBox.width
         val rightX = stackX + stack.width
-        decision(
-            "TeXGeneralizedChooseFractionNoadPacking",
-            node.range,
-            "leftDelimiterX" to 0f,
-            "leftDelimiterAdvancePx" to leftBox.width,
-            "stackX" to stackX,
-            "stackAdvancePx" to stack.width,
-            "rightDelimiterX" to rightX,
-            "rightDelimiterAdvancePx" to rightBox.width,
-            "totalAdvancePx" to (rightX + rightBox.width),
-            "nullDelimiterSpaceUsed" to false,
-            "policy" to "XeTeXPrimitiveFractionRealDelimiterPacking",
-        )
+        decisionLog.record("TeXGeneralizedChooseFractionNoadPacking", node.range, capacity = 9) {
+            putDetail("leftDelimiterX", 0f)
+            putDetail("leftDelimiterAdvancePx", leftBox.width)
+            putDetail("stackX", stackX)
+            putDetail("stackAdvancePx", stack.width)
+            putDetail("rightDelimiterX", rightX)
+            putDetail("rightDelimiterAdvancePx", rightBox.width)
+            putDetail("totalAdvancePx", (rightX + rightBox.width))
+            putDetail("nullDelimiterSpaceUsed", false)
+            putDetail("policy", "XeTeXPrimitiveFractionRealDelimiterPacking")
+        }
         return composeChildren(
             rightX + rightBox.width, node.range,
             listOf(LayoutChild(leftBox), LayoutChild(stack, stackX), LayoutChild(rightBox, rightX)),
@@ -539,24 +527,22 @@ private fun MathLayoutPass.addFractionParentheses(
     val fractionNoadX = leftBox.width - nullDelimiterSpacePx
     val stackX = fractionNoadX + nullDelimiterSpacePx
     val rightX = fractionNoadX + fractionNoad.width - nullDelimiterSpacePx
-    decision(
-        "TeXBinomialFractionNoadPacking",
-        node.range,
-        "leftDelimiterX" to 0f,
-        "leftDelimiterAdvancePx" to leftBox.width,
-        "leftNullDelimiterSpacePx" to nullDelimiterSpacePx,
-        "leftCancellationKernPx" to -nullDelimiterSpacePx,
-        "fractionNoadX" to fractionNoadX,
-        "fractionNoadAdvancePx" to fractionNoad.width,
-        "stackX" to stackX,
-        "stackAdvancePx" to stack.width,
-        "rightNullDelimiterSpacePx" to nullDelimiterSpacePx,
-        "rightCancellationKernPx" to -nullDelimiterSpacePx,
-        "rightDelimiterX" to rightX,
-        "rightDelimiterAdvancePx" to rightBox.width,
-        "totalAdvancePx" to (rightX + rightBox.width),
-        "policy" to "TeXFractionNullDelimiterCancellationNoInkCollisionKern",
-    )
+    decisionLog.record("TeXBinomialFractionNoadPacking", node.range, capacity = 14) {
+        putDetail("leftDelimiterX", 0f)
+        putDetail("leftDelimiterAdvancePx", leftBox.width)
+        putDetail("leftNullDelimiterSpacePx", nullDelimiterSpacePx)
+        putDetail("leftCancellationKernPx", -nullDelimiterSpacePx)
+        putDetail("fractionNoadX", fractionNoadX)
+        putDetail("fractionNoadAdvancePx", fractionNoad.width)
+        putDetail("stackX", stackX)
+        putDetail("stackAdvancePx", stack.width)
+        putDetail("rightNullDelimiterSpacePx", nullDelimiterSpacePx)
+        putDetail("rightCancellationKernPx", -nullDelimiterSpacePx)
+        putDetail("rightDelimiterX", rightX)
+        putDetail("rightDelimiterAdvancePx", rightBox.width)
+        putDetail("totalAdvancePx", (rightX + rightBox.width))
+        putDetail("policy", "TeXFractionNullDelimiterCancellationNoInkCollisionKern")
+    }
     return composeChildren(
         rightX + rightBox.width, node.range,
         listOf(LayoutChild(leftBox), LayoutChild(fractionNoad, fractionNoadX), LayoutChild(rightBox, rightX)),
