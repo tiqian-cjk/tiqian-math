@@ -188,32 +188,31 @@ internal fun MathLayoutPass.layoutTexLogo(
         ?.let { glyphSource.mathFont.scaleDesignUnits(it, em) }
         ?: (CM_EX_HEIGHT_EM * em)
 
-    val placed = mutableListOf<MathBox>()
+    val placed = ArrayList<LayoutChild>(if (node.kind == MathTexLogoKind.Latex) 5 else 3)
     var pen = 0f
     if (node.kind == MathTexLogoKind.Latex) {
         val l = letter('L', 1f)
         val a = letter('A', 0.7f)
-        placed += l.translated(pen, 0f)
+        placed += LayoutChild(l, pen, 0f)
         pen += l.width - 0.36f * em
         val aRaise = -(t.ascent - a.ascent)
-        placed += a.translated(pen, aRaise)
+        placed += LayoutChild(a, pen, aRaise)
         pen += a.width - 0.15f * em
     }
-    placed += t.translated(pen, 0f)
+    placed += LayoutChild(t, pen, 0f)
     pen += t.width - 0.1667f * em
-    placed += e.translated(pen, 0.5f * exHeightPx)
+    placed += LayoutChild(e, pen, 0.5f * exHeightPx)
     pen += e.width - 0.125f * em
-    placed += x.translated(pen, 0f)
+    placed += LayoutChild(x, pen, 0f)
     pen += x.width
 
-    val box = geometryExtents(
-        width = pen,
-        glyphs = placed.flatMap { it.glyphs },
-        rules = placed.flatMap { it.rules },
-        range = node.range,
-        constructionPaintGroups = placed.flatMap { it.constructionPaintGroups },
-        hostTextRuns = placed.flatMap { it.hostTextRuns },
-    )
+    val box = placed.placeChildren { glyphs, rules, hosts ->
+        geometryExtents(
+            pen, glyphs, rules, node.range,
+            constructionPaintGroups = placed.flatMap { it.box.constructionPaintGroups },
+            hostTextRuns = hosts,
+        )
+    }
     decision(
         "TexLogoComposition",
         node.range,

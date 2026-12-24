@@ -40,21 +40,32 @@ internal fun MathBox.texCleanSideScriptVerticalMetrics(): SideScriptBoxVerticalM
 
 internal fun MathBox.translated(dx: Float, dy: Float): MathBox = copy(
     inkBounds = inkBounds.translated(dx, dy),
-    glyphs = glyphs.map { it.translated(dx, dy) },
-    rules = rules.map { it.translated(dx, dy) },
-    hostTextRuns = hostTextRuns.map { it.translated(dx, dy) },
+    glyphs = glyphs.mapChanged { it.translated(dx, dy) },
+    rules = rules.mapChanged { it.translated(dx, dy) },
+    hostTextRuns = hostTextRuns.mapChanged { it.translated(dx, dy) },
 )
 
 internal fun MathGlyphPlacement.translated(
     dx: Float,
     dy: Float,
     constructionGroupId: Int? = this.constructionGroupId,
-) = copy(
-    constructionGroupId = constructionGroupId,
-    x = x + dx,
-    baselineY = baselineY + dy,
-    inkBounds = inkBounds.translated(dx, dy),
-)
+): MathGlyphPlacement {
+    // At the origin an immutable placement can be shared by every enclosing box.
+    // Adding +0 normalizes -0, which is observable in data class equality and replay.
+    if (dx == 0f && dy == 0f && constructionGroupId == this.constructionGroupId &&
+        !x.isNegativeZero() && !baselineY.isNegativeZero() &&
+        !inkBounds.left.isNegativeZero() && !inkBounds.top.isNegativeZero() &&
+        !inkBounds.right.isNegativeZero() && !inkBounds.bottom.isNegativeZero()
+    ) return this
+    return copy(
+        constructionGroupId = constructionGroupId,
+        x = x + dx,
+        baselineY = baselineY + dy,
+        inkBounds = inkBounds.translated(dx, dy),
+    )
+}
+
+private fun Float.isNegativeZero(): Boolean = this == 0f && toRawBits() == Int.MIN_VALUE
 
 internal fun MathRulePlacement.translated(dx: Float, dy: Float) = copy(
     left = left + dx,

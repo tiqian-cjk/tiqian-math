@@ -63,8 +63,33 @@ private fun MathLayoutPass.composeHorizontalBox(items: List<HorizontalItem>, ran
         return single.laid.box.copy(range = range)
     }
 
+    fun complete(
+        width: Float,
+        glyphs: List<MathGlyphPlacement>,
+        rules: List<MathRulePlacement>,
+        hosts: List<MathHostTextPlacement>,
+    ) = geometryExtentsPreservingLogicalChildren(
+        width.coerceAtLeast(0f), glyphs, rules, range, items,
+        hostTextRuns = hosts,
+        boxOf = { it.laid.box },
+        baselineOf = { 0f },
+    )
+
+    // A single noad still needs horizontal completion. Reuse its placement lists
+    // when translation leaves them intact, particularly for nested fractions and roots.
+    if (single != null) {
+        val box = single.laid.box
+        val origin = 0f + single.leadingKernPx + single.glueBefore.naturalPx
+        return complete(
+            origin + (box.width + single.trailingItalicCorrectionPx),
+            box.glyphs.mapChanged { it.translated(origin, 0f) },
+            box.rules.mapChanged { it.translated(origin, 0f) },
+            box.hostTextRuns.mapChanged { it.translated(origin, 0f) },
+        )
+    }
+
     var x = 0f
-    val glyphs = mutableListOf<MathGlyphPlacement>()
+    val glyphs = ArrayList<MathGlyphPlacement>(items.size)
     val hostTextRuns = mutableListOf<MathHostTextPlacement>()
     val rules = mutableListOf<MathRulePlacement>()
     for (item in items) {
@@ -72,20 +97,11 @@ private fun MathLayoutPass.composeHorizontalBox(items: List<HorizontalItem>, ran
         x += item.glueBefore.naturalPx
         val box = item.laid.box
         box.glyphs.mapTo(glyphs) { it.translated(x, 0f) }
-        box.hostTextRuns.mapTo(hostTextRuns) { it.translated(x, 0f) }
-        box.rules.mapTo(rules) { it.translated(x, 0f) }
+        if (box.hostTextRuns.isNotEmpty()) box.hostTextRuns.mapTo(hostTextRuns) { it.translated(x, 0f) }
+        if (box.rules.isNotEmpty()) box.rules.mapTo(rules) { it.translated(x, 0f) }
         x += box.width + item.trailingItalicCorrectionPx
     }
-    return geometryExtentsPreservingLogicalChildren(
-        x.coerceAtLeast(0f),
-        glyphs,
-        rules,
-        range,
-        items,
-        hostTextRuns = hostTextRuns,
-        boxOf = { it.laid.box },
-        baselineOf = { 0f },
-    )
+    return complete(x, glyphs, rules, hostTextRuns)
 }
 
 /** Explicit glue and kerns never participate in TeX binary cancellation. */
