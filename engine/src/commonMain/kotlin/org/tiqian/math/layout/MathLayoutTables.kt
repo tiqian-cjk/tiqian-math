@@ -118,7 +118,8 @@ internal fun MathLayoutPass.layoutTable(
                     "leadingGluePx" to preambleGlue,
                     "policy" to "AmsmathAlignedEmptyOrdBeforeRightColumn",
                 )
-                horizontal.laid.box.translated(preambleGlue, 0f).copy(
+                horizontal.laid.box.translated(
+                    preambleGlue, 0f,
                     width = horizontal.laid.box.width + preambleGlue,
                     range = cell.range,
                 )

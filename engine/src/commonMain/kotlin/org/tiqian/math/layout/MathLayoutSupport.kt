@@ -31,7 +31,15 @@ internal fun MathBox.texCleanSideScriptVerticalMetrics(): SideScriptBoxVerticalM
         inkBottomPx = texCleanBoxMetrics.descent,
     )
 
-internal fun MathBox.translated(dx: Float, dy: Float): MathBox = copy(
+/** Place the contents and apply any enclosing field's logical width in the same copy. */
+internal fun MathBox.translated(
+    dx: Float,
+    dy: Float,
+    width: Float = this.width,
+    range: SourceRange = this.range,
+): MathBox = copy(
+    width = width,
+    range = range,
     inkBounds = inkBounds.translated(dx, dy),
     glyphs = glyphs.mapChanged { it.translated(dx, dy) },
     rules = rules.mapChanged { it.translated(dx, dy) },
@@ -113,6 +121,5 @@ internal fun MathBox.withInheritedPaintColor(color: MathPaintColor): MathBox {
 
 internal fun MathBox.withHorizontalKerns(left: Float, right: Float): MathBox {
     require(left >= 0f && right >= 0f) { "math limit kerns must not be negative" }
-    val shifted = translated(left, 0f)
-    return shifted.copy(width = left + width + right)
+    return translated(left, 0f, width = left + width + right)
 }
