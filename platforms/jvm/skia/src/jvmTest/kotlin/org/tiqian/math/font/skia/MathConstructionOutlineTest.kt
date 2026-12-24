@@ -27,6 +27,43 @@ import kotlin.test.assertTrue
 
 class MathConstructionOutlineTest {
     @Test
+    fun preflightAndCachedReplayScanPlacementsIndependentlyOfGroupCount() {
+        SkiaMathFontFace(LeteSansMath.load()).use { face ->
+            val groupCount = 32
+            val result = MathLayoutEngine(face).layout(
+                "\\sqrt{x}".repeat(groupCount),
+                MathLayoutOptions(MathMode.Display, 24f),
+            )
+            assertEquals(groupCount, result.box.constructionPaintGroups.size)
+            val glyphs = CountingList(result.box.glyphs)
+            val rules = CountingList(result.box.rules)
+            val box = result.box.copy(glyphs = glyphs, rules = rules)
+            // Inspect only this box so fragment-local coordinates cannot add extra cache entries.
+            val preflight = SkiaMathFormulaRenderPreflight(face)
+            assertEquals(emptyList(), preflight.inspect(result.copy(box = box, fragments = emptyList())))
+            Surface.makeRasterN32Premul(ceil(box.width).toInt(), ceil(box.height).toInt()).use { surface ->
+                SkiaMathRenderer(face).drawBox(surface.canvas, box, 0f, box.ascent, Color.BLACK)
+            }
+            val stats = face.constructionOutlineCacheStats()
+            assertEquals(groupCount.toLong(), stats.builds)
+            assertEquals(groupCount.toLong(), stats.hits)
+            // Allow separate passes for face checks and paint layers, but no scan per radical.
+            assertTrue(glyphs.reads <= 8 * glyphs.size, "glyph reads: ${glyphs.reads}")
+            assertTrue(rules.reads <= 8 * rules.size, "rule reads: ${rules.reads}")
+        }
+    }
+
+    private class CountingList<T>(private val source: List<T>) : AbstractList<T>() {
+        var reads = 0
+            private set
+        override val size get() = source.size
+        override fun get(index: Int): T {
+            reads++
+            return source[index]
+        }
+    }
+
+    @Test
     fun baseVariantAndAssemblyUnionRasterStayConnectedWithoutAlphaOverdrawAcrossScalesAndPhases() =
         withConstructionFaces { label, face ->
             val nominalSizesSp = listOf(18f, 40f)

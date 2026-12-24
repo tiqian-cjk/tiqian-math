@@ -10,9 +10,9 @@ import org.tiqian.math.font.MathFormulaRenderPreflight
 import org.tiqian.math.font.MathHostTextBoxReplayCatalog
 import org.tiqian.math.font.MathReplayableFontFace
 import org.tiqian.math.font.MathTextRunProvider
+import org.tiqian.math.layout.MathConstructionPaintIndex
 import org.tiqian.math.layout.MathFormulaCapabilityEngine
 import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.constructionPaintOwnershipDiagnostics
 
 /** Closes every glyph and construction path needed by unbroken and broken replay before drawing. */
 class SkiaMathFormulaRenderPreflight(
@@ -41,7 +41,8 @@ class SkiaMathFormulaRenderPreflight(
     }
 
     private fun inspectBox(box: MathBox): List<MathDiagnostic> {
-        val ownershipDiagnostics = box.constructionPaintOwnershipDiagnostics()
+        val constructions = MathConstructionPaintIndex(box)
+        val ownershipDiagnostics = constructions.ownershipDiagnostics()
         if (ownershipDiagnostics.isNotEmpty()) return ownershipDiagnostics
 
         val missingHostText = box.hostTextRuns.firstOrNull {
@@ -113,7 +114,7 @@ class SkiaMathFormulaRenderPreflight(
                     "No replayable Skia MATH face owns construction group ${group.id} (${group.faceId})",
                     group.sourceRange,
                 )
-            when (val outline = constructionFace.constructionOutline(box, group)) {
+            when (val outline = constructionFace.constructionOutline(constructions, group)) {
                 is MathConstructionOutlineResult.Available -> null
                 is MathConstructionOutlineResult.Unavailable -> MathDiagnostic(
                     code = DiagnosticCode.MissingConstructionOutlineEvidence,

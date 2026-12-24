@@ -13,6 +13,7 @@ import org.tiqian.math.core.MathPaintColor
 import org.tiqian.math.core.MathPaintLayer
 import org.tiqian.math.core.MathReplayFaceOwnership
 import org.tiqian.math.core.MathRulePaintRole
+import org.tiqian.math.layout.MathConstructionPaintIndex
 import org.tiqian.math.layout.MathPositionedBox
 import org.tiqian.math.layout.MathRenderPlan
 
@@ -117,19 +118,13 @@ class SkiaMathRenderer(
                         paint,
                     )
                 }
-                val knownGroupIds = positioned.box.constructionPaintGroups.mapTo(mutableSetOf()) { it.id }
-                val referencedGroupIds = buildSet {
-                    positioned.box.glyphs.mapNotNullTo(this) { it.constructionGroupId }
-                    positioned.box.rules.mapNotNullTo(this) { it.constructionGroupId }
-                }
-                check(knownGroupIds == referencedGroupIds) {
-                    "Construction paint ownership mismatch: known=$knownGroupIds referenced=$referencedGroupIds"
-                }
+                val constructions = MathConstructionPaintIndex(positioned.box)
+                constructions.checkGroupIds()
                 positioned.box.constructionPaintGroups.forEach { group ->
                     val constructionFace = checkNotNull(faces.constructionFace(group.faceId)) {
                         "No Skia construction face ${group.faceId}"
                     }
-                    when (val outline = constructionFace.constructionOutline(positioned.box, group)) {
+                    when (val outline = constructionFace.constructionOutline(constructions, group)) {
                         is MathConstructionOutlineResult.Available -> {
                             val saveCount = canvas.save()
                             try {

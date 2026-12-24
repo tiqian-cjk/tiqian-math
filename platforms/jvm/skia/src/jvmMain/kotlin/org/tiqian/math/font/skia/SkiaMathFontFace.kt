@@ -34,6 +34,7 @@ import org.tiqian.math.font.ResolvedMathSymbol
 import org.tiqian.math.font.ResolvedMathSymbolRun
 import org.tiqian.math.font.opentype.OpenTypeMathFont
 import org.tiqian.math.font.resolveBackendScalar
+import org.tiqian.math.layout.MathConstructionPaintIndex
 import java.util.LinkedHashMap
 import kotlin.math.max
 
@@ -335,7 +336,12 @@ class SkiaMathFontFace(
     fun constructionOutline(
         box: MathBox,
         group: MathConstructionPaintGroup,
-    ): MathConstructionOutlineResult = constructionOutlineCache.outline(box, group)
+    ): MathConstructionOutlineResult = constructionOutline(MathConstructionPaintIndex(box), group)
+
+    internal fun constructionOutline(
+        index: MathConstructionPaintIndex,
+        group: MathConstructionPaintGroup,
+    ): MathConstructionOutlineResult = constructionOutlineCache.outline(index, group)
 
     fun constructionOutlineCacheStats(): MathConstructionOutlineCacheStats = constructionOutlineCache.stats()
 

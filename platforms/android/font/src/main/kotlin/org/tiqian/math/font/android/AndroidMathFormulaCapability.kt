@@ -10,9 +10,9 @@ import org.tiqian.math.font.MathFormulaRenderPreflight
 import org.tiqian.math.font.MathHostTextBoxReplayCatalog
 import org.tiqian.math.font.MathReplayableFontFace
 import org.tiqian.math.font.MathTextRunProvider
+import org.tiqian.math.layout.MathConstructionPaintIndex
 import org.tiqian.math.layout.MathFormulaCapabilityEngine
 import org.tiqian.math.layout.MathLayoutEngine
-import org.tiqian.math.layout.constructionPaintOwnershipDiagnostics
 
 /** Closes every Android glyph and construction Path before the result can enter Compose draw. */
 class AndroidMathFormulaRenderPreflight(
@@ -35,7 +35,8 @@ class AndroidMathFormulaRenderPreflight(
     }
 
     private fun inspectBox(box: MathBox): List<MathDiagnostic> {
-        val ownershipDiagnostics = box.constructionPaintOwnershipDiagnostics()
+        val constructions = MathConstructionPaintIndex(box)
+        val ownershipDiagnostics = constructions.ownershipDiagnostics()
         if (ownershipDiagnostics.isNotEmpty()) return ownershipDiagnostics
 
         val missingHostText = box.hostTextRuns.firstOrNull {
@@ -88,7 +89,7 @@ class AndroidMathFormulaRenderPreflight(
                     message = "Android has no MATH construction face ${group.faceId}",
                     range = group.sourceRange,
                 )
-            when (val path = face.constructionPath(box, group)) {
+            when (val path = face.constructionPath(constructions, group)) {
                 is AndroidMathConstructionPathResult.Available -> null
                 is AndroidMathConstructionPathResult.Unavailable -> MathDiagnostic(
                     code = DiagnosticCode.MissingConstructionOutlineEvidence,

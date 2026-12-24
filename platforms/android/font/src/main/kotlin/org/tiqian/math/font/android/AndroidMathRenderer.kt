@@ -7,6 +7,7 @@ import org.tiqian.math.core.MathPaintColor
 import org.tiqian.math.core.MathPaintLayer
 import org.tiqian.math.core.MathRulePaintRole
 import org.tiqian.math.core.MathReplayFaceOwnership
+import org.tiqian.math.layout.MathConstructionPaintIndex
 import org.tiqian.math.layout.MathPositionedBox
 import org.tiqian.math.layout.MathRenderPlan
 
@@ -86,19 +87,13 @@ class AndroidMathRenderer(
             )
         }
 
-        val knownGroupIds = box.constructionPaintGroups.mapTo(mutableSetOf()) { it.id }
-        val referencedGroupIds = buildSet {
-            box.glyphs.mapNotNullTo(this) { it.constructionGroupId }
-            box.rules.mapNotNullTo(this) { it.constructionGroupId }
-        }
-        check(knownGroupIds == referencedGroupIds) {
-            "Construction paint ownership mismatch: known=$knownGroupIds referenced=$referencedGroupIds"
-        }
+        val constructions = MathConstructionPaintIndex(box)
+        constructions.checkGroupIds()
         box.constructionPaintGroups.forEach { group ->
             val constructionFace = checkNotNull(faces.constructionFace(group.faceId)) {
                 "No Android construction face ${group.faceId}"
             }
-            when (val construction = constructionFace.constructionPath(box, group)) {
+            when (val construction = constructionFace.constructionPath(constructions, group)) {
                 is AndroidMathConstructionPathResult.Available -> {
                     val saveCount = canvas.save()
                     try {

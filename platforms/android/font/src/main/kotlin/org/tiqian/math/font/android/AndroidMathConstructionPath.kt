@@ -2,11 +2,11 @@ package org.tiqian.math.font.android
 
 import android.graphics.Path
 import android.graphics.RectF
-import org.tiqian.math.core.MathBox
 import org.tiqian.math.core.MathConstructionOutlinePolicy
 import org.tiqian.math.core.MathConstructionPaintGroup
 import org.tiqian.math.core.MathConstructionPaintKind
 import org.tiqian.math.core.MathConstructionShapeKind
+import org.tiqian.math.layout.MathConstructionPaintIndex
 import java.util.LinkedHashMap
 
 sealed interface AndroidMathConstructionPathResult {
@@ -54,10 +54,13 @@ internal class AndroidMathConstructionPathCache(
     private var hits = 0L
 
     @Synchronized
-    fun path(box: MathBox, group: MathConstructionPaintGroup): AndroidMathConstructionPathResult {
+    fun path(
+        index: MathConstructionPaintIndex,
+        group: MathConstructionPaintGroup,
+    ): AndroidMathConstructionPathResult {
         require(group.outlinePolicy == MathConstructionOutlinePolicy.RequireOutlineUnion)
-        val glyphs = box.glyphs.filter { it.constructionGroupId == group.id }
-        val rules = box.rules.filter { it.constructionGroupId == group.id }
+        val glyphs = index.glyphs(group.id)
+        val rules = index.rules(group.id)
         if (glyphs.isEmpty()) {
             return AndroidMathConstructionPathResult.Unavailable(
                 group.id,
@@ -109,7 +112,8 @@ internal class AndroidMathConstructionPathCache(
                 )
             }
         }
-        rules.filter { it.right > it.left && it.bottom > it.top }.forEach { rule ->
+        for (rule in rules) {
+            if (!(rule.right > rule.left && rule.bottom > rule.top)) continue
             val rectangle = Path().apply {
                 addRect(
                     RectF(rule.left, rule.top, rule.right, rule.bottom),

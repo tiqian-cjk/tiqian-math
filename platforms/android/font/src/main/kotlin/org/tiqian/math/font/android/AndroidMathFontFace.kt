@@ -5,6 +5,8 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.text.TextPaint
+import org.tiqian.math.core.MathBox
+import org.tiqian.math.core.MathConstructionPaintGroup
 import org.tiqian.math.core.MathFaceId
 import org.tiqian.math.core.MathFontClass
 import org.tiqian.math.core.MathFontWeight
@@ -33,6 +35,7 @@ import org.tiqian.math.font.opentype.OpenTypeMathReader
 import org.tiqian.math.font.opentype.VerifiedOpenTypeMathSnapshotLoader
 import org.tiqian.math.font.opentype.mathGlyphReplayScalar
 import org.tiqian.math.font.resolveBackendScalar
+import org.tiqian.math.layout.MathConstructionPaintIndex
 import java.io.File
 import java.util.LinkedHashMap
 import kotlin.math.max
@@ -235,11 +238,16 @@ class AndroidMathFontFace private constructor(
     }
 
     fun constructionPath(
-        box: org.tiqian.math.core.MathBox,
-        group: org.tiqian.math.core.MathConstructionPaintGroup,
+        box: MathBox,
+        group: MathConstructionPaintGroup,
+    ): AndroidMathConstructionPathResult = constructionPath(MathConstructionPaintIndex(box), group)
+
+    internal fun constructionPath(
+        index: MathConstructionPaintIndex,
+        group: MathConstructionPaintGroup,
     ): AndroidMathConstructionPathResult {
         check(!closed) { "Android math font face is closed" }
-        return constructionPathCache.path(box, group)
+        return constructionPathCache.path(index, group)
     }
 
     fun constructionPathCacheStats(): AndroidMathConstructionPathCacheStats =
