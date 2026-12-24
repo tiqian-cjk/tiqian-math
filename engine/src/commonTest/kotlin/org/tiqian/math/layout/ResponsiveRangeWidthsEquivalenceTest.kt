@@ -23,6 +23,31 @@ import kotlin.test.assertTrue
  */
 class ResponsiveRangeWidthsEquivalenceTest {
     @Test
+    fun suffixSpanBoundsEverySubrangeEvenWithSignedReversals() {
+        val random = Random(2612)
+        repeat(100) {
+            val fragments = randomFragments(random).map { fragment ->
+                val glue = random.nextInt(-80, 40).toFloat()
+                fragment.copy(
+                    leadingKernPx = random.nextInt(-150, 30).toFloat(),
+                    trailingItalicCorrectionPx = random.nextInt(-120, 10).toFloat(),
+                    trailingGlue = MathGlueAdjustment.Zero.copy(naturalPx = glue, minimumPx = glue, maximumPx = glue),
+                )
+            }
+            val boundaries = responsiveBoundaries(fragments)
+            val widths = ResponsiveRangeWidths(fragments, boundaries, 90f)
+            for (first in 0 until boundaries.lastIndex) {
+                val bound = widths.maximumNaturalSpanFrom(first)
+                for (start in first until boundaries.lastIndex) {
+                    widths.forEachFrom(start, Float.POSITIVE_INFINITY) { _, _, natural ->
+                        assertTrue(natural <= bound, "natural=$natural bound=$bound")
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun rowWidthsMatchGeometryForEveryBoundaryPair() {
         val random = Random(42)
         repeat(50) {

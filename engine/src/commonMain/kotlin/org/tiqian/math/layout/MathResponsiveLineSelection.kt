@@ -37,7 +37,9 @@ internal fun selectResponsiveLines(
     } else {
         maximumFeasibleResponsiveIndent(fragments, boundaries, rangeWidths, maxWidthPx)
     }
-    if (rangeWidths == null || canSelectUnbrokenLine(boundaries, rangeWidths, maxWidthPx)) {
+    if (rangeWidths == null ||
+        canSelectUnbrokenLine(boundaries, rangeWidths, maxWidthPx, requestedAnchorWithinBlock ?: 0f)
+    ) {
         val tier = if (requestedAnchorWithinBlock == null) {
             ResponsiveContinuationIndentTier.None
         } else {

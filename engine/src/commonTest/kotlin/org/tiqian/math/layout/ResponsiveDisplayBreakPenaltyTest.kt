@@ -7,6 +7,7 @@ import org.tiqian.math.core.MathBreakKind
 import org.tiqian.math.core.MathBreakOpportunity
 import org.tiqian.math.core.MathFormulaLineMetrics
 import org.tiqian.math.core.MathGlueAdjustment
+import org.tiqian.math.core.MathGlueKind
 import org.tiqian.math.core.MathInlineFragment
 import org.tiqian.math.core.MathRect
 import org.tiqian.math.core.MathResourceLimits
@@ -146,6 +147,39 @@ class ResponsiveDisplayBreakPenaltyTest {
         // One row sees at most 26 fitting fragments and the first overflow. Allow ample
         // headroom for boundary discovery, the segment pass, anchor calculation and replay.
         assertTrue(fragments.reads < 64 * items.size, "unexpected fragment reads: ${fragments.reads}")
+    }
+
+    @Test
+    fun aShrinkableDenseFormulaWithNoZeroCostContinuationNeedsOnlyLinearWork() {
+        val glue = MathGlueAdjustment(
+            MathGlueKind.Thin, 2f, 0f, 2f, 2f, 0f, MathAdjustmentPriority.Relation,
+        )
+        val items = List(1024) { index ->
+            val atom = if (index == 0) MathAtomClass.Ordinary else MathAtomClass.Relation
+            fragment(index, 10f, atom).copy(trailingGlue = glue)
+        }
+        val fragments = CountingFragments(items)
+        val result = resolveResponsiveDisplayBreak(
+            fragments, lineMetrics, maxWidthPx = 11_000f, defaultContinuationIndentPx = 20f,
+            resourceLimits = MathResourceLimits.Default,
+        )
+        val line = result.layout.lines.single()
+        assertEquals(items.size, line.fragments.size)
+        assertTrue(line.fragments.first().resolvedTrailingAdvancePx < glue.naturalPx)
+        // The natural prefix fills the viewport at many free relation breaks, but
+        // even the longest remaining suffix leaves positive raggedness.
+        assertTrue(fragments.reads < 20 * items.size, "unexpected fragment reads: ${fragments.reads}")
+    }
+
+    @Test
+    fun anEmptyFormulaKeepsNoLinesAndNoAnchor() {
+        val result = resolveResponsiveDisplayBreak(
+            emptyList(), lineMetrics, maxWidthPx = 10f, defaultContinuationIndentPx = 20f,
+            resourceLimits = MathResourceLimits.Default,
+        )
+        assertTrue(result.layout.lines.isEmpty())
+        assertEquals(ResponsiveContinuationIndentTier.None, result.indentTier)
+        assertTrue(result.continuationFenceDepths.isEmpty())
     }
 
     private class CountingFragments(private val items: List<MathInlineFragment>) : AbstractList<MathInlineFragment>() {

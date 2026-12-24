@@ -118,15 +118,40 @@ internal fun canSelectUnbrokenLine(
     boundaries: List<ResponsiveBoundary>,
     widths: ResponsiveRangeWidths,
     maxWidthPx: Float,
+    anchorPx: Float,
 ): Boolean {
     val last = boundaries.lastIndex
+    var firstPossibleTie = -1
     widths.forEachFrom(0, maxWidthPx, canSkipOverflow = { true }) { end, minimum, natural ->
-        if (end == last) return minimum <= maxWidthPx + GEOMETRY_EPSILON_PX && natural.isFinite()
-        if (responsiveBreakPenalty(boundaries[end]) == 0f &&
+        if (end == last) {
+            val fits = minimum <= maxWidthPx + GEOMETRY_EPSILON_PX && natural.isFinite()
+            return fits && (firstPossibleTie < 0 ||
+                widths.continuationsHavePositiveCost(firstPossibleTie, maxWidthPx, anchorPx))
+        }
+        if (firstPossibleTie < 0 && responsiveBreakPenalty(boundaries[end]) == 0f &&
             responsiveRaggedness(maxWidthPx, natural, RESPONSIVE_RAGGEDNESS_WEIGHT) == 0f
-        ) return false
+        ) firstPossibleTie = end
     }
     return false
+}
+
+/**
+ * A free first break still loses if every continuation leaves positive raggedness.
+ * Use the smallest available width for the numerator and the largest for the
+ * denominator. Exact and rounded ties must go through the full search.
+ */
+private fun ResponsiveRangeWidths.continuationsHavePositiveCost(
+    firstPossibleTie: Int,
+    maxWidthPx: Float,
+    anchorPx: Float,
+): Boolean {
+    val narrowest = maxWidthPx - anchorPx.coerceAtLeast(0f)
+    if (narrowest <= GEOMETRY_EPSILON_PX) return false
+    val widest = maximumNaturalSpanFrom(firstPossibleTie)
+    val ratio = (narrowest - widest).coerceAtLeast(0f) / maxWidthPx
+    val cost = ratio * ratio * RESPONSIVE_RAGGEDNESS_WEIGHT
+    // JS evaluates the expression in double precision but the cost table stores Float.
+    return Float.fromBits(cost.toRawBits()) > 0f
 }
 
 // The flat penalty makes any overflow a last resort. Excess grows monotonically with width,

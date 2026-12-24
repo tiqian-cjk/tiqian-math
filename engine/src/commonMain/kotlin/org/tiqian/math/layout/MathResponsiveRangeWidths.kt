@@ -9,12 +9,13 @@ import org.tiqian.math.core.MathInlineFragment
 internal class ResponsiveRangeWidths(
     private val fragments: List<MathInlineFragment>,
     private val boundaries: List<ResponsiveBoundary>,
-    maxWidthPx: Float,
+    private val maxWidthPx: Float,
 ) {
     private val segmentMinimums = FloatArray(boundaries.lastIndex)
     private val lastOverflowEnd: Int
     private val movesForward: Boolean
     private val overflowAdvance: Float
+    private val overflowRightFromViewport: Float
 
     init {
         // Adjacent ranges are disjoint. Collect the bounds while measuring them so every
@@ -22,17 +23,28 @@ internal class ResponsiveRangeWidths(
         var forward = true
         var lastOverflow = 0
         var smallestAdvance = Float.POSITIVE_INFINITY
+        var smallestRight = Float.POSITIVE_INFINITY
         for (start in segmentMinimums.indices) {
             var largestStep = 0f
+            // Measure a second pen starting at the viewport edge. For a long unbreakable
+            // segment made of small glyphs this is much tighter than its largest step.
+            // Apply the previous glue first to exclude the segment's terminal glue.
+            var shiftedX = maxWidthPx
+            var previousGlue = 0f
             measureRow(start, lastEnd = start + 1, observeStep = { fragment, advance ->
                 if (fragment.leadingKernPx < 0f || fragment.trailingGlue.minimumPx < 0f || advance < 0f) {
                     forward = false
                 }
                 largestStep = maxOf(largestStep, advance)
+                shiftedX += previousGlue
+                shiftedX += fragment.leadingKernPx
+                shiftedX += advance
+                previousGlue = fragment.trailingGlue.minimumPx
             }) { _, minimum, _ -> segmentMinimums[start] = minimum }
             if (segmentMinimums[start] > maxWidthPx + GEOMETRY_EPSILON_PX) {
                 lastOverflow = start + 1
                 smallestAdvance = minOf(smallestAdvance, largestStep)
+                smallestRight = minOf(smallestRight, shiftedX)
             }
         }
         lastOverflowEnd = lastOverflow
@@ -40,9 +52,37 @@ internal class ResponsiveRangeWidths(
         // Every indivisible overflow contains at least this much advance in one step.
         // Adding an entire segment's width would double-count overhang or change rounding.
         overflowAdvance = if (forward && lastOverflow > 0) smallestAdvance else 0f
+        overflowRightFromViewport = if (forward && lastOverflow > 0) widthPx(smallestRight) else 0f
     }
 
     fun segmentMinimum(start: Int): Float = segmentMinimums[start]
+
+    /**
+     * Bound every natural subrange starting at or beyond this boundary. The pen may
+     * restart at zero before any fragment. Tracking both extrema preserves the bound
+     * when a signed kern moves back or an overhanging glyph paints left of the origin.
+     */
+    fun maximumNaturalSpanFrom(boundary: Int): Float {
+        var minX = 0f
+        var maxX = 0f
+        var left = 0f
+        var right = 0f
+        for (index in boundaries[boundary].position until fragments.size) {
+            val fragment = fragments[index]
+            minX = minOf(0f, minX) + fragment.leadingKernPx
+            maxX = maxOf(0f, maxX) + fragment.leadingKernPx
+            val ink = fragment.box.inkBounds
+            left = minOf(left, ink.left + minX)
+            right = maxOf(right, ink.right + maxX)
+            val advance = fragment.box.width + fragment.trailingItalicCorrectionPx
+            minX += advance
+            maxX += advance
+            right = maxOf(right, maxX)
+            minX += fragment.trailingGlue.naturalPx
+            maxX += fragment.trailingGlue.naturalPx
+        }
+        return widthPx(right - left)
+    }
 
     /** Only the selector knows when a lower bound on overflow already loses to a visited end. */
     inline fun forEachFrom(
@@ -110,11 +150,14 @@ internal class ResponsiveRangeWidths(
                     if (bound > fitLimit) {
                         if (nextBoundary >= requiredEnd) return
                         // Any later legal end must absorb an indivisible overflow.
-                        val lowerBound = if (overflowAdvance > 0f) {
+                        var lowerBound = if (overflowAdvance > 0f) {
                             maxOf(bound, widthPx(minX + overflowAdvance))
                         } else {
                             bound
                         }
+                        // Adding each step to a larger pen cannot reduce its result.
+                        // Use the shifted probe only after reaching its starting point.
+                        if (minX >= maxWidthPx) lowerBound = maxOf(lowerBound, overflowRightFromViewport)
                         if (canSkipOverflow(lowerBound)) return
                     }
                 }

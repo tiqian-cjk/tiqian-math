@@ -12,6 +12,65 @@ import kotlin.test.assertTrue
 
 class ResponsiveOverflowBoundTest {
     @Test
+    fun longIndivisibleTailOfSmallStepsDoesNotRequireAScanForEachStart() {
+        val prefix = 26 * 32
+        val tail = 2048
+        val items = List(prefix + tail) { index ->
+            val item = fragment(index, 10f)
+            if (index <= prefix) item else item.copy(atomClass = MathAtomClass.Ordinary)
+        }
+        val counted = object : AbstractList<MathInlineFragment>() {
+            var reads = 0
+            override val size get() = items.size
+            override fun get(index: Int): MathInlineFragment {
+                reads++
+                return items[index]
+            }
+        }
+        val plan = selectResponsiveLines(
+            counted, responsiveBoundaries(counted), maxWidthPx = 260f,
+            requestedAnchorWithinBlock = null, defaultContinuationIndentPx = 0f,
+        )
+        assertEquals(prefix..items.lastIndex, plan.lines.last().range)
+        assertEquals(items.indices.toList(), plan.lines.flatMap { it.range })
+        // Only the starts within one viewport of the tail should need to enter it.
+        assertTrue(counted.reads < 64 * items.size, "unexpected fragment reads: ${counted.reads}")
+    }
+
+    @Test
+    fun shiftedProbePreservesRoundingAndDropsTheTerminalGlue() {
+        val prefix = fragment(0, 10f)
+        val overhang = prefix.copy(box = prefix.box.copy(inkBounds = MathRect(0f, -8f, 11f, 2f)))
+        val terminal = MathGlueAdjustment.Zero.copy(naturalPx = 50f, minimumPx = 50f, maximumPx = 50f)
+        val fragments = listOf(
+            overhang, fragment(1, 10.1f),
+            fragment(2, 1.3f).copy(atomClass = MathAtomClass.Ordinary, trailingGlue = terminal),
+        )
+        val expected = candidates(fragments, Float.POSITIVE_INFINITY).getValue(2)
+        val cutoff = Float.fromBits(expected.toRawBits() + 1)
+        assertEquals(expected, candidates(fragments, cutoff).getValue(2))
+    }
+
+    @Test
+    fun aTinyStepAfterAHugePenMustNotBeSummedInIsolation() {
+        // A 1px step disappears after 2^24 in single precision. Keep JS and JVM
+        // accumulation in their respective native order all the way to the boundary.
+        val width = 16_777_216f
+        val prefix = fragment(0, width)
+        val fragments = listOf(
+            prefix.copy(box = prefix.box.copy(inkBounds = MathRect(0f, -8f, width + 2f, 2f))),
+            fragment(1, width + 2f),
+        ) + List(16) { fragment(it + 2, 1f).copy(atomClass = MathAtomClass.Ordinary) }
+        val widths = ResponsiveRangeWidths(fragments, responsiveBoundaries(fragments), width)
+        var expected = 0f
+        widths.forEachFrom(0, Float.POSITIVE_INFINITY) { _, minimum, _ -> expected = minimum }
+        val cutoff = Float.fromBits(expected.toRawBits() + 1)
+        var lastEnd = 0
+        widths.forEachFrom(0, width, canSkipOverflow = { it >= cutoff }) { end, _, _ -> lastEnd = end }
+        assertEquals(2, lastEnd)
+    }
+
+    @Test
     fun veryWideTailDoesNotForceEveryStartToScanTheWholeSuffix() {
         val items = List(1024) { fragment(it, if (it == 1023) 65_000f else 10f) }
         val fragments = object : AbstractList<MathInlineFragment>() {
