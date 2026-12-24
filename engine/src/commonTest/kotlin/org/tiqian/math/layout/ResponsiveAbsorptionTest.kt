@@ -32,6 +32,49 @@ class ResponsiveAbsorptionTest {
     }
 
     @Test
+    fun aFittingPrefixDoesNotForceASearchFromEveryOverwideSuffix() {
+        val items = List(1024) { fragment(it, if (it == 0) 5f else 30f) }
+        val counted = object : AbstractList<MathInlineFragment>() {
+            var reads = 0
+            override val size get() = items.size
+            override fun get(index: Int): MathInlineFragment {
+                reads++
+                return items[index]
+            }
+        }
+        val actual = select(counted, 10f)
+        assertEquals(listOf(0..0, 1..items.lastIndex), actual.map { it.range })
+        assertTrue(counted.reads < 12 * items.size, "unexpected fragment reads: ${counted.reads}")
+    }
+
+    @Test
+    fun mixedOverflowTailsMatchTheFullSearchIncludingTiesAndNegativeSteps() {
+        val random = Random(4121)
+        repeat(240) { trial ->
+            val viewport = random.nextInt(5, 120).toFloat()
+            val prefix = random.nextInt(1, 12)
+            val size = prefix + random.nextInt(2, 45)
+            val items = List(size) { index ->
+                val tail = index >= prefix
+                val width = viewport * (if (tail) 1.5f + random.nextFloat() else random.nextFloat())
+                val glue = if (index == prefix && trial % 5 == 0) viewport * 99f else random.nextFloat()
+                val overhang = if (trial % 7 == 0 && index == prefix + 1) 150f * viewport else 0f
+                fragment(index, width, glue, glue + 0.75f, MathRect(-overhang, -2f, width, 1f)).copy(
+                    leadingKernPx = if (trial % 6 == 0 && index == prefix) -viewport else 0f,
+                    atomClass = if (index % 4 == 1) MathAtomClass.Binary else MathAtomClass.Relation,
+                )
+            }
+            assertMatchesSearch(items, viewport, "mixed trial=$trial")
+        }
+        for (glue in listOf(989f, 990f, 991f)) {
+            assertMatchesSearch(
+                listOf(fragment(0, 5f), fragment(1, 30f, minimumGlue = glue), fragment(2, 30f)),
+                10f, "mixed glue=$glue",
+            )
+        }
+    }
+
+    @Test
     fun discardedGlueCanPayForSplittingAndAnExactTieKeepsTheEarlierEnd() {
         fun ranges(glue: Float, count: Int = 2) = select(
             List(count) { fragment(it, 30f, minimumGlue = if (it == count - 1) 0f else glue) },

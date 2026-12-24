@@ -9,15 +9,19 @@ internal class ResponsiveLineSearch(
     private val boundaries: List<ResponsiveBoundary>,
     private val rangeWidths: ResponsiveRangeWidths,
     private val maxWidthPx: Float,
+    private val lastStart: Int = boundaries.lastIndex - 1,
 ) {
     private val costs = FloatArray(boundaries.size)
     // A selected continuation needs only its overflow reason, not a retained width.
-    private val overflow = ByteArray(boundaries.lastIndex)
+    private val overflow = ByteArray(lastStart + 1)
 
     fun selectAt(anchorPx: Float): ResponsiveLineSelection {
-        val nextBoundary = IntArray(boundaries.lastIndex)
+        val nextBoundary = IntArray(lastStart + 1)
         val last = boundaries.lastIndex
-        for (from in last - 1 downTo 0) {
+        // Interior starts in a proven overflow tail are unreachable. The final boundary
+        // remains a legal end, as does every break up to and including the tail start.
+        if (lastStart + 1 < last) costs.fill(Float.POSITIVE_INFINITY, lastStart + 1, last)
+        for (from in lastStart downTo 0) {
             costs[from] = Float.POSITIVE_INFINITY
             nextBoundary[from] = from + 1
             val start = boundaries[from].position
@@ -101,13 +105,13 @@ private const val INHERENT_OVERFLOW: Byte = 1
 private const val INDENT_OVERFLOW: Byte = 2
 
 /**
- * Every line pays P + W * (width / viewport - 1). For k overflowing lines their
- * widths sum to at least the unbroken pen advance minus k-1 discarded glues,
- * apart from rounding. Ignore ink overhangs, raggedness and break penalties on
+ * Each line touching the tail pays P + W * (width / viewport - 1). For k such lines their
+ * widths sum to at least the tail pen advance minus k-1 discarded glues,
+ * apart from rounding. Ignore any earlier prefix, ink, raggedness and break penalties on
  * the split side only. If each extra break still increases this lower bound,
  * it is enough to beat the two-line bound. A tie always goes to the search.
  */
-private fun ResponsiveRangeWidths.WholeOverflow.cheaperThanSplitting(viewport: Float): Boolean {
+internal fun ResponsiveRangeWidths.OverflowTail.cheaperThanSplitting(viewport: Float): Boolean {
     val whole = responsiveOverflowCost(width, viewport)
     if (!whole.isFinite() || !advance.isFinite()) return false
     val weight = RESPONSIVE_OVERFLOW_EXCESS_WEIGHT.toDouble()
@@ -145,8 +149,6 @@ internal fun canSelectUnbrokenLine(
     maxWidthPx: Float,
     anchorPx: Float,
 ): Boolean {
-    val overflow = widths.wholeOverflow()
-    if (overflow != null) return overflow.cheaperThanSplitting(maxWidthPx)
     val last = boundaries.lastIndex
     var firstPossibleTie = -1
     widths.forEachFrom(0, maxWidthPx, canSkipOverflow = { true }) { end, minimum, natural ->

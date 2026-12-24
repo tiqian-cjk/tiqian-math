@@ -25,7 +25,7 @@ internal class ResponsiveRangeWidths(
     private val segmentMinimums = FloatArray(boundaries.lastIndex)
     private val lastOverflowEnd: Int
     private val movesForward: Boolean
-    private val allSegmentsOverflow: Boolean
+    private val overflowTailStart: Int
     private val overflowAdvance: Float
     private val overflowRightFromViewport: Float
 
@@ -36,16 +36,19 @@ internal class ResponsiveRangeWidths(
         var forward = true
         var lastOverflow = 0
         var overflowCount = 0
+        var tailStart = 0
         var smallestAdvance = Float.POSITIVE_INFINITY
         var smallestRight = Float.POSITIVE_INFINITY
         for (start in segmentMinimums.indices) {
+            var segmentAdvance = 0f
             var largestStep = 0f
             // Measure a second pen starting at the viewport edge. For a long unbreakable
             // segment made of small glyphs this is much tighter than its largest step.
             // Apply the previous glue first to exclude the segment's terminal glue.
             var shiftedX = maxWidthPx
             var previousGlue = 0f
-            measureRow(start, lastEnd = start + 1, observeStep = { index, fragment, advance, _ ->
+            measureRow(start, lastEnd = start + 1, observeStep = { index, fragment, advance, pen ->
+                segmentAdvance = pen
                 anchor.append(index, fragment)
                 if (fragment.leadingKernPx < 0f || fragment.trailingGlue.minimumPx < 0f || advance < 0f) {
                     forward = false
@@ -56,6 +59,9 @@ internal class ResponsiveRangeWidths(
                 shiftedX += advance
                 previousGlue = fragment.trailingGlue.minimumPx
             }) { _, minimum, _ -> segmentMinimums[start] = minimum }
+            // A tail segment must still overflow when reached from an earlier line start.
+            // Its forward logical advance guarantees this even when its ink overhangs left.
+            if (widthPx(segmentAdvance) <= maxWidthPx + GEOMETRY_EPSILON_PX) tailStart = start + 1
             if (segmentMinimums[start] > maxWidthPx + GEOMETRY_EPSILON_PX) {
                 overflowCount++
                 lastOverflow = start + 1
@@ -66,7 +72,12 @@ internal class ResponsiveRangeWidths(
         naturalAnchor = anchor.request()
         lastOverflowEnd = lastOverflow
         movesForward = forward
-        allSegmentsOverflow = forward && overflowCount == segmentMinimums.size
+        overflowTailStart = when {
+            !forward -> segmentMinimums.size
+            // For the entire formula only the first segment of each line has to overflow.
+            overflowCount == segmentMinimums.size -> 0
+            else -> tailStart
+        }
         // Every indivisible overflow contains at least this much advance in one step.
         // Adding an entire segment's width would double-count overhang or change rounding.
         overflowAdvance = if (forward && lastOverflow > 0) smallestAdvance else 0f
@@ -103,28 +114,31 @@ internal class ResponsiveRangeWidths(
     }
 
     /**
-     * If even the first indivisible segment of every line overflows, a forward pen can
-     * never recover a fitting line. Supply the selector with the actual whole range,
-     * including ink, and the largest glue that any one break could discard.
+     * Every line touching this suffix overflows. Measure the actual unbroken candidate
+     * and the suffix pen in the same walk. Exclude the glue just before the suffix.
      */
-    fun wholeOverflow(): WholeOverflow? {
-        if (!allSegmentsOverflow) return null
+    fun overflowTail(): OverflowTail? {
+        if (overflowTailStart >= segmentMinimums.lastIndex) return null
+        val first = boundaries[overflowTailStart].position
+        var prefix = 0f
         var advance = 0f
         var largestGlue = 0f
-        measureRow(0, boundaries.lastIndex, observeStep = { _, fragment, _, pen ->
+        measureRow(0, boundaries.lastIndex, observeStep = { index, fragment, _, pen ->
+            if (index == first - 1) prefix = pen + fragment.trailingGlue.minimumPx
             advance = pen
             largestGlue = maxOf(largestGlue, fragment.trailingGlue.minimumPx)
         }) { end, minimum, natural ->
             if (end == boundaries.lastIndex && natural.isFinite()) {
-                return WholeOverflow(minimum, advance, largestGlue, fragments.size)
+                return OverflowTail(overflowTailStart, minimum, advance.toDouble() - prefix, largestGlue, fragments.size)
             }
         }
         return null
     }
 
-    class WholeOverflow(
+    class OverflowTail(
+        val start: Int,
         val width: Float,
-        val advance: Float,
+        val advance: Double,
         val largestGlue: Float,
         val fragmentCount: Int,
     )

@@ -51,8 +51,14 @@ internal fun selectResponsiveLines(
     } else {
         maximumFeasibleResponsiveIndent(fragments, boundaries, rangeWidths, maxWidthPx)
     }
-    if (rangeWidths == null ||
-        canSelectUnbrokenLine(boundaries, rangeWidths, maxWidthPx, requestedAnchorWithinBlock ?: 0f)
+    val tail = rangeWidths?.overflowTail()
+    val lastStart = if (tail != null && tail.cheaperThanSplitting(maxWidthPx)) {
+        tail.start
+    } else {
+        boundaries.lastIndex - 1
+    }
+    if (rangeWidths == null || lastStart == 0 ||
+        (tail == null && canSelectUnbrokenLine(boundaries, rangeWidths, maxWidthPx, requestedAnchorWithinBlock ?: 0f))
     ) {
         val tier = if (requestedAnchorWithinBlock == null) {
             ResponsiveContinuationIndentTier.None
@@ -67,7 +73,7 @@ internal fun selectResponsiveLines(
         )
     }
 
-    val search = ResponsiveLineSearch(fragments, boundaries, rangeWidths, maxWidthPx)
+    val search = ResponsiveLineSearch(fragments, boundaries, rangeWidths, maxWidthPx, lastStart)
 
     // A rejected indent changes available widths. Reoptimize the ranges before replay.
     if (requestedAnchorWithinBlock == null) {
