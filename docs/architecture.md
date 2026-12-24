@@ -62,12 +62,13 @@ TeX 源码
 | `MathResolvedDimensions.kt` | TeX 尺寸单位换算后的校验 |
 | `MathLayoutSupport.kt` | 布局各文件共用的小工具与常量 |
 | `MathLayoutInlineFragments.kt` | 从布局结果提取可断行的行内片段 |
-| `MathLineBreaker.kt` | 行内断行入口与行几何 |
+| `MathLineBreaker.kt` | 公共断行入口、行内贪心选段与资源超限处理 |
+| `MathLineGeometry.kt` | 行宽增量测量、按优先级伸缩间距、行内与展示公式共用的行几何 |
 | `MathResponsiveDisplayBreak.kt` | 展示公式的响应式断行、续行缩进与代价 |
 | `MathTaggedDisplayReplayState.kt` | 带标签展示公式的重放状态：等待完成、固定在视口内的子句、末行基线 |
 | `MathRenderPlan.kt` | 跨前端共用的盒子排布计划：整式、单片段、墨迹紧致留白、断行与带标签分层 |
 | `MathFormulaCapability.kt` | 能力判定：分类诊断并调用平台的渲染预检 |
-| `MathConstructionOwnership.kt` | 构件绘制分组的归属校验 |
+| `MathConstructionOwnership.kt` | 单个盒子内的构件绘制索引，供归属校验、渲染预检与重放使用 |
 | `MathAuthorColorAdaptation.kt` | 作者颜色在宿主主题下的适配 |
 | `MathLayoutDebugDump.kt` | 布局结果的结构化 dump |
 
@@ -87,6 +88,9 @@ TeX 源码
    [公式中的宿主文字](host-text-run-provider.md)。
 4. **`MathFormulaRenderPreflight`**：在宣布 Ready 之前检查布局结果能否在本平台完整绘制，例如
    轮廓是否可取、重放 face 归属是否唯一。
+
+多字重字体族可继承 `MathReplayableFontFamily`。绑定字重时按距离稳定排序，同等距离保留声明顺序。
+内核统一处理回退原因和字形归属，平台管理字体的加载与释放，并可在 `acceptsOperator` 中检查额外的构件证据。
 
 平台层负责字体加载、shaping、字形度量、轮廓与绘制。TeX 样式、noad 间距、上下标位置、构件
 选择与断行属于内核；平台缺少某项证据时返回具名的 unavailable 原因，由内核转成诊断，平台不得

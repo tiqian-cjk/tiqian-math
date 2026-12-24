@@ -4,7 +4,6 @@ import org.tiqian.math.core.DiagnosticCode
 import org.tiqian.math.core.MathAtomClass
 import org.tiqian.math.core.MathBreakKind
 import org.tiqian.math.core.MathBrokenLayout
-import org.tiqian.math.core.MathBrokenLine
 import org.tiqian.math.core.MathContinuationAlignment
 import org.tiqian.math.core.MathDiagnostic
 import org.tiqian.math.core.MathFormulaLineMetrics
@@ -44,8 +43,10 @@ internal class ResponsiveRangeWidths(
     fragments: List<MathInlineFragment>,
     boundaries: List<ResponsiveBoundary>,
 ) {
-    private val minimumWidths = Array(boundaries.size) { FloatArray(boundaries.size) }
-    private val naturalWidths = Array(boundaries.size) { FloatArray(boundaries.size) }
+    // Row i contains only valid ends i + 1 .. lastIndex. The unused diagonal and lower
+    // triangle would otherwise double the memory cost at the breakpoint limit.
+    private val minimumWidths = Array(boundaries.lastIndex) { start -> FloatArray(boundaries.lastIndex - start) }
+    private val naturalWidths = Array(boundaries.lastIndex) { start -> FloatArray(boundaries.lastIndex - start) }
 
     init {
         for (startBoundary in 0 until boundaries.lastIndex) {
@@ -85,9 +86,9 @@ internal class ResponsiveRangeWidths(
                 if (fragmentIndex + 1 == boundaries[nextBoundary].position) {
                     // The range ending here zeroes this fragment's trailing glue, so record before
                     // adding it; the walk then continues for the longer ranges.
-                    minimumWidths[startBoundary][nextBoundary] =
+                    minimumWidths[startBoundary][nextBoundary - startBoundary - 1] =
                         visualWidth(minX, minInkLeft, minInkRight, minHasInk)
-                    naturalWidths[startBoundary][nextBoundary] =
+                    naturalWidths[startBoundary][nextBoundary - startBoundary - 1] =
                         visualWidth(naturalX, naturalInkLeft, naturalInkRight, naturalHasInk)
                     if (nextBoundary == boundaries.lastIndex) break
                     nextBoundary += 1
@@ -104,9 +105,11 @@ internal class ResponsiveRangeWidths(
         return maxOf(x, right) - minOf(0f, left)
     }
 
-    fun minimum(startBoundary: Int, endBoundary: Int): Float = minimumWidths[startBoundary][endBoundary]
+    fun minimum(startBoundary: Int, endBoundary: Int): Float =
+        minimumWidths[startBoundary][endBoundary - startBoundary - 1]
 
-    fun natural(startBoundary: Int, endBoundary: Int): Float = naturalWidths[startBoundary][endBoundary]
+    fun natural(startBoundary: Int, endBoundary: Int): Float =
+        naturalWidths[startBoundary][endBoundary - startBoundary - 1]
 }
 
 private data class ResponsiveSelectedLine(
@@ -257,24 +260,16 @@ internal fun resolveResponsiveDisplayBreak(
     var paintedAnchorWithinBlock = continuationAnchorWithinBlock
     val operatorAnchoredLines = selected.mapIndexed { lineIndex, line ->
         val (range, startingBoundary) = line
-        val natural = internalGlue(fragments, range) { it.naturalPx }
-        val naturalGeometry = geometry(fragments, range, natural)
         val relativeHorizontalOffset = if (lineIndex == 0 || startingBoundary.startsClause()) {
             0f
         } else {
             responsiveContinuationLineOffset(fragments[range.first], paintedAnchorWithinBlock)
         }
         val availableWidth = (maxWidthPx - relativeHorizontalOffset).coerceAtLeast(0f)
-        val visualOverhang = naturalGeometry.visualWidth - naturalGeometry.logicalWidth
-        val desiredLogicalWidth = (availableWidth - visualOverhang).coerceAtLeast(0f)
-        val shouldStretch = adjustmentMode == MathLineAdjustmentMode.Justify && lineIndex != selected.lastIndex
-        val targetLogicalWidth = when {
-            naturalGeometry.visualWidth > availableWidth + GEOMETRY_EPSILON_PX -> desiredLogicalWidth
-            shouldStretch -> desiredLogicalWidth
-            else -> naturalGeometry.logicalWidth
-        }
-        val resolved = resolveGlue(fragments, range, natural, naturalGeometry.logicalWidth, targetLogicalWidth)
-        val lineGeometry = geometry(fragments, range, resolved)
+        val lineGeometry = adjustedLineGeometry(
+            fragments, range, availableWidth,
+            stretch = adjustmentMode == MathLineAdjustmentMode.Justify && lineIndex != selected.lastIndex,
+        )
         if (lineIndex == 0 &&
             indentTier == ResponsiveContinuationIndentTier.SemanticOperatorAnchor &&
             anchorRequest.anchorFragmentIndex in range
@@ -288,32 +283,18 @@ internal fun resolveResponsiveDisplayBreak(
                     lineGeometry.visualLeft
                 ).coerceIn(0f, continuationAnchorWithinBlock)
         }
-        val safeMetrics = lineMetrics.forInk(lineGeometry.inkAscent, lineGeometry.inkDescent)
-        val baseline = top + safeMetrics.logicalAscentPx
-        // DisplayRowJot: broken display rows read as one display, so every row but the last
-        // carries TeX's \jot of extra advance in its descent. Baking it into the row descent
-        // keeps the engine replay and any frontend that restacks from ascent/descent in agreement.
-        val rowDescent = safeMetrics.logicalDescentPx +
-            if (lineIndex == selected.lastIndex) 0f else displayRowJotPx
-        top = baseline + rowDescent
-        MathBrokenLine(
-            fragments = lineGeometry.placements,
-            logicalWidth = lineGeometry.logicalWidth,
-            inkBounds = lineGeometry.inkBounds,
-            visualLeft = lineGeometry.visualLeft,
-            visualRight = lineGeometry.visualRight,
-            width = lineGeometry.visualWidth,
-            inkAscent = lineGeometry.inkAscent,
-            inkDescent = lineGeometry.inkDescent,
-            ascent = safeMetrics.logicalAscentPx,
-            descent = rowDescent,
-            baselineFromTop = baseline,
-            unbreakableOverflow = relativeHorizontalOffset + lineGeometry.visualWidth >
-                maxWidthPx + GEOMETRY_EPSILON_PX,
-            horizontalOffsetPx = relativeHorizontalOffset,
+        // Include TeX's \jot in non-final descents so frontends restack the same baselines.
+        val broken = lineGeometry.brokenLine(
+            metrics = lineMetrics,
+            top = top,
+            maxWidthPx = maxWidthPx,
+            extraDescent = if (lineIndex == selected.lastIndex) 0f else displayRowJotPx,
+            offset = relativeHorizontalOffset,
             breakKind = startingBoundary?.kind,
             isClause = lineIndex > 0 && startingBoundary.startsClause(),
         )
+        top = broken.baselineFromTop + broken.descent
+        broken
     }
     // ClauseContinuationRightAligned: a punctuation-trailing break starts a new clause, not an
     // operator continuation, so the operator anchor is meaningless for it. The clause line
@@ -589,7 +570,7 @@ private fun responsiveContinuationAnchor(
     fragments: List<MathInlineFragment>,
 ): ResponsiveAnchorRequest {
     val fullRange = fragments.indices
-    val geometry = geometry(fragments, fullRange, internalGlue(fragments, fullRange) { it.naturalPx })
+    val geometry = geometry(fragments, fullRange)
     val candidates = listOf(
         MathAtomClass.Relation to MathContinuationAlignment.FirstRelation,
         MathAtomClass.Binary to MathContinuationAlignment.FirstBinaryOperator,
