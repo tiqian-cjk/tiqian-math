@@ -88,6 +88,36 @@ class MathRenderPlanTest {
     }
 
     @Test
+    fun logicalSubrangesMatchInkPlacementAndKeepTrailingAdvancesExactly() {
+        val box = sampleBox(width = 5.125f, ascent = 8f, descent = 3f, inkLeft = -2.75f)
+        val fragments = List(31) { i ->
+            sampleFragment(i, box, leadingKernPx = (i % 5 - 2) * 0.17f).copy(trailingItalicCorrectionPx = 0.013f)
+        }
+        val result = sampleResult(box, fragments)
+        for (range in listOf(1..1, 2..6, 3..30)) {
+            val ink = MathRenderPlan.fragmentRangeInkTight(result, range, 0.5f)
+            val logical = MathRenderPlan.fragmentRangeLogical(result, range, 0.5f)
+            val shift = fragments[range.first].leadingKernPx - ink.boxes.first().x
+            val advance = range.sumOf { index ->
+                val f = fragments[index]
+                (f.leadingKernPx + f.box.width + f.trailingAdvancePx).toDouble()
+            }.toFloat()
+            assertEquals(ink.copy(width = advance, boxes = ink.boxes.map { it.copy(x = it.x + shift) }), logical)
+        }
+    }
+
+    @Test
+    fun singleLogicalFragmentKeepsPositiveZeroAdvanceAndRejectsInfinitePositions() {
+        val box = sampleBox(width = -0f, ascent = 8f, descent = 3f)
+        val fragment = sampleFragment(0, box, -0f, MathGlueAdjustment.Zero.copy(naturalPx = -0f))
+            .copy(trailingItalicCorrectionPx = -0f)
+        val result = sampleResult(box, listOf(fragment))
+        assertEquals(0f.toBits(), MathRenderPlan.fragmentRangeLogical(result, 0..0, 0f).width.toBits())
+        val invalid = result.copy(fragments = listOf(fragment.copy(leadingKernPx = Float.POSITIVE_INFINITY)))
+        assertFailsWith<IllegalArgumentException> { MathRenderPlan.fragmentRangeLogical(invalid, 0..0, 0f) }
+    }
+
+    @Test
     fun brokenWithPinnedClausesSplitsScrollingRowsFromPinnedDisplayClauses() {
         val mainBox = sampleBox(width = 80f, ascent = 14f, descent = 4f)
         val clauseBox = sampleBox(width = 24f, ascent = 10f, descent = 2f)
