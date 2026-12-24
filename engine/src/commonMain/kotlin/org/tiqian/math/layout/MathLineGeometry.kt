@@ -61,10 +61,7 @@ internal class LineMeasure {
 
     fun geometry(placements: List<MathLineFragmentPlacement>): LineGeometry {
         val ink = if (hasInk) MathRect(inkLeft, inkTop, inkRight, inkBottom) else MathRect(0f, 0f, 0f, 0f)
-        return LineGeometry(
-            placements, logicalWidth, ink, visualLeft, visualRight, visualWidth,
-            (-ink.top).coerceAtLeast(0f), ink.bottom.coerceAtLeast(0f),
-        )
+        return LineGeometry(placements, logicalWidth, ink)
     }
 }
 
@@ -83,16 +80,21 @@ internal fun geometry(
     resolvedGlue: FloatArray? = null,
 ): LineGeometry = LineMeasure().replay(fragments, range, resolvedGlue)
 
-private fun LineMeasure.replay(
+private inline fun LineMeasure.replay(
     fragments: List<MathInlineFragment>,
     range: IntRange,
     resolvedGlue: FloatArray? = null,
+    observeNaturalGlue: (MathGlueAdjustment) -> Unit = {},
 ): LineGeometry {
     reset()
     val placements = ArrayList<MathLineFragmentPlacement>(range.last - range.first + 1)
     for (index in range) {
         val fragment = fragments[index]
-        val glue = if (index == range.last) 0f else resolvedGlue?.get(index - range.first) ?: fragment.trailingGlue.naturalPx
+        val glue = when {
+            index == range.last -> 0f
+            resolvedGlue != null -> resolvedGlue[index - range.first]
+            else -> fragment.trailingGlue.also(observeNaturalGlue).naturalPx
+        }
         val x = append(fragment, glue)
         placements += MathLineFragmentPlacement(index, x, glue)
     }
@@ -120,13 +122,18 @@ internal class LineFitter(private val fragments: List<MathInlineFragment>) {
 
     fun fit(range: IntRange, availableWidth: Float, stretch: Boolean): LineGeometry {
         if (range.first >= range.last) return measure.replay(fragments, range)
-        // A wide unbroken formula usually fits. Keep its single replay and allocate no buffers.
+        // Preserve the first replay even for an overwide, indivisible run with no internal glue.
+        // A fixed nonzero advance may still need FloatArray rounding on JS.
         val natural = if (!stretch && range.first == 0 && range.last == fragments.lastIndex) {
-            measure.replay(fragments, range)
+            var hasGlue = false
+            val line = measure.replay(fragments, range) { glue ->
+                if (glue.naturalPx != 0f || glue.priority != MathAdjustmentPriority.None) hasGlue = true
+            }
+            if (!hasGlue || line.visualWidth <= availableWidth + GEOMETRY_EPSILON_PX) return line
+            line
         } else {
             null
         }
-        if (natural != null && natural.visualWidth <= availableWidth + GEOMETRY_EPSILON_PX) return natural
 
         // For selected lines, measure and gather glue together, deferring placements until the
         // final advances are known. The terminal glue never participates in distribution.
@@ -156,10 +163,10 @@ internal class LineFitter(private val fragments: List<MathInlineFragment>) {
 
     private fun distributeGlue(start: Int, length: Int, priorities: Int, difference: Float) {
         var remaining = difference
-        if (eligible.size < length) eligible = IntArray(resolved.size)
         for (priority in adjustmentPriorities) {
             if (abs(remaining) <= GEOMETRY_EPSILON_PX) break
             if (priorities and (1 shl priority.ordinal) == 0) continue
+            if (eligible.size < length) eligible = IntArray(resolved.size)
             var count = 0
             for (offset in 0 until length) {
                 // Even a zero-capacity member contributes to the first round's divisor.
@@ -193,12 +200,11 @@ internal data class LineGeometry(
     val placements: List<MathLineFragmentPlacement>,
     val logicalWidth: Float,
     val inkBounds: MathRect,
-    val visualLeft: Float,
-    val visualRight: Float,
-    val visualWidth: Float,
-    val inkAscent: Float,
-    val inkDescent: Float,
 ) {
+    val visualLeft get() = minOf(0f, inkBounds.left)
+    private val visualRight get() = maxOf(logicalWidth, inkBounds.right)
+    val visualWidth = visualRight - visualLeft
+
     fun brokenLine(
         metrics: MathFormulaLineMetrics,
         top: Float,
@@ -210,6 +216,8 @@ internal data class LineGeometry(
         pinFittingClauses: Boolean = false,
     ): MathBrokenLine {
         val overflow = offset + visualWidth > maxWidthPx + GEOMETRY_EPSILON_PX
+        val inkAscent = (-inkBounds.top).coerceAtLeast(0f)
+        val inkDescent = inkBounds.bottom.coerceAtLeast(0f)
         val ascent = metrics.ascentForInk(inkAscent)
         return MathBrokenLine(
             fragments = placements,

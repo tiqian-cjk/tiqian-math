@@ -71,8 +71,14 @@ internal fun mathBreakpointCount(
     MathLineBreakPolicy.InlineTrailingOperators -> (0 until fragments.lastIndex).count {
         fragments[it].breakAfter != null
     }
-    MathLineBreakPolicy.ResponsiveDisplayLeadingOperators -> (1 until fragments.size).count {
-        responsiveBreakKind(fragments[it - 1], fragments[it]) != null
+    MathLineBreakPolicy.ResponsiveDisplayLeadingOperators -> {
+        var count = 0
+        var previous: MathInlineFragment? = null
+        for (current in fragments) {
+            if (previous != null && responsiveBreakKind(previous, current) != null) count++
+            previous = current
+        }
+        count
     }
 }
 

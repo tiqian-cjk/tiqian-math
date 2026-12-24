@@ -11,7 +11,8 @@ internal class ResponsiveLineSearch(
     private val maxWidthPx: Float,
 ) {
     private val costs = FloatArray(boundaries.size)
-    private val selectedMinimum = FloatArray(boundaries.size)
+    // A selected continuation needs only its overflow reason, not a retained width.
+    private val overflow = ByteArray(boundaries.lastIndex)
 
     fun selectAt(anchorPx: Float): ResponsiveLineSelection {
         val nextBoundary = IntArray(boundaries.lastIndex)
@@ -22,13 +23,14 @@ internal class ResponsiveLineSearch(
             val start = boundaries[from].position
             // Clause lines right-align later and never consume the operator anchor, so they measure
             // against the full width here.
-            val lineOffset = if (start == 0 || boundaries[from].startsClause()) {
+            val usesAnchor = start != 0 && !boundaries[from].startsClause()
+            val lineOffset = if (!usesAnchor) {
                 0f
             } else {
                 responsiveContinuationLineOffset(fragments[start], anchorPx)
             }
             val availableWidth = (maxWidthPx - lineOffset).coerceAtLeast(0f)
-            selectedMinimum[from] = rangeWidths.segmentMinimum(from)
+            var selectedMinimum = rangeWidths.segmentMinimum(from)
             rangeWidths.forEachFrom(
                 from,
                 availableWidth,
@@ -61,8 +63,16 @@ internal class ResponsiveLineSearch(
                 if (candidate < costs[from]) {
                     costs[from] = candidate
                     nextBoundary[from] = end
-                    selectedMinimum[from] = minimumWidth
+                    selectedMinimum = minimumWidth
                 }
+            }
+            // Reuse the exact offset used for fitting. Testing offset + minimum is
+            // intentional: subtracting the offset from the limit can round differently.
+            overflow[from] = when {
+                !usesAnchor -> NO_OVERFLOW
+                selectedMinimum > maxWidthPx + GEOMETRY_EPSILON_PX -> INHERENT_OVERFLOW
+                lineOffset + selectedMinimum > maxWidthPx + GEOMETRY_EPSILON_PX -> INDENT_OVERFLOW
+                else -> NO_OVERFLOW
             }
         }
 
@@ -74,15 +84,9 @@ internal class ResponsiveLineSearch(
         var index = nextBoundary[0]
         while (index < boundaries.lastIndex) {
             lineCount++
-            val start = boundaries[index]
-            if (!start.startsClause()) {
-                val minimum = selectedMinimum[index]
-                if (minimum > maxWidthPx + GEOMETRY_EPSILON_PX) {
-                    hasInherentOperatorOverflow = true
-                } else {
-                    val offset = responsiveContinuationLineOffset(fragments[start.position], anchorPx)
-                    if (offset + minimum > maxWidthPx + GEOMETRY_EPSILON_PX) hasIndentInducedOverflow = true
-                }
+            when (overflow[index]) {
+                INHERENT_OVERFLOW -> hasInherentOperatorOverflow = true
+                INDENT_OVERFLOW -> hasIndentInducedOverflow = true
             }
             index = nextBoundary[index]
         }
@@ -91,6 +95,10 @@ internal class ResponsiveLineSearch(
         )
     }
 }
+
+private const val NO_OVERFLOW: Byte = 0
+private const val INHERENT_OVERFLOW: Byte = 1
+private const val INDENT_OVERFLOW: Byte = 2
 
 /**
  * Every line pays P + W * (width / viewport - 1). For k overflowing lines their

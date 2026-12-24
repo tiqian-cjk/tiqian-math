@@ -87,13 +87,9 @@ internal fun resolveResponsiveDisplayBreak(
             diagnostic = diagnostic,
         )
     }
-    val boundaries = responsiveBoundaries(fragments)
-    val anchorRequest = if (boundaries.size == 2) {
-        // A relation or binary operator after the first fragment would itself be a boundary.
-        ResponsiveAnchorRequest.None
-    } else {
-        responsiveContinuationAnchor(fragments)
-    }
+    val anchor = ResponsiveAnchorMeasure()
+    val boundaries = responsiveBoundaries(fragments, anchor::append)
+    val anchorRequest = anchor.request()
     val alignment = anchorRequest.alignment
     val requestedAnchorWithinBlock = anchorRequest.anchorPx.coerceAtLeast(0f)
     val plan = selectResponsiveLines(
@@ -270,17 +266,14 @@ private data class ResponsiveAnchorRequest(
     }
 }
 
-private fun responsiveContinuationAnchor(
-    fragments: List<MathInlineFragment>,
-): ResponsiveAnchorRequest {
-    // Only the two candidate ink origins and the full line's visual left edge are needed.
-    val measure = LineMeasure()
-    var relationIndex = -1
-    var relationLeft = 0f
-    var binaryIndex = -1
-    var binaryLeft = 0f
-    for (index in fragments.indices) {
-        val fragment = fragments[index]
+private class ResponsiveAnchorMeasure {
+    private val measure = LineMeasure()
+    private var relationIndex = -1
+    private var relationLeft = 0f
+    private var binaryIndex = -1
+    private var binaryLeft = 0f
+
+    fun append(index: Int, fragment: MathInlineFragment) {
         val x = measure.append(fragment, fragment.trailingGlue.naturalPx)
         if (fragment.atomClass == MathAtomClass.Relation && relationIndex == -1) {
             relationIndex = index
@@ -291,15 +284,19 @@ private fun responsiveContinuationAnchor(
             binaryLeft = x + fragment.box.inkBounds.left
         }
     }
-    val relationAnchor = relationLeft - measure.visualLeft
-    if (relationIndex > 0 && relationAnchor >= 0f) {
-        return ResponsiveAnchorRequest(MathContinuationAlignment.FirstRelation, relationAnchor, relationIndex)
+
+    fun request(): ResponsiveAnchorRequest {
+        // The final left edge includes later overhangs, even after the first operator.
+        val relationAnchor = relationLeft - measure.visualLeft
+        if (relationIndex > 0 && relationAnchor >= 0f) {
+            return ResponsiveAnchorRequest(MathContinuationAlignment.FirstRelation, relationAnchor, relationIndex)
+        }
+        val binaryAnchor = binaryLeft - measure.visualLeft
+        if (binaryIndex > 0 && binaryAnchor >= 0f) {
+            return ResponsiveAnchorRequest(MathContinuationAlignment.FirstBinaryOperator, binaryAnchor, binaryIndex)
+        }
+        return ResponsiveAnchorRequest.None
     }
-    val binaryAnchor = binaryLeft - measure.visualLeft
-    if (binaryIndex > 0 && binaryAnchor >= 0f) {
-        return ResponsiveAnchorRequest(MathContinuationAlignment.FirstBinaryOperator, binaryAnchor, binaryIndex)
-    }
-    return ResponsiveAnchorRequest.None
 }
 
 // DisplayRowJot: TeX opens display rows up by \jot (3pt at 10pt) beyond the ink-driven metrics;

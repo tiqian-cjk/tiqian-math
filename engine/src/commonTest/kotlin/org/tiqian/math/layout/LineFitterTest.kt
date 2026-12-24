@@ -42,6 +42,32 @@ class LineFitterTest {
     }
 
     @Test
+    fun indivisibleOverflowReplaysOnceAndIgnoresTerminalGlue() {
+        val flexible = glue(4f, 0f, 8f, MathAdjustmentPriority.Relation)
+        val items = List(1200) { index ->
+            fragment(index, if (index == 1199) flexible else MathGlueAdjustment.Zero)
+                .copy(leadingKernPx = if (index == 20) -3f else 0f)
+        }
+        var reads = 0
+        val counted = object : AbstractList<MathInlineFragment>() {
+            override val size get() = items.size
+            override fun get(index: Int): MathInlineFragment {
+                reads++
+                return items[index]
+            }
+        }
+        val line = LineFitter(counted).fit(items.indices, 110f, stretch = false)
+        assertEquals(items.size, reads)
+        assertEquals(11997f, line.visualWidth)
+        assertEquals(geometry(items, items.indices), line)
+
+        val shrinkable = listOf(fragment(0, flexible), fragment(1, flexible))
+        val shrunk = LineFitter(shrinkable).fit(shrinkable.indices, 21f, stretch = false)
+        assertEquals(21f, shrunk.visualWidth)
+        assertEquals(1f, shrunk.placements.first().resolvedTrailingAdvancePx)
+    }
+
+    @Test
     fun switchingBetweenOverhangingEmptyAndOrdinaryLinesClearsOnlyScratchState() {
         val ordinary = fragment(0, MathGlueAdjustment.Zero)
         val overhang = ordinary.copy(box = ordinary.box.copy(inkBounds = MathRect(-4f, -25f, 30f, 9f)))

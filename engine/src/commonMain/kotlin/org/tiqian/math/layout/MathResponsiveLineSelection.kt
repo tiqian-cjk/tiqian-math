@@ -147,22 +147,30 @@ internal fun responsiveBreakKind(previous: MathInlineFragment, current: MathInli
         else -> previous.breakAfter?.kind?.takeIf { it == MathBreakKind.PunctuationTrailing }
     }
 
-internal fun responsiveBoundaries(fragments: List<MathInlineFragment>): List<ResponsiveBoundary> = buildList {
+/** Boundary discovery and the display's natural anchor share one visit to each fragment. */
+internal inline fun responsiveBoundaries(
+    fragments: List<MathInlineFragment>,
+    observe: (Int, MathInlineFragment) -> Unit = { _, _ -> },
+): List<ResponsiveBoundary> = buildList {
     add(ResponsiveBoundary(0, null))
     // Plain parentheses do not group in TeX, so their interior operators are top-level fragments.
     // FenceDepthScaledBreakPenalty tracks how many Opening fences are unclosed at each boundary;
     // breaking inside a fence leaves it dangling open at the line end, so such boundaries only
     // win when every same-or-shallower alternative is markedly worse.
     var fenceDepth = 0
-    for (position in 1 until fragments.size) {
+    var previous: MathInlineFragment? = null
+    for (position in fragments.indices) {
         val current = fragments[position]
-        val previous = fragments[position - 1]
-        when (previous.atomClass) {
+        observe(position, current)
+        val left = previous
+        previous = current
+        if (left == null) continue
+        when (left.atomClass) {
             MathAtomClass.Opening -> fenceDepth += 1
             MathAtomClass.Closing -> fenceDepth = (fenceDepth - 1).coerceAtLeast(0)
             else -> Unit
         }
-        val kind = responsiveBreakKind(previous, current)
+        val kind = responsiveBreakKind(left, current)
         if (kind != null) add(ResponsiveBoundary(position, kind, fenceDepth))
     }
     add(ResponsiveBoundary(fragments.size, null))
