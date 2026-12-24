@@ -36,17 +36,11 @@ internal class ArrowLabelMeasurements {
         return measured.value
     }
 
-    private fun probe(pass: MathLayoutPass, node: MathNode, alphabet: MathAlphabetOverride?): Metrics =
-        pass.probeLayout(keepResourceDiagnostics = false) {
-            val decisionStart = pass.decisions.size
+    private fun probe(pass: MathLayoutPass, node: MathNode, alphabet: MathAlphabetOverride?): Metrics {
+        val scripts = mutableListOf<String>()
+        return pass.probeLayout(keepResourceDiagnostics = false, scriptPlacements = scripts) {
             val diagnosticStart = pass.diagnostics.size
             val label = pass.layoutNode(node, MathStyle.Script, alphabet)
-            val scripts = buildList {
-                for (index in decisionStart until pass.decisions.size) {
-                    val decision = pass.decisions[index]
-                    if (decision.name == "OpenTypeMathScriptPlacement") add(decision.details.toString())
-                }
-            }
             Metrics(
                 width = with(pass) { label.completedTeXScriptFieldWidth() },
                 glyphs = label.box.glyphs.joinToString(",") { "${it.glyphId}@${it.fontSizePx}:${it.advance}" },
@@ -54,4 +48,5 @@ internal class ArrowLabelMeasurements {
                 diagnostics = pass.diagnostics.subList(diagnosticStart, pass.diagnostics.size).toList(),
             )
         }
+    }
 }

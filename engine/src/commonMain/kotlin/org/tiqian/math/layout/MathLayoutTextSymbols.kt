@@ -98,7 +98,7 @@ internal fun MathLayoutPass.layoutResolvedSymbol(
     val lastGlyph = run.glyphs.lastOrNull()
     val symbolMathFont = lastGlyph?.let { mathFontForFaceOrNull(it.faceId) }
     val italicCorrection = lastGlyph?.let { symbolMathFont?.italicCorrection(it.glyphId, size) } ?: 0f
-    decisions += symbolDecisions.record(node, request, resolved, italicCorrection)
+    decisionLog.record { symbolDecisions.record(node, request, resolved, italicCorrection) }
     val placements = run.glyphs.map { glyph ->
         MathGlyphPlacement(
             glyphId = glyph.glyphId,
@@ -137,25 +137,24 @@ internal fun MathLayoutPass.symbolRequest(
     alphabetOverride: MathAlphabetOverride?,
 ): MathSymbolGlyphRequest = MathSymbolGlyphRequest(
     identity = node.identity,
-    family = when {
-        alphabetOverride?.version != null -> node.family
-        node.familyBinding == MathFamilyBinding.Variable -> alphabetOverride?.family ?: node.family
-        else -> node.family
-    },
-    alphabet = when (alphabetOverride?.version) {
-        MathVersion.Bold -> when (node.family) {
-            MathFamily.Letters -> MathAlphabet.BoldItalic
-            MathFamily.Operators, MathFamily.Symbols, MathFamily.LargeSymbols -> MathAlphabet.Bold
-        }
-        null -> if (node.familyBinding == MathFamilyBinding.Variable) {
-            alphabetOverride?.alphabet ?: node.alphabet
-        } else {
-            node.alphabet
-        }
-    },
+    family = node.effectiveFamily(alphabetOverride),
+    alphabet = node.effectiveAlphabet(alphabetOverride),
     style = style,
     sourceRange = node.range,
 )
+
+/** Sequence explanations and backend requests share the same family and alphabet rules. */
+internal fun MathSymbol.effectiveFamily(override: MathAlphabetOverride?): MathFamily =
+    if (override?.version == null && familyBinding == MathFamilyBinding.Variable) override?.family ?: family else family
+
+internal fun MathSymbol.effectiveAlphabet(override: MathAlphabetOverride?): MathAlphabet =
+    when (override?.version) {
+        MathVersion.Bold -> when (family) {
+            MathFamily.Letters -> MathAlphabet.BoldItalic
+            MathFamily.Operators, MathFamily.Symbols, MathFamily.LargeSymbols -> MathAlphabet.Bold
+        }
+        null -> if (familyBinding == MathFamilyBinding.Variable) override?.alphabet ?: alphabet else alphabet
+    }
 
 /**
  * TexLogoComposition: `\TeX` / `\LaTeX` compose upright Operators-family letters with the

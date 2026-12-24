@@ -16,7 +16,8 @@ internal class MathLayoutPass(
     internal val resourceLimits: MathResourceLimits,
 ) {
     internal val diagnostics = mutableListOf<MathDiagnostic>()
-    internal val decisions = mutableListOf<MathLayoutDecision>()
+    internal val decisionLog = LayoutDecisionLog()
+    internal val decisions: List<MathLayoutDecision> get() = decisionLog.entries
     internal val extenders = ExtenderBudget(resourceLimits, diagnostics)
     internal var arrowMeasurements: ArrowLabelMeasurements? = null
     internal var baseFontSizePx: Float = 24f
@@ -61,13 +62,16 @@ internal class MathLayoutPass(
      * materialized, so it consumes the formula-wide safety budget and any resulting resource
      * diagnostic survives the rollback.
      */
-    internal fun <T> probeLayout(keepResourceDiagnostics: Boolean = true, block: () -> T): T {
-        val decisionMark = decisions.size
+    internal fun <T> probeLayout(
+        keepResourceDiagnostics: Boolean = true,
+        scriptPlacements: MutableList<String>? = null,
+        block: () -> T,
+    ): T {
         val diagnosticMark = diagnostics.size
         val paintGroupMark = nextConstructionPaintGroupId
         val taggedDisplayMark = taggedDisplay.mark()
         try {
-            return block()
+            return decisionLog.measuring(scriptPlacements, block)
         } finally {
             // Arrow labels collect all measurement diagnostics themselves, then merge both
             // labels in source order. Table probes keep just the resource failures here.
@@ -76,7 +80,6 @@ internal class MathLayoutPass(
                     .filter { it.isLayoutResourceLimitDiagnostic() }
                     .distinct()
             } else emptyList()
-            decisions.subList(decisionMark, decisions.size).clear()
             diagnostics.subList(diagnosticMark, diagnostics.size).clear()
             for (diagnostic in resourceDiagnostics) if (diagnostic !in diagnostics) diagnostics += diagnostic
             nextConstructionPaintGroupId = paintGroupMark
@@ -84,7 +87,7 @@ internal class MathLayoutPass(
         }
     }
     internal var nextConstructionPaintGroupId: Int = 1
-    private val outlineGlyphMeasurements = mutableMapOf<OutlineGlyphMeasurementKey, MeasuredMathRun>()
+    private val outlineGlyphMeasurements = GlyphOutlineMeasurements(glyphSource)
     internal val symbolDecisions = SymbolResolutionDecisions()
     internal val atomSpacings = HashMap<AtomSpacingKey, AtomSpacing>(4)
 
@@ -125,16 +128,7 @@ internal class MathLayoutPass(
         size: Float,
         style: MathStyle,
         range: SourceRange,
-    ): MeasuredMathRun {
-        val key = OutlineGlyphMeasurementKey(faceId, glyphId, size.toRawBits(), style)
-        return outlineGlyphMeasurements.getOrPut(key) {
-            if (faceId == glyphSource.faceId) {
-                glyphSource.measureGlyphOutlineBounds(glyphId, size, style, range)
-            } else {
-                glyphSource.measureGlyphOutlineBoundsForFace(faceId, glyphId, size, style, range)
-            }
-        }
-    }
+    ): MeasuredMathRun = outlineGlyphMeasurements.measure(faceId, glyphId, size, style, range)
 
     internal fun measureConstructionGlyphForFace(
         faceId: MathFaceId,
@@ -469,10 +463,7 @@ internal class MathLayoutPass(
     }
 
     internal fun decision(name: String, range: SourceRange, vararg details: Pair<String, Any?>) {
-        val fields = buildMap(details.size) {
-            for ((key, value) in details) put(key, value.toString())
-        }
-        decisions += MathLayoutDecision(name, range, fields)
+        decisionLog.record(name, range, details)
     }
 
     internal data class LaidNode(
@@ -483,13 +474,6 @@ internal class MathLayoutPass(
         val style: MathStyle,
         val scriptBaseKind: ScriptBaseKind,
         val horizontalKernPx: Float = 0f,
-    )
-
-    private data class OutlineGlyphMeasurementKey(
-        val faceId: MathFaceId,
-        val glyphId: UShort,
-        val fontSizeBits: Int,
-        val style: MathStyle,
     )
 
     internal data class StackedLimitsPlacement(

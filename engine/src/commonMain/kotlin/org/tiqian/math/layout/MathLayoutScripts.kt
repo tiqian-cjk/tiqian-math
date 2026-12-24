@@ -77,8 +77,7 @@ internal fun MathLayoutPass.layoutScriptsWithBase(
     val upper = superscript?.box
     val lower = subscript?.box
     val width = horizontalPlacement.logicalWidthPx
-    decision(
-        "OpenTypeMathScriptPlacement",
+    decisionLog.scriptPlacement(
         node.range,
         "style" to style,
         "superscriptStyle" to superscript?.style,

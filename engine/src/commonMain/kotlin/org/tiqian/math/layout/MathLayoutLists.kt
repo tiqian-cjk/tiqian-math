@@ -32,10 +32,11 @@ internal fun MathLayoutPass.layoutList(
 ): HorizontalLayout {
     val pending = ArrayList<PendingHorizontalItem>(list.children.size)
     appendPendingChildren(list, style, alphabetOverride, null, null, pending)
+    if (decisionLog.recording) recordOrdSequences(pending)
     val laid = layoutPendingItems(pending)
     val classes = resolveAtomClasses(pending, laid, list.range)
     val items = spaceHorizontalItems(pending, laid, classes)
-    recordItalicCorrections(items)
+    if (decisionLog.recording) recordItalicCorrections(items)
 
     val single = items.singleOrNull()
     return HorizontalLayout(
@@ -280,16 +281,17 @@ private fun MathLayoutPass.appendPendingChildren(
     }
 }
 
-private fun MathLayoutPass.layoutPendingItems(pending: List<PendingHorizontalItem>): List<LaidNode> {
+private fun MathLayoutPass.recordOrdSequences(pending: List<PendingHorizontalItem>) {
     var index = 0
-    while (index < pending.size) {
+    while (index < pending.lastIndex) {
         val first = pending[index]
         val firstSymbol = first.node as? MathSymbol
         if (firstSymbol?.atomClass != MathAtomClass.Ordinary) {
             index += 1
             continue
         }
-        val request = symbolRequest(firstSymbol, first.style, first.alphabetOverride)
+        val family = firstSymbol.effectiveFamily(first.alphabetOverride)
+        val alphabet = firstSymbol.effectiveAlphabet(first.alphabetOverride)
         var endExclusive = index + 1
         while (endExclusive < pending.size) {
             val candidate = pending[endExclusive]
@@ -300,8 +302,9 @@ private fun MathLayoutPass.layoutPendingItems(pending: List<PendingHorizontalIte
                 candidate.paintColor != first.paintColor ||
                 candidate.sizeScale != first.sizeScale
             ) break
-            val candidateRequest = symbolRequest(symbol, candidate.style, candidate.alphabetOverride)
-            if (candidateRequest.family != request.family || candidateRequest.alphabet != request.alphabet) break
+            if (symbol.effectiveFamily(candidate.alphabetOverride) != family ||
+                symbol.effectiveAlphabet(candidate.alphabetOverride) != alphabet
+            ) break
             endExclusive += 1
         }
         if (endExclusive - index >= 2) {
@@ -309,8 +312,8 @@ private fun MathLayoutPass.layoutPendingItems(pending: List<PendingHorizontalIte
                 "XeTeXNativeMathOrdNoadSequence",
                 pending[index].node.range.cover(pending[endExclusive - 1].node.range),
                 "noadCount" to (endExclusive - index),
-                "family" to request.family,
-                "alphabet" to request.alphabet,
+                "family" to family,
+                "alphabet" to alphabet,
                 "style" to first.style,
                 "shapingPolicy" to "OneNativeMathGlyphFieldPerSourceNoad",
                 "italicCorrectionPolicy" to "EachCompletedNoadOwnsItsCorrection",
@@ -318,14 +321,16 @@ private fun MathLayoutPass.layoutPendingItems(pending: List<PendingHorizontalIte
         }
         index = endExclusive
     }
-    return pending.map { item ->
+}
+
+private fun MathLayoutPass.layoutPendingItems(pending: List<PendingHorizontalItem>): List<LaidNode> =
+    pending.map { item ->
         withUserSizeScale(item.sizeScale) {
             val result = layoutNode(item.node, item.style, item.alphabetOverride)
             val color = item.paintColor
             if (color == null) result else result.copy(box = result.box.withInheritedPaintColor(color))
         }
     }
-}
 
 // Equal styles can have different em sizes under a LaTeX size declaration. Keep the
 // actual mu with the full style, including crampedness recorded in the explanation.
@@ -347,7 +352,7 @@ internal fun MathLayoutPass.atomGlue(
     val key = AtomSpacingKey(left, right, rightStyle, fontSize(rightStyle) / 18f)
     val spacing = atomSpacings.getOrPut(key) { resolveAtomSpacing(key) }
     // Only the immutable payload is shared. Each boundary keeps its own range and replay order.
-    decisions += MathLayoutDecision("TeXMathAtomSpacing", range, spacing.details)
+    decisionLog.record { MathLayoutDecision("TeXMathAtomSpacing", range, spacing.details) }
     return spacing.glue
 }
 
