@@ -151,6 +151,16 @@ internal fun MathFormulaCapabilityResult.withAdaptedAuthorColors(
     return if (adapted === ready.layoutResult) ready else ready.copy(layoutResult = adapted)
 }
 
+/**
+ * A replay catalog belongs to exactly one evaluation. Two evaluations can produce
+ * structurally equal layouts with the same run IDs but different host text styles.
+ * Use the evaluation identity as the key instead of comparing the entire layout.
+ */
+internal class FormulaEvaluation(
+    val capability: MathFormulaCapabilityResult,
+    val textReplay: FormulaTextReplay,
+)
+
 internal data class ResolvedFormulaCapability(
     val face: MathReplayableFontFace,
     val textReplay: FormulaTextReplay,
@@ -212,7 +222,7 @@ internal fun rememberResolvedFormulaCapability(
     val prepared = remember(source, capabilityEngine) {
         tiqianMathTraceSection("TiqianMath.prepare") { capabilityEngine.prepare(source) }
     }
-    val (capability, textReplay) = remember(
+    val evaluation = remember(
         prepared,
         mode,
         resolvedFontSizePx,
@@ -240,16 +250,16 @@ internal fun rememberResolvedFormulaCapability(
             if (composeTextRunProvider != null) {
                 composeTextRunProvider.evaluate(prepared, options)
             } else {
-                prepared.evaluate(options) to FormulaTextReplay(textRunProvider)
+                FormulaEvaluation(prepared.evaluate(options), FormulaTextReplay(textRunProvider))
             }
         }
     }
-    val adaptedCapability = remember(capability, authorColorAdapter, authorColorBackdrop, resolvedColor) {
-        capability.withAdaptedAuthorColors(authorColorAdapter, authorColorBackdrop, resolvedColor)
+    val adaptedCapability = remember(evaluation, authorColorAdapter, authorColorBackdrop, resolvedColor) {
+        evaluation.capability.withAdaptedAuthorColors(authorColorAdapter, authorColorBackdrop, resolvedColor)
     }
     return ResolvedFormulaCapability(
         resolvedFace,
-        textReplay,
+        evaluation.textReplay,
         adaptedCapability,
         requestedLineHeightPx,
         resolvedFontSizePx,

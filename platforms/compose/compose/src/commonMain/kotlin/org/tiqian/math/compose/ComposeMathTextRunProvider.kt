@@ -71,14 +71,25 @@ internal fun rememberComposeMathTextRunProvider(
     density: Density,
 ): ComposeMathTextRunProvider {
     val textMeasurer = rememberTextMeasurer(cacheSize = 64)
-    return remember(textMeasurer, hostStyle, density) {
-        ComposeMathTextRunProvider(textMeasurer, hostStyle, density)
+    // The host owns solid color and line height. Size and weight arrive in each
+    // MathTextRunRequest. Use the same color copy as measurement: when the source
+    // color is already unspecified Compose preserves its brush and alpha.
+    val measurementStyle = remember(hostStyle) {
+        hostStyle.copy(
+            color = Color.Unspecified,
+            fontSize = TextUnit.Unspecified,
+            fontWeight = null,
+            lineHeight = TextUnit.Unspecified,
+        )
+    }
+    return remember(textMeasurer, measurementStyle, density) {
+        ComposeMathTextRunProvider(textMeasurer, measurementStyle, density)
     }
 }
 
 internal class ComposeMathTextRunProvider(
     private val textMeasurer: androidx.compose.ui.text.TextMeasurer,
-    private val hostStyle: TextStyle,
+    private val measurementStyle: TextStyle,
     private val density: Density,
 ) : MathTextRunProvider, MathHostTextBoxReplayCatalog {
     private val entries = LinkedHashMap<MathTextRunRequest, Entry>()
@@ -89,14 +100,14 @@ internal class ComposeMathTextRunProvider(
     fun evaluate(
         prepared: MathFormulaCapabilityEngine.Prepared,
         options: MathLayoutOptions,
-    ): Pair<MathFormulaCapabilityResult, FormulaTextReplay> {
+    ): FormulaEvaluation {
         check(recording == null) { "Compose text evaluation is already in progress" }
         val current = Recording()
         recording = current
         try {
             val result = prepared.evaluate(options)
             val catalog = if (result is MathFormulaCapabilityResult.Ready) current.snapshot() else null
-            return result to FormulaTextReplay(provider = null, catalog = catalog)
+            return FormulaEvaluation(result, FormulaTextReplay(provider = null, catalog = catalog))
         } finally {
             recording = null
         }
@@ -118,11 +129,9 @@ internal class ComposeMathTextRunProvider(
             MathFontWeight.Regular -> FontWeight.Normal
             MathFontWeight.Bold -> FontWeight.Bold
         }
-        val measuredStyle = hostStyle.copy(
-            color = Color.Unspecified,
+        val measuredStyle = measurementStyle.copy(
             fontSize = with(density) { request.fontSizePx.toSp() },
             fontWeight = requestedWeight,
-            lineHeight = TextUnit.Unspecified,
         )
         val layout = textMeasurer.measure(
             text = request.text,
