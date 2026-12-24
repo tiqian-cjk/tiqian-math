@@ -37,7 +37,27 @@ internal fun selectResponsiveLines(
     requestedAnchorWithinBlock: Float?,
     defaultContinuationIndentPx: Float,
 ): ResponsiveLinePlan {
-    val rangeWidths = ResponsiveRangeWidths(fragments, boundaries, maxWidthPx)
+    // With no interior break, placement alone determines fit and inherent overflow.
+    val rangeWidths = if (boundaries.size == 2) null else ResponsiveRangeWidths(fragments, boundaries, maxWidthPx)
+    val maximumIndent = if (requestedAnchorWithinBlock == null || rangeWidths == null) {
+        0f
+    } else {
+        maximumFeasibleResponsiveIndent(fragments, boundaries, rangeWidths, maxWidthPx)
+    }
+    if (rangeWidths == null || canSelectUnbrokenLine(boundaries, rangeWidths, maxWidthPx)) {
+        val tier = if (requestedAnchorWithinBlock == null) {
+            ResponsiveContinuationIndentTier.None
+        } else {
+            ResponsiveContinuationIndentTier.SemanticOperatorAnchor
+        }
+        return ResponsiveLinePlan(
+            lines = listOf(ResponsiveSelectedLine(fragments.indices, startingBoundary = null)),
+            indentTier = tier,
+            resolvedIndentPx = requestedAnchorWithinBlock ?: 0f,
+            maximumCommonFeasibleIndentPx = maximumIndent,
+        )
+    }
+
     fun selectAt(anchorPx: Float): ResponsiveFixedIndentSelection = selectResponsiveLinesAtIndent(
         fragments = fragments,
         boundaries = boundaries,
@@ -50,7 +70,6 @@ internal fun selectResponsiveLines(
     if (requestedAnchorWithinBlock == null) {
         return ResponsiveLinePlan(selectAt(0f).lines, ResponsiveContinuationIndentTier.None, 0f, 0f)
     }
-    val maximumIndent = maximumFeasibleResponsiveIndent(fragments, boundaries, rangeWidths, maxWidthPx)
     val semanticSelection = selectAt(requestedAnchorWithinBlock)
     // OverflowingContinuationFallsBackToDefaultIndent: when a selected operator continuation
     // cannot fit at any indent, a deep semantic anchor only wastes viewport on a line that is
@@ -88,6 +107,37 @@ internal fun selectResponsiveLines(
     )
 }
 
+/**
+ * A fitting, unbroken formula has zero cost. All continuation costs are non-negative, but
+ * the first equally good end wins. Preserve that tie rule when a free break (e.g. before a
+ * relation) can finish the first line with no raggedness, even after shrinking its glue.
+ */
+private fun canSelectUnbrokenLine(
+    boundaries: List<ResponsiveBoundary>,
+    widths: ResponsiveRangeWidths,
+    maxWidthPx: Float,
+): Boolean {
+    val last = boundaries.lastIndex
+    widths.forEachFrom(0, maxWidthPx, canSkipOverflow = { true }) { end, minimum, natural ->
+        if (end == last) return minimum <= maxWidthPx + GEOMETRY_EPSILON_PX && natural.isFinite()
+        if (responsiveBreakPenalty(boundaries[end]) == 0f &&
+            responsiveRaggedness(maxWidthPx, natural, RESPONSIVE_RAGGEDNESS_WEIGHT) == 0f
+        ) return false
+    }
+    return false
+}
+
+// The flat penalty makes any overflow a last resort. Excess grows monotonically with width,
+// so the same function also bounds the cost of every extension of an overwide ink span.
+private fun responsiveOverflowCost(width: Float, maxWidthPx: Float): Float =
+    RESPONSIVE_UNBREAKABLE_OVERFLOW_PENALTY + RESPONSIVE_OVERFLOW_EXCESS_WEIGHT * ((width - maxWidthPx) / maxWidthPx)
+
+private fun responsiveRaggedness(availableWidth: Float, naturalWidth: Float, weight: Float): Float {
+    if (availableWidth <= GEOMETRY_EPSILON_PX) return 0f
+    val ratio = (availableWidth - naturalWidth).coerceAtLeast(0f) / availableWidth
+    return ratio * ratio * weight
+}
+
 private fun selectResponsiveLinesAtIndent(
     fragments: List<MathInlineFragment>,
     boundaries: List<ResponsiveBoundary>,
@@ -110,11 +160,16 @@ private fun selectResponsiveLinesAtIndent(
             responsiveContinuationLineOffset(fragments[start], continuationAnchorWithinBlock)
         }
         val availableWidth = (maxWidthPx - lineOffset).coerceAtLeast(0f)
-        val lastEnd = rangeWidths.measureFrom(startBoundaryIndex, availableWidth)
         selectedMinimum[startBoundaryIndex] = rangeWidths.segmentMinimum(startBoundaryIndex)
-        for (endBoundaryIndex in startBoundaryIndex + 1..lastEnd) {
-            val end = boundaries[endBoundaryIndex].position
-            val minimumWidth = rangeWidths.minimum(endBoundaryIndex)
+        rangeWidths.forEachFrom(
+            startBoundaryIndex,
+            availableWidth,
+            // Once even the cheapest possible overflow cannot improve this start, later
+            // absorption candidates lose too. Equal costs retain the earlier end.
+            canSkipOverflow = { inkWidth ->
+                responsiveOverflowCost(inkWidth, maxWidthPx) >= costs[startBoundaryIndex]
+            },
+        ) { endBoundaryIndex, minimumWidth, naturalWidth ->
             val fits = minimumWidth <= availableWidth + GEOMETRY_EPSILON_PX
             val isSingleIndivisibleSegment = endBoundaryIndex == startBoundaryIndex + 1
             // OverflowLineAbsorbsLeadingDebris: when the candidate's final segment cannot fit at
@@ -125,33 +180,16 @@ private fun selectResponsiveLinesAtIndent(
             // overflows is still a legal absorption target even after a fitting-tail candidate.
             val finalSegmentOverflows = rangeWidths.segmentMinimum(endBoundaryIndex - 1) >
                 maxWidthPx + GEOMETRY_EPSILON_PX
-            if (!fits && !isSingleIndivisibleSegment && !finalSegmentOverflows) continue
+            if (!fits && !isSingleIndivisibleSegment && !finalSegmentOverflows) return@forEachFrom
 
-            val naturalWidth = rangeWidths.natural(endBoundaryIndex)
-            val isFinal = end == fragments.size
-            val slack = (availableWidth - naturalWidth).coerceAtLeast(0f)
-            val raggedness = if (availableWidth <= GEOMETRY_EPSILON_PX) {
-                0f
-            } else {
-                val ratio = slack / availableWidth
-                val weight = if (isFinal && start > 0) {
-                    RESPONSIVE_FINAL_LINE_RAGGEDNESS_WEIGHT
-                } else if (isFinal) {
-                    0f
-                } else {
-                    RESPONSIVE_RAGGEDNESS_WEIGHT
-                }
-                ratio * ratio * weight
+            val isFinal = endBoundaryIndex == boundaries.lastIndex
+            val weight = when {
+                !isFinal -> RESPONSIVE_RAGGEDNESS_WEIGHT
+                start > 0 -> RESPONSIVE_FINAL_LINE_RAGGEDNESS_WEIGHT
+                else -> 0f
             }
-            // The flat term makes any overflow a last resort; the excess term scales with how
-            // far past the viewport the line reaches, so an unavoidable overflow line absorbs
-            // only the debris it must and never swallows content that could stay readable.
-            val overflowCost = if (fits) {
-                0f
-            } else {
-                RESPONSIVE_UNBREAKABLE_OVERFLOW_PENALTY +
-                    RESPONSIVE_OVERFLOW_EXCESS_WEIGHT * ((minimumWidth - maxWidthPx) / maxWidthPx)
-            }
+            val raggedness = responsiveRaggedness(availableWidth, naturalWidth, weight)
+            val overflowCost = if (fits) 0f else responsiveOverflowCost(minimumWidth, maxWidthPx)
             val boundaryPenalty = if (isFinal) 0f else responsiveBreakPenalty(boundaries[endBoundaryIndex])
             val candidate = raggedness + overflowCost + boundaryPenalty + costs[endBoundaryIndex]
             if (candidate < costs[startBoundaryIndex]) {
@@ -215,6 +253,14 @@ internal data class ResponsiveBoundary(
     val fenceDepth: Int = 0,
 )
 
+/** A leading operator takes precedence over a preceding punctuation break at the same edge. */
+internal fun responsiveBreakKind(previous: MathInlineFragment, current: MathInlineFragment): MathBreakKind? =
+    when (current.atomClass) {
+        MathAtomClass.Relation -> MathBreakKind.RelationLeading
+        MathAtomClass.Binary -> MathBreakKind.BinaryOperatorLeading
+        else -> previous.breakAfter?.kind?.takeIf { it == MathBreakKind.PunctuationTrailing }
+    }
+
 internal fun responsiveBoundaries(fragments: List<MathInlineFragment>): List<ResponsiveBoundary> = buildList {
     add(ResponsiveBoundary(0, null))
     // Plain parentheses do not group in TeX, so their interior operators are top-level fragments.
@@ -230,11 +276,7 @@ internal fun responsiveBoundaries(fragments: List<MathInlineFragment>): List<Res
             MathAtomClass.Closing -> fenceDepth = (fenceDepth - 1).coerceAtLeast(0)
             else -> Unit
         }
-        val kind = when (current.atomClass) {
-            MathAtomClass.Relation -> MathBreakKind.RelationLeading
-            MathAtomClass.Binary -> MathBreakKind.BinaryOperatorLeading
-            else -> previous.breakAfter?.kind?.takeIf { it == MathBreakKind.PunctuationTrailing }
-        }
+        val kind = responsiveBreakKind(previous, current)
         if (kind != null) add(ResponsiveBoundary(position, kind, fenceDepth))
     }
     add(ResponsiveBoundary(fragments.size, null))

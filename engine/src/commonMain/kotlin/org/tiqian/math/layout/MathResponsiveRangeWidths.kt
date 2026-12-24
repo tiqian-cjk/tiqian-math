@@ -3,39 +3,43 @@ package org.tiqian.math.layout
 import org.tiqian.math.core.MathInlineFragment
 
 /**
- * The line selector consumes all ends for one start before moving to the next start. Retain
- * only that row and the minimum widths of indivisible segments shared across indent tiers.
+ * Stream the ends of a line in order, retaining only the widths of indivisible segments
+ * across starts and indent tiers. No candidate placements or pairwise width table are needed.
  */
 internal class ResponsiveRangeWidths(
     private val fragments: List<MathInlineFragment>,
     private val boundaries: List<ResponsiveBoundary>,
     maxWidthPx: Float,
 ) {
-    private val minimumWidths = FloatArray(boundaries.size)
-    private val naturalWidths = FloatArray(boundaries.size)
     private val segmentMinimums = FloatArray(boundaries.lastIndex) { start ->
-        // Disjoint adjacent ranges, so this pass visits each fragment just once.
-        measureRow(start, lastEnd = start + 1)
-        minimumWidths[start + 1]
+        // Adjacent ranges are disjoint. This pass visits each fragment once.
+        var width = 0f
+        measureRow(start, lastEnd = start + 1) { _, minimum, _ -> width = minimum }
+        width
     }
     private val lastOverflowEnd = segmentMinimums.indexOfLast { it > maxWidthPx + GEOMETRY_EPSILON_PX } + 1
 
     fun segmentMinimum(start: Int): Float = segmentMinimums[start]
 
-    /** Returns the last end measured. Only start + 1 through that end may be read until the next call. */
-    fun measureFrom(start: Int, availableWidth: Float): Int =
-        measureRow(start, boundaries.lastIndex, lastOverflowEnd, availableWidth + GEOMETRY_EPSILON_PX)
+    /** Only the selector knows when a lower bound on overflow already loses to a visited end. */
+    inline fun forEachFrom(
+        start: Int,
+        availableWidth: Float,
+        canSkipOverflow: (inkWidth: Float) -> Boolean = { false },
+        visit: (end: Int, minimum: Float, natural: Float) -> Unit,
+    ) = measureRow(
+        start, boundaries.lastIndex, lastOverflowEnd, availableWidth + GEOMETRY_EPSILON_PX,
+        canSkipOverflow, visit,
+    )
 
-    fun minimum(end: Int): Float = minimumWidths[end]
-
-    fun natural(end: Int): Float = naturalWidths[end]
-
-    private fun measureRow(
+    private inline fun measureRow(
         startBoundary: Int,
         lastEnd: Int,
         requiredEnd: Int = lastEnd,
         fitLimit: Float = Float.POSITIVE_INFINITY,
-    ): Int {
+        canSkipOverflow: (Float) -> Boolean = { false },
+        visit: (Int, Float, Float) -> Unit,
+    ) {
         var minX = 0f
         var naturalX = 0f
         var minInkLeft = 0f
@@ -67,15 +71,17 @@ internal class ResponsiveRangeWidths(
             if (fragmentIndex + 1 == boundaries[nextBoundary].position) {
                 // The range ending here zeroes this fragment's trailing glue, so record before
                 // adding it; the walk then continues for the longer ranges.
-                minimumWidths[nextBoundary] = visualWidth(minX, minInkLeft, minInkRight, hasInk)
-                naturalWidths[nextBoundary] = visualWidth(naturalX, naturalInkLeft, naturalInkRight, hasInk)
-                if (nextBoundary == lastEnd) return nextBoundary
-                // Negative kern can pull the logical advance back inside the viewport. Only the
-                // union of already painted ink is monotone, and a later overwide segment may
-                // still absorb this prefix. Round the bound like FloatArray stores on Kotlin/JS.
-                if (nextBoundary >= requiredEnd && hasInk) {
-                    val inkSpan = minInkRight - minOf(0f, minInkLeft)
-                    if (Float.fromBits(inkSpan.toBits()) > fitLimit) return nextBoundary
+                visit(
+                    nextBoundary,
+                    visualWidth(minX, minInkLeft, minInkRight, hasInk),
+                    visualWidth(naturalX, naturalInkLeft, naturalInkRight, hasInk),
+                )
+                if (nextBoundary == lastEnd) return
+                // A negative kern can pull the logical advance back inside the viewport.
+                // The span of already painted ink, however, can never shrink.
+                if (hasInk) {
+                    val bound = widthPx(minInkRight - minOf(0f, minInkLeft))
+                    if (bound > fitLimit && (nextBoundary >= requiredEnd || canSkipOverflow(bound))) return
                 }
                 nextBoundary += 1
             }
@@ -88,6 +94,10 @@ internal class ResponsiveRangeWidths(
     private fun visualWidth(x: Float, inkLeft: Float, inkRight: Float, hasInk: Boolean): Float {
         val left = if (hasInk) inkLeft else 0f
         val right = if (hasInk) inkRight else 0f
-        return maxOf(x, right) - minOf(0f, left)
+        return widthPx(maxOf(x, right) - minOf(0f, left))
     }
+
+    // Kotlin/JS arithmetic uses doubles. Match the single precision of the DP's FloatArrays
+    // at fit, tie and pruning decisions, including the ink lower bound.
+    private fun widthPx(value: Float): Float = Float.fromBits(value.toBits())
 }

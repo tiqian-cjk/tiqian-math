@@ -1,8 +1,8 @@
 package org.tiqian.math.layout
 
-import org.tiqian.math.core.DiagnosticCode
 import org.tiqian.math.core.MathAtomClass
 import org.tiqian.math.core.MathBrokenLayout
+import org.tiqian.math.core.MathBrokenLine
 import org.tiqian.math.core.MathContinuationAlignment
 import org.tiqian.math.core.MathDiagnostic
 import org.tiqian.math.core.MathFormulaLineMetrics
@@ -12,7 +12,6 @@ import org.tiqian.math.core.MathLineBreakPolicy
 import org.tiqian.math.core.MathResourceLimits
 import org.tiqian.math.core.SourceRange
 import org.tiqian.math.core.invalidResolvedDimensionDiagnostic
-import org.tiqian.math.core.mathResourceLimitDiagnostic
 
 internal data class ResponsiveDisplayBreakResolution(
     val layout: MathBrokenLayout,
@@ -77,16 +76,9 @@ internal fun resolveResponsiveDisplayBreak(
         )
     }
 
-    val boundaries = responsiveBoundaries(fragments)
-    val breakpointCount = boundaries.responsiveBreakpointCount()
-    if (breakpointCount > resourceLimits.maximumBreakpointCount) {
-        val diagnostic = mathResourceLimitDiagnostic(
-            code = DiagnosticCode.BreakpointCountLimitExceeded,
-            resource = "breakpointCount",
-            actual = breakpointCount,
-            limit = resourceLimits.maximumBreakpointCount,
-            range = fragments.first().sourceRange.cover(fragments.last().sourceRange),
-        )
+    breakpointLimitDiagnostic(
+        fragments, MathLineBreakPolicy.ResponsiveDisplayLeadingOperators, resourceLimits.maximumBreakpointCount,
+    )?.let { diagnostic ->
         return rejectedResponsiveResolution(
             fragments = fragments,
             lineMetrics = lineMetrics,
@@ -95,7 +87,13 @@ internal fun resolveResponsiveDisplayBreak(
             diagnostic = diagnostic,
         )
     }
-    val anchorRequest = responsiveContinuationAnchor(fragments)
+    val boundaries = responsiveBoundaries(fragments)
+    val anchorRequest = if (boundaries.size == 2) {
+        // A relation or binary operator after the first fragment would itself be a boundary.
+        ResponsiveAnchorRequest.None
+    } else {
+        responsiveContinuationAnchor(fragments)
+    }
     val alignment = anchorRequest.alignment
     val requestedAnchorWithinBlock = anchorRequest.anchorPx.coerceAtLeast(0f)
     val plan = selectResponsiveLines(
@@ -114,7 +112,7 @@ internal fun resolveResponsiveDisplayBreak(
     // operator as painted. Updated from the first line's resolved geometry below; shrink-only,
     // and clamped to the tier anchor, so every tier fit check stays valid.
     var paintedAnchorWithinBlock = continuationAnchorWithinBlock
-    val operatorAnchoredLines = selected.mapIndexed { lineIndex, line ->
+    val lines = selected.mapIndexedTo(ArrayList(selected.size)) { lineIndex, line ->
         val (range, startingBoundary) = line
         val relativeHorizontalOffset = if (lineIndex == 0 || startingBoundary.startsClause()) {
             0f
@@ -130,9 +128,7 @@ internal fun resolveResponsiveDisplayBreak(
             plan.indentTier == ResponsiveContinuationIndentTier.SemanticOperatorAnchor &&
             anchorRequest.anchorFragmentIndex in range
         ) {
-            val anchorPlacement = lineGeometry.placements.first {
-                it.fragmentIndex == anchorRequest.anchorFragmentIndex
-            }
+            val anchorPlacement = lineGeometry.placements[anchorRequest.anchorFragmentIndex - range.first]
             paintedAnchorWithinBlock = (
                 anchorPlacement.x +
                     fragments[anchorRequest.anchorFragmentIndex].box.inkBounds.left -
@@ -152,54 +148,16 @@ internal fun resolveResponsiveDisplayBreak(
         top = broken.baselineFromTop + broken.descent
         broken
     }
-    // ClauseContinuationRightAligned: a punctuation-trailing break starts a new clause, not an
-    // operator continuation, so the operator anchor is meaningless for it. The clause line
-    // right-aligns to the block right edge established by the first line and the operator-anchored
-    // lines (multline final-line convention); a clause wider than that edge stays flush left and
-    // defines the block width itself.
-    // PinnedClauseLikeTag: a clause line never right-aligns past the viewport — when the block
-    // scrolls, the replay anchors the clause there like the equation tag (framed fields
-    // included: the frame's horizontal rules run behind the pinned clause band).
-    val clauseRightEdgePx = operatorAnchoredLines
-        .filterIndexed { lineIndex, _ -> lineIndex == 0 || !selected[lineIndex].startingBoundary.startsClause() }
-        .maxOf { it.horizontalOffsetPx + it.width }
-        .coerceAtMost(maxWidthPx)
-    val relativeLines = operatorAnchoredLines.mapIndexed { lineIndex, line ->
-        if (lineIndex == 0 || !selected[lineIndex].startingBoundary.startsClause()) {
-            line
-        } else {
-            val clauseOffset = (clauseRightEdgePx - line.width).coerceAtLeast(0f)
-            line.copy(
-                horizontalOffsetPx = clauseOffset,
-                unbreakableOverflow = clauseOffset + line.width > maxWidthPx + GEOMETRY_EPSILON_PX,
-            )
-        }
-    }
-    val relativeBlockWidth = relativeLines.maxOfOrNull { it.horizontalOffsetPx + it.width } ?: 0f
-    val blockOrigin = ((maxWidthPx - relativeBlockWidth) / 2f).coerceAtLeast(0f)
-    val lines = relativeLines.map { line ->
-        line.copy(
-            horizontalOffsetPx = line.horizontalOffsetPx + blockOrigin,
-            unbreakableOverflow = line.horizontalOffsetPx + blockOrigin + line.width >
-                maxWidthPx + GEOMETRY_EPSILON_PX,
-        )
-    }
-    // PinnedClauseLikeTag is decided here, once, as layout truth: a fitting clause line pins to
-    // the viewport exactly when some sibling line cannot fit at any indent.
-    val bodyScrolls = lines.any { it.unbreakableOverflow }
-    val pinnedLines = lines.map { line ->
-        if (bodyScrolls && line.isClause && !line.unbreakableOverflow) line.copy(pinned = true) else line
-    }
-    val height = pinnedLines.lastOrNull()?.let { it.baselineFromTop + it.descent } ?: 0f
+    val blockOrigin = alignResponsiveLines(lines, maxWidthPx)
     return ResponsiveDisplayBreakResolution(
-        continuationFenceDepths = selected.drop(1).map { it.startingBoundary?.fenceDepth ?: 0 },
+        continuationFenceDepths = List(selected.lastIndex) { selected[it + 1].startingBoundary?.fenceDepth ?: 0 },
         layout = MathBrokenLayout(
-            lines = pinnedLines,
+            lines = lines,
             // Sub-epsilon float noise from block centering must not round up into a phantom
             // scrollable pixel: a block that fits reports exactly the viewport width or less.
-            width = (pinnedLines.maxOfOrNull { it.horizontalOffsetPx + it.width } ?: 0f)
+            width = lines.maxOf { it.horizontalOffsetPx + it.width }
                 .let { if (it <= maxWidthPx + GEOMETRY_EPSILON_PX) minOf(it, maxWidthPx) else it },
-            height = height,
+            height = top,
             policy = MathLineBreakPolicy.ResponsiveDisplayLeadingOperators,
             targetWidthPx = maxWidthPx,
             continuationAlignment = alignment,
@@ -212,6 +170,42 @@ internal fun resolveResponsiveDisplayBreak(
         resolvedIndentPx = continuationAnchorWithinBlock,
     )
 }
+
+/** Finish the private line list in place before publishing the immutable line values. */
+private fun alignResponsiveLines(lines: MutableList<MathBrokenLine>, maxWidthPx: Float): Float {
+    val hasClauses = lines.any { it.isClause }
+    if (hasClauses) {
+        // ClauseContinuationRightAligned: align punctuation continuations to the other lines'
+        // right edge, bounded by the viewport. Wider clauses stay flush left.
+        val rightEdge = lines.maxOf { if (it.isClause) 0f else it.horizontalOffsetPx + it.width }
+            .coerceAtMost(maxWidthPx)
+        for (index in lines.indices) {
+            val line = lines[index]
+            if (line.isClause) lines[index] = line.atOffset((rightEdge - line.width).coerceAtLeast(0f), maxWidthPx)
+        }
+    }
+    val width = lines.maxOf { it.horizontalOffsetPx + it.width }
+    val origin = ((maxWidthPx - width) / 2f).coerceAtLeast(0f)
+    if (origin > 0f) {
+        for (index in lines.indices) {
+            val line = lines[index]
+            lines[index] = line.atOffset(line.horizontalOffsetPx + origin, maxWidthPx)
+        }
+    }
+    // PinnedClauseLikeTag: fitting clauses pin to the viewport when a sibling must scroll.
+    if (hasClauses && lines.any { it.unbreakableOverflow }) {
+        for (index in lines.indices) {
+            val line = lines[index]
+            if (line.isClause && !line.unbreakableOverflow) lines[index] = line.copy(pinned = true)
+        }
+    }
+    return origin
+}
+
+private fun MathBrokenLine.atOffset(offset: Float, maxWidthPx: Float): MathBrokenLine = copy(
+    horizontalOffsetPx = offset,
+    unbreakableOverflow = offset + width > maxWidthPx + GEOMETRY_EPSILON_PX,
+)
 
 private fun rejectedResponsiveResolution(
     fragments: List<MathInlineFragment>,
@@ -261,7 +255,11 @@ private data class ResponsiveAnchorRequest(
     val alignment: MathContinuationAlignment,
     val anchorPx: Float,
     val anchorFragmentIndex: Int,
-)
+) {
+    companion object {
+        val None = ResponsiveAnchorRequest(MathContinuationAlignment.None, 0f, -1)
+    }
+}
 
 private fun responsiveContinuationAnchor(
     fragments: List<MathInlineFragment>,
@@ -292,7 +290,7 @@ private fun responsiveContinuationAnchor(
     if (binaryIndex > 0 && binaryAnchor >= 0f) {
         return ResponsiveAnchorRequest(MathContinuationAlignment.FirstBinaryOperator, binaryAnchor, binaryIndex)
     }
-    return ResponsiveAnchorRequest(MathContinuationAlignment.None, 0f, -1)
+    return ResponsiveAnchorRequest.None
 }
 
 // DisplayRowJot: TeX opens display rows up by \jot (3pt at 10pt) beyond the ink-driven metrics;

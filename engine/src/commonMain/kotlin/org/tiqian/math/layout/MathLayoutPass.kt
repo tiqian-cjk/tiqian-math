@@ -305,16 +305,8 @@ internal class MathLayoutPass(
             MathMode.Inline -> MathLineBreakPolicy.InlineTrailingOperators
             MathMode.Display -> MathLineBreakPolicy.ResponsiveDisplayLeadingOperators
         }
-        val internalBreakpointCount = mathBreakpointCount(fragments, breakPolicy)
-        if (internalBreakpointCount > resourceLimits.maximumBreakpointCount) {
-            diagnostics += mathResourceLimitDiagnostic(
-                code = DiagnosticCode.BreakpointCountLimitExceeded,
-                resource = "breakpointCount",
-                actual = internalBreakpointCount,
-                limit = resourceLimits.maximumBreakpointCount,
-                range = parsed.root.range,
-            )
-        }
+        breakpointLimitDiagnostic(fragments, breakPolicy, resourceLimits.maximumBreakpointCount, parsed.root.range)
+            ?.let { diagnostics += it }
         val lineMetrics = formulaLineMetrics(horizontal.laid.box, initialStyle)
         decision(
             "Os2TypographicMathLineExtents",

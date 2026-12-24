@@ -79,21 +79,64 @@ class ResponsiveDisplayBreakPenaltyTest {
         val widths = ResponsiveRangeWidths(fragments, responsiveBoundaries(fragments), maxWidthPx = 10f)
         // Even though the ink spans 12px after two fragments, a line ending at the 14px
         // atom can still absorb the preceding fragments. The last 2px atom cannot do so.
-        assertEquals(4, widths.measureFrom(0, availableWidth = 10f))
-        assertEquals(28f, widths.minimum(4))
+        val ends = mutableListOf<Int>()
+        widths.forEachFrom(0, availableWidth = 10f) { end, minimum, _ ->
+            ends += end
+            if (end == 4) assertEquals(28f, minimum)
+        }
+        assertEquals(listOf(1, 2, 3, 4), ends)
+    }
+
+    @Test
+    fun fittingFormulaRetainsAnEarlierZeroCostRelationBreak() {
+        // The second fragment backs up to x=7. Both the single line and the two exact-fit
+        // lines have zero cost. The original ascending end scan picks the relation break.
+        val fragments = listOf(
+            fragment(0, 10f, MathAtomClass.Ordinary),
+            fragment(1, 3f, MathAtomClass.Relation).copy(leadingKernPx = -3f),
+        )
+        val result = resolveResponsiveDisplayBreak(
+            fragments, lineMetrics, maxWidthPx = 10f, defaultContinuationIndentPx = 0f,
+            resourceLimits = MathResourceLimits.Default,
+        )
+        assertEquals(listOf(0, 1), result.layout.lines.map { it.fragments.first().fragmentIndex })
+        assertEquals(7f, result.resolvedIndentPx)
+        assertEquals(MathBreakKind.RelationLeading, result.layout.lines.last().breakKind)
+    }
+
+    @Test
+    fun wideViewportNeedsOnlyLinearWorkAndPreservesAnchorEvidence() {
+        val items = List(1024) { fragment(it, 10f, if (it == 0) MathAtomClass.Ordinary else MathAtomClass.Relation) }
+        val fragments = CountingFragments(items)
+        val result = resolveResponsiveDisplayBreak(
+            fragments, lineMetrics, maxWidthPx = 12_000f, defaultContinuationIndentPx = 20f,
+            resourceLimits = MathResourceLimits.Default,
+        )
+        assertEquals(items.size, result.layout.lines.single().fragments.size)
+        assertEquals(ResponsiveContinuationIndentTier.SemanticOperatorAnchor, result.indentTier)
+        assertEquals(10f, result.resolvedIndentPx)
+        assertEquals(11_990f, result.maximumCommonFeasibleIndentPx)
+        assertTrue(fragments.reads < 16 * items.size, "unexpected fragment reads: ${fragments.reads}")
+    }
+
+    @Test
+    fun aDistantOverwideTailDoesNotForceScanningEverySuffix() {
+        val items = List(1024) { fragment(it, if (it == 1023) 900f else 10f, MathAtomClass.Binary) }
+        val fragments = CountingFragments(items)
+        val result = resolveResponsiveDisplayBreak(
+            fragments, lineMetrics, maxWidthPx = 260f, defaultContinuationIndentPx = 0f,
+            resourceLimits = MathResourceLimits.Default,
+        )
+        assertEquals(items.size, result.layout.lines.sumOf { it.fragments.size })
+        assertEquals(1, result.layout.lines.count { it.unbreakableOverflow })
+        assertTrue(result.layout.lines.last().unbreakableOverflow)
+        assertTrue(fragments.reads < 160 * items.size, "unexpected fragment reads: ${fragments.reads}")
     }
 
     @Test
     fun narrowViewportDoesNotScanAllSuffixesOfADenseFormula() {
         val items = List(1024) { fragment(it, 10f, MathAtomClass.Binary) }
-        var reads = 0
-        val fragments = object : AbstractList<MathInlineFragment>() {
-            override val size get() = items.size
-            override fun get(index: Int): MathInlineFragment {
-                reads++
-                return items[index]
-            }
-        }
+        val fragments = CountingFragments(items)
         val result = resolveResponsiveDisplayBreak(
             fragments, lineMetrics, maxWidthPx = 260f, defaultContinuationIndentPx = 0f,
             resourceLimits = MathResourceLimits.Default,
@@ -102,7 +145,18 @@ class ResponsiveDisplayBreakPenaltyTest {
         assertTrue(result.layout.lines.none { it.unbreakableOverflow })
         // One row sees at most 26 fitting fragments and the first overflow. Allow ample
         // headroom for boundary discovery, the segment pass, anchor calculation and replay.
-        assertTrue(reads < 64 * items.size, "unexpected fragment reads: $reads")
+        assertTrue(fragments.reads < 64 * items.size, "unexpected fragment reads: ${fragments.reads}")
+    }
+
+    private class CountingFragments(private val items: List<MathInlineFragment>) : AbstractList<MathInlineFragment>() {
+        var reads = 0
+            private set
+        override val size get() = items.size
+
+        override fun get(index: Int): MathInlineFragment {
+            reads++
+            return items[index]
+        }
     }
 
     private fun fragment(

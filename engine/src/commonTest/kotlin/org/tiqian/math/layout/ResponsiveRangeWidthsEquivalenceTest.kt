@@ -30,15 +30,17 @@ class ResponsiveRangeWidthsEquivalenceTest {
             val boundaries = responsiveBoundaries(fragments)
             val widths = ResponsiveRangeWidths(fragments, boundaries, Float.POSITIVE_INFINITY)
             for (start in 0 until boundaries.lastIndex) {
-                assertEquals(boundaries.lastIndex, widths.measureFrom(start, Float.POSITIVE_INFINITY))
-                assertEquals(widths.minimum(start + 1), widths.segmentMinimum(start))
-                for (end in start + 1..boundaries.lastIndex) {
+                var visited = start
+                widths.forEachFrom(start, Float.POSITIVE_INFINITY) { end, measuredMin, measuredNatural ->
+                    assertEquals(++visited, end)
+                    if (end == start + 1) assertEquals(measuredMin, widths.segmentMinimum(start))
                     val range = boundaries[start].position..(boundaries[end].position - 1)
                     val minimum = geometry(fragments, range, internalGlue(fragments, range) { it.minimumPx })
                     val natural = geometry(fragments, range, internalGlue(fragments, range) { it.naturalPx })
-                    assertNear(minimum.visualWidth, widths.minimum(end), fragments, range, "minimum")
-                    assertNear(natural.visualWidth, widths.natural(end), fragments, range, "natural")
+                    assertNear(minimum.visualWidth, measuredMin, fragments, range, "minimum")
+                    assertNear(natural.visualWidth, measuredNatural, fragments, range, "natural")
                 }
+                assertEquals(boundaries.lastIndex, visited)
             }
         }
     }
@@ -54,15 +56,14 @@ class ResponsiveRangeWidthsEquivalenceTest {
             val full = ResponsiveRangeWidths(fragments, boundaries, viewport)
             val bounded = ResponsiveRangeWidths(fragments, boundaries, viewport)
             for (start in boundaries.lastIndex - 1 downTo 0) {
-                full.measureFrom(start, Float.POSITIVE_INFINITY)
-                val lastEnd = bounded.measureFrom(start, available)
-                assertTrue(lastEnd > start)
-                for (end in start + 1..boundaries.lastIndex) {
-                    if (end <= lastEnd) {
-                        assertEquals(full.minimum(end), bounded.minimum(end))
-                        assertEquals(full.natural(end), bounded.natural(end))
+                val ends = mutableMapOf<Int, Pair<Float, Float>>()
+                bounded.forEachFrom(start, available) { end, minimum, natural -> ends[end] = minimum to natural }
+                assertTrue(start + 1 in ends)
+                full.forEachFrom(start, Float.POSITIVE_INFINITY) { end, minimum, natural ->
+                    if (end in ends) {
+                        assertEquals(minimum to natural, ends[end])
                     } else {
-                        assertTrue(full.minimum(end) > available + GEOMETRY_EPSILON_PX)
+                        assertTrue(minimum > available + GEOMETRY_EPSILON_PX)
                         assertTrue(full.segmentMinimum(end - 1) <= viewport + GEOMETRY_EPSILON_PX)
                     }
                 }

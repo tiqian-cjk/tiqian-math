@@ -8,6 +8,7 @@ import org.tiqian.math.core.MathInlineFragment
 import org.tiqian.math.core.MathLayoutResult
 import org.tiqian.math.core.MathLineAdjustmentMode
 import org.tiqian.math.core.MathLineBreakPolicy
+import org.tiqian.math.core.SourceRange
 import org.tiqian.math.core.mathResourceLimitDiagnostic
 
 /**
@@ -22,17 +23,9 @@ fun MathLayoutResult.breakIntoLines(
     maxWidthPx: Float,
     adjustmentMode: MathLineAdjustmentMode = MathLineAdjustmentMode.Fit,
 ): MathBrokenLayout {
-    val breakpointCount = mathBreakpointCount(fragments, MathLineBreakPolicy.InlineTrailingOperators)
-    if (breakpointCount <= resourceLimits.maximumBreakpointCount) {
-        return breakMathFragments(fragments, lineMetrics, maxWidthPx, adjustmentMode)
-    }
-    val diagnostic = mathResourceLimitDiagnostic(
-        code = DiagnosticCode.BreakpointCountLimitExceeded,
-        resource = "breakpointCount",
-        actual = breakpointCount,
-        limit = resourceLimits.maximumBreakpointCount,
-        range = fragments.first().sourceRange.cover(fragments.last().sourceRange),
-    )
+    val diagnostic = breakpointLimitDiagnostic(
+        fragments, MathLineBreakPolicy.InlineTrailingOperators, resourceLimits.maximumBreakpointCount,
+    ) ?: return breakMathFragments(fragments, lineMetrics, maxWidthPx, adjustmentMode)
     return resourceRejectedUnbrokenLayout(
         fragments = fragments,
         lineMetrics = lineMetrics,
@@ -74,19 +67,31 @@ internal fun mathBreakpointCount(
     fragments: List<MathInlineFragment>,
     policy: MathLineBreakPolicy,
 ): Int = when (policy) {
-    MathLineBreakPolicy.InlineTrailingOperators -> fragments.internalBreakpointCount { it.breakAfter != null }
-    MathLineBreakPolicy.ResponsiveDisplayLeadingOperators -> responsiveBoundaries(fragments).responsiveBreakpointCount()
+    MathLineBreakPolicy.InlineTrailingOperators -> (0 until fragments.lastIndex).count {
+        fragments[it].breakAfter != null
+    }
+    MathLineBreakPolicy.ResponsiveDisplayLeadingOperators -> (1 until fragments.size).count {
+        responsiveBreakKind(fragments[it - 1], fragments[it]) != null
+    }
 }
 
-internal fun List<ResponsiveBoundary>.responsiveBreakpointCount(): Int = internalBreakpointCount { it.kind != null }
-
-/** Counts legal internal boundaries while excluding a terminal marker in the last slot. */
-internal inline fun <T> List<T>.internalBreakpointCount(isBreakpoint: (T) -> Boolean): Int {
-    var count = 0
-    for (index in 0 until lastIndex) {
-        if (isBreakpoint(this[index])) count += 1
-    }
-    return count
+/** At most one break per adjacent pair. Count exactly only when the limit could be exceeded. */
+internal fun breakpointLimitDiagnostic(
+    fragments: List<MathInlineFragment>,
+    policy: MathLineBreakPolicy,
+    limit: Int,
+    range: SourceRange? = null,
+): MathDiagnostic? {
+    if (fragments.lastIndex <= limit) return null
+    val count = mathBreakpointCount(fragments, policy)
+    if (count <= limit) return null
+    return mathResourceLimitDiagnostic(
+        code = DiagnosticCode.BreakpointCountLimitExceeded,
+        resource = "breakpointCount",
+        actual = count,
+        limit = limit,
+        range = range ?: fragments.first().sourceRange.cover(fragments.last().sourceRange),
+    )
 }
 
 private fun breakMathFragments(
