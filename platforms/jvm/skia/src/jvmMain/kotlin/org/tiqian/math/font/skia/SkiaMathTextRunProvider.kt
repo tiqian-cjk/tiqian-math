@@ -69,12 +69,14 @@ class SkiaMathTextRunProvider private constructor(
                 val ids = collector.ids.toShortArray()
                 val widths = font.getWidths(ids)
                 val fallbackBounds = font.getBounds(ids)
-                val clusterBoundaries = (collector.clusters + request.text.length).distinct().sorted()
+                val clusterBoundaries = collector.clusters.toCollection(hashSetOf(request.text.length)).sorted()
                 val glyphs = ids.indices.map { index ->
                     val bounds = font.getPath(ids[index])?.use { if (it.isEmpty) null else it.computeTightBounds() }
                         ?: fallbackBounds[index]
                     val cluster = collector.clusters[index]
-                    val nextCluster = clusterBoundaries.firstOrNull { it > cluster } ?: request.text.length
+                    val nextCluster = clusterBoundaries.getOrElse(clusterBoundaries.binarySearch(cluster) + 1) {
+                        request.text.length
+                    }
                     val clusterRange = SourceRange(cluster, nextCluster)
                     val sourceRange = SourceRange(
                         request.sourceRange.start + cluster,

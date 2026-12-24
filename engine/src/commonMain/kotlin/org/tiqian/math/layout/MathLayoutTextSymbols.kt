@@ -339,15 +339,11 @@ internal fun MathLayoutPass.layoutTextSegments(
                 segment.range,
             )
         }
-        val clusterBoundaries = (run.glyphs.map { it.textCluster } + segment.text.length)
-            .distinct()
-            .sorted()
+        val clusterBoundaries = if (segment.text.length == segment.range.length) {
+            run.glyphs.mapTo(hashSetOf(segment.text.length)) { it.textCluster }.sorted()
+        } else null
         run.glyphs.forEach { glyph ->
-            val sourceRange = textClusterSourceRange(
-                segment,
-                glyph.textCluster,
-                clusterBoundaries.firstOrNull { it > glyph.textCluster },
-            )
+            val sourceRange = segment.textClusterSourceRange(glyph.textCluster, clusterBoundaries)
             placements += MathGlyphPlacement(
                 glyphId = glyph.glyphId,
                 x = x + glyph.x,
@@ -463,15 +459,15 @@ private fun MathLayoutPass.validateHostTextRun(
     return null
 }
 
-private fun MathLayoutPass.textClusterSourceRange(
-    segment: MathTextSegment,
+private fun MathTextSegment.textClusterSourceRange(
     cluster: Int,
-    nextCluster: Int?,
+    boundaries: List<Int>?,
 ): SourceRange {
-    if (segment.text.length != segment.range.length) return segment.range
-    val start = (segment.range.start + cluster).coerceIn(segment.range.start, segment.range.endExclusive)
-    val end = (segment.range.start + (nextCluster ?: segment.text.length))
-        .coerceIn(start, segment.range.endExclusive)
+    if (boundaries == null) return range
+    // Every cluster occurs exactly once in the sorted boundaries, regardless of glyph order.
+    val nextCluster = boundaries.getOrElse(boundaries.binarySearch(cluster) + 1) { text.length }
+    val start = (range.start + cluster).coerceIn(range.start, range.endExclusive)
+    val end = (range.start + nextCluster).coerceIn(start, range.endExclusive)
     return SourceRange(start, end)
 }
 

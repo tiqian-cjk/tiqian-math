@@ -6,6 +6,7 @@ import org.tiqian.math.core.MathFontWeight
 import org.tiqian.math.core.MathStyle
 import org.tiqian.math.core.MathStyleLevel
 import org.tiqian.math.core.SourceRange
+import org.tiqian.math.core.unicodeScalarString
 import org.tiqian.math.font.opentype.OpenTypeMathFont
 
 /** Platform font adapter. Layout consumes only immutable, replayable evidence. */
@@ -65,7 +66,42 @@ interface MathFontFace {
     fun resolveSymbols(
         requests: List<MathSymbolGlyphRequest>,
         fontSizePx: Float,
-    ): ResolvedMathSymbolRun
+    ): ResolvedMathSymbolRun {
+        require(requests.isNotEmpty()) { "a symbol run must not be empty" }
+        val first = requests.first()
+        require(requests.all { it.style == first.style }) { "one shaping run cannot mix math styles" }
+        require(requests.all { it.family == first.family && it.alphabet == first.alphabet }) {
+            "one shaping run cannot mix math families or alphabets"
+        }
+
+        val scalars = ArrayList<Int>(requests.size)
+        val supported = ArrayList<Boolean>(requests.size)
+        // Index the exact UTF-16 text sent to the backend. Both halves of a surrogate pair
+        // belong to the same request, and shaping may reorder or repeat clusters.
+        val rangesByOffset = ArrayList<SourceRange>(requests.size)
+        val text = buildString(requests.size) {
+            for (request in requests) {
+                val selection = request.resolveBackendScalar()
+                val symbol = unicodeScalarString(selection.scalar)
+                append(symbol)
+                scalars.add(selection.scalar)
+                supported.add(selection.supported)
+                repeat(symbol.length) { rangesByOffset.add(request.sourceRange) }
+            }
+        }
+        val lastRange = rangesByOffset.last()
+        val coveredRange = SourceRange(first.sourceRange.start, lastRange.endExclusive)
+        val run = shape(text, fontSizePx, first.style, coveredRange)
+        return ResolvedMathSymbolRun(
+            run = run,
+            backendScalars = scalars,
+            supported = supported,
+            glyphSourceRanges = run.glyphs.map { glyph ->
+                // Preserve the adapters' last-request fallback for out-of-range clusters.
+                rangesByOffset.getOrElse(glyph.textCluster) { lastRange }
+            },
+        )
+    }
 
     fun shape(
         text: String,

@@ -31,7 +31,6 @@ import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.MeasuredOutlineConstructionRun
 import org.tiqian.math.font.ResolvedMathOperator
 import org.tiqian.math.font.ResolvedMathSymbol
-import org.tiqian.math.font.ResolvedMathSymbolRun
 import org.tiqian.math.font.opentype.OpenTypeMathFont
 import org.tiqian.math.font.resolveBackendScalar
 import org.tiqian.math.layout.MathConstructionPaintIndex
@@ -158,42 +157,6 @@ class SkiaMathFontFace(
                 fontSizePx,
                 request.sourceRange,
             ).glyphs.singleOrNull()?.glyphId,
-        )
-    }
-
-    override fun resolveSymbols(
-        requests: List<MathSymbolGlyphRequest>,
-        fontSizePx: Float,
-    ): ResolvedMathSymbolRun {
-        require(requests.isNotEmpty()) { "a symbol run must not be empty" }
-        require(requests.all { it.style == requests.first().style }) {
-            "one shaping run cannot mix math styles"
-        }
-        require(requests.all {
-            it.family == requests.first().family && it.alphabet == requests.first().alphabet
-        }) {
-            "one shaping run cannot mix math families or alphabets"
-        }
-        val selections = requests.map { it.resolveBackendScalar() }
-        val spans = buildList {
-            var utf16Offset = 0
-            selections.zip(requests).forEach { (selection, request) ->
-                val backendText = unicodeScalarString(selection.scalar)
-                add(BackendTextSpan(utf16Offset, utf16Offset + backendText.length, request.sourceRange))
-                utf16Offset += backendText.length
-            }
-        }
-        val backendText = selections.joinToString("") { unicodeScalarString(it.scalar) }
-        val run = shape(backendText, fontSizePx, requests.first().style, requests.coveredRange())
-        val sourceRanges = run.glyphs.map { glyph ->
-            spans.firstOrNull { glyph.textCluster in it.startUtf16 until it.endUtf16 }?.sourceRange
-                ?: spans.last().sourceRange
-        }
-        return ResolvedMathSymbolRun(
-            run = run,
-            backendScalars = selections.map { it.scalar },
-            supported = selections.map { it.supported },
-            glyphSourceRanges = sourceRanges,
         )
     }
 
@@ -562,15 +525,6 @@ class SkiaMathFontFace(
 
         override fun commitLine() = Unit
     }
-
-    private data class BackendTextSpan(
-        val startUtf16: Int,
-        val endUtf16: Int,
-        val sourceRange: SourceRange,
-    )
-
-    private fun List<MathSymbolGlyphRequest>.coveredRange(): SourceRange =
-        SourceRange(first().sourceRange.start, last().sourceRange.endExclusive)
 }
 
 internal data class SkiaMathMeasurementCacheStats(

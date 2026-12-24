@@ -28,7 +28,6 @@ import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.MeasuredOutlineConstructionRun
 import org.tiqian.math.font.ResolvedMathOperator
 import org.tiqian.math.font.ResolvedMathSymbol
-import org.tiqian.math.font.ResolvedMathSymbolRun
 import org.tiqian.math.font.opentype.OpenTypeGlyphReplayFont
 import org.tiqian.math.font.opentype.OpenTypeMathFont
 import org.tiqian.math.font.opentype.OpenTypeMathReader
@@ -104,41 +103,6 @@ class AndroidMathFontFace private constructor(
                 fontSizePx,
                 request.sourceRange,
             ).glyphs.singleOrNull()?.glyphId,
-        )
-    }
-
-    override fun resolveSymbols(
-        requests: List<MathSymbolGlyphRequest>,
-        fontSizePx: Float,
-    ): ResolvedMathSymbolRun {
-        require(requests.isNotEmpty()) { "a symbol run must not be empty" }
-        require(requests.all { it.style == requests.first().style }) {
-            "one shaping run cannot mix math styles"
-        }
-        require(requests.all {
-            it.family == requests.first().family && it.alphabet == requests.first().alphabet
-        }) {
-            "one shaping run cannot mix math families or alphabets"
-        }
-        val selections = requests.map { it.resolveBackendScalar() }
-        val spans = buildList {
-            var offset = 0
-            selections.zip(requests).forEach { (selection, request) ->
-                val backendText = unicodeScalarString(selection.scalar)
-                add(BackendSpan(offset, offset + backendText.length, request.sourceRange))
-                offset += backendText.length
-            }
-        }
-        val text = selections.joinToString("") { unicodeScalarString(it.scalar) }
-        val run = shape(text, fontSizePx, requests.first().style, requests.coveredRange())
-        return ResolvedMathSymbolRun(
-            run = run,
-            backendScalars = selections.map { it.scalar },
-            supported = selections.map { it.supported },
-            glyphSourceRanges = run.glyphs.map { glyph ->
-                spans.firstOrNull { glyph.textCluster in it.startUtf16 until it.endUtf16 }?.range
-                    ?: spans.last().range
-            },
         )
     }
 
@@ -407,15 +371,6 @@ internal fun MathStyle.nativeStyleLevel(): Int = when (level) {
     MathStyleLevel.Script -> 1
     MathStyleLevel.ScriptScript -> 2
 }
-
-private fun List<MathSymbolGlyphRequest>.coveredRange(): SourceRange =
-    SourceRange(first().sourceRange.start, last().sourceRange.endExclusive)
-
-private data class BackendSpan(
-    val startUtf16: Int,
-    val endUtf16: Int,
-    val range: SourceRange,
-)
 
 internal class NativeGlyphPathCache(private val maximumEntries: Int) {
     private val paths = object : LinkedHashMap<GlyphPathKey, Path>(16, 0.75f, true) {

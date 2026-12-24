@@ -96,6 +96,48 @@ class MathTextAccentDecorationTest {
     }
 
     @Test
+    fun hostGlyphsUseTheNextDistinctUtf16BoundaryInLogicalOrder() {
+        conformanceBackend.openLeteFace().use { face ->
+            conformanceBackend.openSingleFaceTextProvider(
+                MathFaceId("host-cluster-fixture"), conformanceBackend.loadLeteBytes(),
+            ).use { delegate ->
+                val request = MathTextRunRequest(
+                    text = "rank",
+                    sourceRange = SourceRange(6, 10),
+                    fontSizePx = 24f,
+                    requestedWeight = MathFontWeight.Regular,
+                    origin = MathTextOrigin.TextCommand,
+                )
+                val run = assertIs<MathTextRunProviderResult.Ready>(delegate.shapeTextAtom(request)).run
+                assertEquals(
+                    request.text.indices.map { SourceRange(it, it + 1) },
+                    run.glyphs.map { checkNotNull(it.hostTextDecision).clusterRangeUtf16 },
+                )
+
+                // A host may return multiple glyphs per cluster and in visual order.
+                val reordered = MathTextRunProvider {
+                    val glyphs = listOf(run.glyphs[2], run.glyphs[0], run.glyphs[2])
+                    MathTextRunProviderResult.Ready(run.copy(glyphs = glyphs))
+                }
+                val source = "\\text{rank}"
+                val result = MathLayoutEngine(face, textRunProvider = reordered).layout(source)
+                assertTrue(result.diagnostics.isEmpty(), result.diagnostics.toString())
+                val expected = listOf(SourceRange(8, 10), SourceRange(6, 8), SourceRange(8, 10))
+                assertEquals(expected, result.box.glyphs.map { it.sourceRange })
+                assertEquals(expected, result.box.glyphs.map { checkNotNull(it.hostTextDecision).sourceRange })
+
+                val invalid = MathTextRunProvider {
+                    val glyph = run.glyphs.first().copy(textCluster = request.text.length)
+                    MathTextRunProviderResult.Ready(run.copy(glyphs = listOf(glyph)))
+                }
+                val rejected = MathLayoutEngine(face, textRunProvider = invalid).layout(source)
+                assertTrue(rejected.diagnostics.any { it.code == DiagnosticCode.InvalidHostTextRunEvidence })
+                assertTrue(rejected.box.glyphs.isEmpty())
+            }
+        }
+    }
+
+    @Test
     fun embeddedTextIsOneTextShapingDomainAndPreservesSpaceAdvanceInAllStyles() = withFaces { label, face ->
         conformanceBackend.openSingleFaceTextProvider(
             MathFaceId("test-explicit-host-text"),
