@@ -11,55 +11,53 @@ import kotlin.math.max
 
 internal fun MathLayoutPass.layoutText(node: MathText, style: MathStyle): LaidNode {
     val box = layoutTextSegments(node.segments, style, node.range, node.origin)
-    val text = node.text
     val isClauseSeparator = node.isCjkClauseSeparator
-    decision(
-        "TeXEmbeddedText",
-        node.range,
-        "commandRange" to node.commandRange,
-        "contentRange" to node.contentRange,
-        "text" to text,
-        "origin" to node.origin,
-        "segmentCount" to node.segments.size,
-        "segmentRequestedWeights" to node.segments.joinToString(",") {
+    decisionLog.record("TeXEmbeddedText", node.range, capacity = 29) {
+        val text = node.text
+        putDetail("commandRange", node.commandRange)
+        putDetail("contentRange", node.contentRange)
+        putDetail("text", text)
+        putDetail("origin", node.origin)
+        putDetail("segmentCount", node.segments.size)
+        putDetail("segmentRequestedWeights", node.segments.joinToString(",") {
             (it.requestedWeight ?: glyphSource.requestedWeight).toString()
-        },
-        "spaceCount" to text.count { it.isWhitespace() || it == '\u00A0' },
-        "style" to style,
-        "fontSizePx" to fontSize(style),
-        "shaping" to "TextRunNotMathNoadSequence",
-        "measurementPaintSource" to if (box.hostTextRuns.isEmpty()) {
+        })
+        putDetail("spaceCount", text.count { it.isWhitespace() || it == '\u00A0' })
+        putDetail("style", style)
+        putDetail("fontSizePx", fontSize(style))
+        putDetail("shaping", "TextRunNotMathNoadSequence")
+        putDetail("measurementPaintSource", if (box.hostTextRuns.isEmpty()) {
             "HostGlyphTextRunProvider"
         } else {
             "HostOpaqueTextBoxReplay"
-        },
-        "textLocale" to textLocale,
-        "faceIds" to box.glyphs.distinctLabels { it.faceId },
-        "requestedWeights" to box.glyphs.distinctLabels { it.requestedWeight },
-        "resolvedWeights" to box.glyphs.distinctLabels { it.resolvedWeight },
-        "mathFallbackReasons" to box.glyphs.distinctLabels { it.fallbackReason },
-        "hostRoles" to box.glyphs.distinctLabels { it.hostTextDecision?.hostRole },
-        "hostFontKeys" to box.glyphs.distinctLabels { it.hostTextDecision?.fontKey },
-        "hostSelectionReasons" to box.glyphs.distinctLabels { it.hostTextDecision?.selectionReason },
-        "hostSubstitutionReasons" to box.glyphs.distinctLabels { it.hostTextDecision?.substitutionReason },
-        "hostCapabilityIssues" to box.glyphs.distinctLabels { it.hostTextDecision?.capabilityIssue?.code },
-        "hostTextBoxIds" to box.hostTextRuns.joinToString(",") { it.runId.value },
-        "baselinePolicy" to if (box.hostTextRuns.isEmpty()) {
+        })
+        putDetail("textLocale", textLocale)
+        putDetail("faceIds", box.glyphs.distinctLabels { it.faceId })
+        putDetail("requestedWeights", box.glyphs.distinctLabels { it.requestedWeight })
+        putDetail("resolvedWeights", box.glyphs.distinctLabels { it.resolvedWeight })
+        putDetail("mathFallbackReasons", box.glyphs.distinctLabels { it.fallbackReason })
+        putDetail("hostRoles", box.glyphs.distinctLabels { it.hostTextDecision?.hostRole })
+        putDetail("hostFontKeys", box.glyphs.distinctLabels { it.hostTextDecision?.fontKey })
+        putDetail("hostSelectionReasons", box.glyphs.distinctLabels { it.hostTextDecision?.selectionReason })
+        putDetail("hostSubstitutionReasons", box.glyphs.distinctLabels { it.hostTextDecision?.substitutionReason })
+        putDetail("hostCapabilityIssues", box.glyphs.distinctLabels { it.hostTextDecision?.capabilityIssue?.code })
+        putDetail("hostTextBoxIds", box.hostTextRuns.joinToString(",") { it.runId.value })
+        putDetail("baselinePolicy", if (box.hostTextRuns.isEmpty()) {
             "HostRunBaselineWithPerGlyphShapingOffsets"
         } else {
             "HostTextBoxBaseline"
-        },
-        "glyphBaselineOffsetsPx" to box.glyphs.joinToString(",") { it.baselineY.toString() },
-        "logicalAscentPx" to box.ascent,
-        "logicalDescentPx" to box.descent,
-        "inkTopPx" to box.inkBounds.top,
-        "inkBottomPx" to box.inkBounds.bottom,
-        "atomClassPolicy" to if (isClauseSeparator) {
+        })
+        putDetail("glyphBaselineOffsetsPx", box.glyphs.joinToString(",") { it.baselineY.toString() })
+        putDetail("logicalAscentPx", box.ascent)
+        putDetail("logicalDescentPx", box.descent)
+        putDetail("inkTopPx", box.inkBounds.top)
+        putDetail("inkBottomPx", box.inkBounds.bottom)
+        putDetail("atomClassPolicy", if (isClauseSeparator) {
             "CjkClauseSeparatorPunctuationAtom"
         } else {
             "HostTextOrdinaryAtom"
-        },
-    )
+        })
+    }
     return LaidNode(
         node = node,
         box = box,
@@ -197,27 +195,22 @@ internal fun MathLayoutPass.layoutTextSegments(
         }
         x += run.width
     }
-    val geometry = geometryExtents(
+    // Host runs already own their logical metrics. Only operator names (no host origin)
+    // need a TeX clean box measured from mathematical glyph outlines.
+    val hostMetrics = if (origin == null) null else MathTeXCleanBoxMetrics(
+        ascent = hostLogicalAscent,
+        descent = hostLogicalDescent,
+        policy = MathTeXCleanBoxPolicy.CompletedLayoutBox,
+        evidence = setOf(MathTeXCleanBoxEvidence.HostTextRunMetrics),
+    )
+    return geometryExtents(
         width = x,
         glyphs = placements,
         rules = emptyList(),
         range = range,
         hostTextRuns = hostTextRuns,
+        completedMetrics = hostMetrics,
     )
-    return if (origin == null) {
-        geometry
-    } else {
-        geometry.copy(
-            ascent = hostLogicalAscent,
-            descent = hostLogicalDescent,
-            texCleanBoxMetrics = MathTeXCleanBoxMetrics(
-                ascent = hostLogicalAscent,
-                descent = hostLogicalDescent,
-                policy = MathTeXCleanBoxPolicy.CompletedLayoutBox,
-                evidence = setOf(MathTeXCleanBoxEvidence.HostTextRunMetrics),
-            ),
-        )
-    }
 }
 
 private fun MathLayoutPass.validateHostTextBox(
