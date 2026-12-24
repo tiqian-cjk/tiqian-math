@@ -207,12 +207,14 @@ internal fun rememberResolvedFormulaCapability(
     val resolvedFace = remember(familyFace, requestedWeight) {
         familyFace.selectWeight(requestedWeight)
     }
-    val defaultCapabilityEngine = remember(resolvedFace, resolvedTextRunProvider) {
+    val capabilityEngine = capabilityEngineOverride ?: remember(resolvedFace, resolvedTextRunProvider) {
         platformFormulaCapabilityEngine(resolvedFace, resolvedTextRunProvider)
     }
-    val capabilityEngine = capabilityEngineOverride ?: defaultCapabilityEngine
+    val prepared = remember(source, capabilityEngine) {
+        tiqianMathTraceSection("TiqianMath.prepare") { capabilityEngine.prepare(source) }
+    }
     val capability = remember(
-        source,
+        prepared,
         mode,
         resolvedFontSizePx,
         nullDelimiterSpacePx,
@@ -223,11 +225,9 @@ internal fun rememberResolvedFormulaCapability(
         textLocale,
         displayWidthPx,
         softWrapDisplay,
-        capabilityEngine,
     ) {
         tiqianMathTraceSection("TiqianMath.evaluate") {
-            capabilityEngine.evaluate(
-                source,
+            prepared.evaluate(
                 MathLayoutOptions(
                     mode = mode,
                     fontSizePx = resolvedFontSizePx,

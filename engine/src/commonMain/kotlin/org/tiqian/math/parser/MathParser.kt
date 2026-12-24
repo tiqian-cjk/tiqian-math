@@ -57,6 +57,33 @@ class MathParser(
     }
 }
 
+/** Enforce the engine's source and AST budgets even when a host supplies its own parser. */
+internal fun MathFormulaParser.parseForLayout(source: String, resourceLimits: MathResourceLimits): MathParseResult {
+    if (source.length > resourceLimits.maximumSourceLength) {
+        return MathParseResult(
+            source = source,
+            root = MathList(emptyList(), SourceRange.Empty),
+            diagnostics = listOf(
+                mathResourceLimitDiagnostic(
+                    code = DiagnosticCode.SourceLengthLimitExceeded,
+                    resource = "sourceLength",
+                    actual = source.length,
+                    limit = resourceLimits.maximumSourceLength,
+                    range = SourceRange(0, source.length),
+                ),
+            ),
+        )
+    }
+    val parsed = parse(source, resourceLimits)
+    // The built-in parser is final and has already inspected this tree with the same limits.
+    if (this is MathParser) return parsed
+    val violation = inspectMathAstResources(parsed.root, resourceLimits) ?: return parsed
+    return parsed.copy(
+        root = MathList(emptyList(), SourceRange.Empty),
+        diagnostics = (parsed.diagnostics + violation).distinct(),
+    )
+}
+
 private fun rejectedParseResult(
     source: String,
     diagnostics: List<MathDiagnostic>,
