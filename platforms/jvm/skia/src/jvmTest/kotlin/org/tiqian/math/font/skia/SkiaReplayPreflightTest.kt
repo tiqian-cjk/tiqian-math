@@ -13,6 +13,7 @@ import org.tiqian.math.layout.MathFormulaCapabilityClassifier
 import org.tiqian.math.layout.MathLayoutEngine
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class SkiaReplayPreflightTest {
@@ -105,6 +106,39 @@ class SkiaReplayPreflightTest {
             val diagnostic = SkiaMathFormulaRenderPreflight(CountingFace(face)).inspect(layout).single()
             assertEquals(DiagnosticCode.MissingConstructionOutlineEvidence, diagnostic.code)
             assertEquals(group.sourceRange, diagnostic.range)
+        }
+    }
+
+    @Test
+    fun combinedCatalogReadsEachProviderOncePerQueryAndObservesChanges() {
+        SkiaMathFontFace(LeteSansMath.load()).use { face ->
+            class Provider(val candidate: SkiaReplayFace) : SkiaReplayCatalog by face {
+                var ownsFace = false
+                var reads = 0
+                override fun replayFace(faceId: MathFaceId): SkiaReplayFace? {
+                    reads++
+                    return candidate.takeIf { ownsFace && faceId == it.faceId }
+                }
+            }
+            val math = Provider(face)
+            val text = Provider(object : SkiaReplayFace by face {})
+            val combined = combineSkiaReplayCatalogs(math, text)
+            fun checkResolution(expected: MathReplayFaceOwnership, replay: SkiaReplayFace?) {
+                val previous = math.reads
+                assertEquals(expected, combined.replayFaceOwnership(face.faceId))
+                assertEquals(previous + 1, math.reads)
+                assertEquals(previous + 1, text.reads)
+                assertSame(replay, combined.replayFace(face.faceId))
+                assertEquals(previous + 2, math.reads)
+                assertEquals(previous + 2, text.reads)
+            }
+            checkResolution(MathReplayFaceOwnership.Missing, null)
+            math.ownsFace = true
+            checkResolution(MathReplayFaceOwnership.Unique, math.candidate)
+            text.ownsFace = true
+            checkResolution(MathReplayFaceOwnership.Conflict, null)
+            math.ownsFace = false
+            checkResolution(MathReplayFaceOwnership.Unique, text.candidate)
         }
     }
 

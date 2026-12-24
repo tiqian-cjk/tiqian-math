@@ -112,25 +112,26 @@ fun combineSkiaReplayCatalogs(
     mathCatalog: SkiaReplayCatalog,
     textCatalog: SkiaReplayCatalog?,
 ): SkiaReplayCatalog = object : SkiaReplayCatalog {
-    override fun replayFaceOwnership(faceId: MathFaceId): MathReplayFaceOwnership {
+    // Resolve both catalogs once for this request. Neither a face nor its ownership
+    // is retained between queries, so changes in a supplied catalog remain visible.
+    private inline fun <T> resolve(
+        faceId: MathFaceId,
+        result: (MathReplayFaceOwnership, SkiaReplayFace?) -> T,
+    ): T {
         val math = mathCatalog.replayFace(faceId)
         val text = textCatalog?.replayFace(faceId)
         return when {
-            math != null && text != null -> MathReplayFaceOwnership.Conflict
-            math != null || text != null -> MathReplayFaceOwnership.Unique
-            else -> MathReplayFaceOwnership.Missing
+            math != null && text != null -> result(MathReplayFaceOwnership.Conflict, null)
+            math == null && text == null -> result(MathReplayFaceOwnership.Missing, null)
+            else -> result(MathReplayFaceOwnership.Unique, math ?: text)
         }
     }
 
-    override fun replayFace(faceId: MathFaceId): SkiaReplayFace? = when (replayFaceOwnership(faceId)) {
-        MathReplayFaceOwnership.Unique -> {
-            val mathFace = mathCatalog.replayFace(faceId)
-            if (mathFace != null) mathFace else textCatalog?.replayFace(faceId)
-        }
-        MathReplayFaceOwnership.Missing,
-        MathReplayFaceOwnership.Conflict,
-        -> null
-    }
+    override fun replayFaceOwnership(faceId: MathFaceId): MathReplayFaceOwnership =
+        resolve(faceId) { ownership, _ -> ownership }
+
+    override fun replayFace(faceId: MathFaceId): SkiaReplayFace? =
+        resolve(faceId) { _, face -> face }
 
     override fun constructionFace(faceId: MathFaceId): SkiaMathFontFace? =
         mathCatalog.constructionFace(faceId)
