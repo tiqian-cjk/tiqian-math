@@ -99,13 +99,7 @@ internal class ResponsiveLineSearch(
  * the split side only. If each extra break still increases this lower bound,
  * it is enough to beat the two-line bound. A tie always goes to the search.
  */
-private fun overflowCheaperThanSplitting(
-    width: Float,
-    advance: Float,
-    largestGlue: Float,
-    fragmentCount: Int,
-    viewport: Float,
-): Boolean {
+private fun ResponsiveRangeWidths.WholeOverflow.cheaperThanSplitting(viewport: Float): Boolean {
     val whole = responsiveOverflowCost(width, viewport)
     if (!whole.isFinite() || !advance.isFinite()) return false
     val weight = RESPONSIVE_OVERFLOW_EXCESS_WEIGHT.toDouble()
@@ -143,10 +137,8 @@ internal fun canSelectUnbrokenLine(
     maxWidthPx: Float,
     anchorPx: Float,
 ): Boolean {
-    val absorbAll = widths.unbrokenOverflowWins { width, advance, glue, count ->
-        overflowCheaperThanSplitting(width, advance, glue, count, maxWidthPx)
-    }
-    if (absorbAll) return true
+    val overflow = widths.wholeOverflow()
+    if (overflow != null) return overflow.cheaperThanSplitting(maxWidthPx)
     val last = boundaries.lastIndex
     var firstPossibleTie = -1
     widths.forEachFrom(0, maxWidthPx, canSkipOverflow = { true }) { end, minimum, natural ->

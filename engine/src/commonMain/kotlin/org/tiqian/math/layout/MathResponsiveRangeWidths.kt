@@ -93,10 +93,8 @@ internal class ResponsiveRangeWidths(
      * never recover a fitting line. Supply the selector with the actual whole range,
      * including ink, and the largest glue that any one break could discard.
      */
-    inline fun unbrokenOverflowWins(
-        wins: (width: Float, advance: Float, largestGlue: Float, fragmentCount: Int) -> Boolean,
-    ): Boolean {
-        if (!allSegmentsOverflow) return false
+    fun wholeOverflow(): WholeOverflow? {
+        if (!allSegmentsOverflow) return null
         var advance = 0f
         var largestGlue = 0f
         measureRow(0, boundaries.lastIndex, observeStep = { fragment, _, pen ->
@@ -104,11 +102,18 @@ internal class ResponsiveRangeWidths(
             largestGlue = maxOf(largestGlue, fragment.trailingGlue.minimumPx)
         }) { end, minimum, natural ->
             if (end == boundaries.lastIndex && natural.isFinite()) {
-                return wins(minimum, advance, largestGlue, fragments.size)
+                return WholeOverflow(minimum, advance, largestGlue, fragments.size)
             }
         }
-        return false
+        return null
     }
+
+    class WholeOverflow(
+        val width: Float,
+        val advance: Float,
+        val largestGlue: Float,
+        val fragmentCount: Int,
+    )
 
     /** Only the selector knows when a lower bound on overflow already loses to a visited end. */
     inline fun forEachFrom(
@@ -138,6 +143,7 @@ internal class ResponsiveRangeWidths(
         var naturalInkRight = 0f
         var hasInk = false
         var nextBoundary = startBoundary + 1
+        var nextPosition = boundaries[nextBoundary].position
         for (fragmentIndex in boundaries[startBoundary].position until boundaries[lastEnd].position) {
             val fragment = fragments[fragmentIndex]
             minX += fragment.leadingKernPx
@@ -159,7 +165,7 @@ internal class ResponsiveRangeWidths(
             minX += advance
             observeStep(fragment, advance, minX)
             naturalX += advance
-            if (fragmentIndex + 1 == boundaries[nextBoundary].position) {
+            if (fragmentIndex + 1 == nextPosition) {
                 // The range ending here zeroes this fragment's trailing glue, so record before
                 // adding it; the walk then continues for the longer ranges.
                 val minimum = visualWidth(minX, minInkLeft, minInkRight, hasInk)
@@ -188,6 +194,7 @@ internal class ResponsiveRangeWidths(
                     }
                 }
                 nextBoundary += 1
+                nextPosition = boundaries[nextBoundary].position
             }
             minX += fragment.trailingGlue.minimumPx
             naturalX += fragment.trailingGlue.naturalPx
