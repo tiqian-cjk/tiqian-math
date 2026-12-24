@@ -37,7 +37,7 @@ internal fun ParserState.parseEnvironment(beginCommand: MathToken): MathNode {
     if (environment == null && displayEnvironment == null) {
         diagnostics += MathDiagnostic(
             DiagnosticCode.UnsupportedEnvironment,
-            "Environment ${parsedName.name} is not supported",
+            diagnosticMessage("Environment ", parsedName.name, " is not supported"),
             parsedName.contentRange,
         )
     }
@@ -126,17 +126,8 @@ internal fun ParserState.parseEnvironment(beginCommand: MathToken): MathNode {
                 }
                 token.kind == MathTokenKind.ControlWord && token.text == "end" -> {
                     val closingCommand = advance()
-                    val closingName = parseEnvironmentName(closingCommand)
                     endCommand = closingCommand
-                    endName = closingName
-                    if (closingName == null || closingName.name != parsedName.name) {
-                        val range = closingName?.totalRange?.let(closingCommand.range::cover) ?: closingCommand.range
-                        diagnostics += MathDiagnostic(
-                            DiagnosticCode.MismatchedEnvironmentEnd,
-                            "Expected \\end{${parsedName.name}} but found \\end{${closingName?.name.orEmpty()}}",
-                            range,
-                        )
-                    }
+                    endName = parseEnvironmentEnd(closingCommand, parsedName.name)
                     finishRow(null, null, rows.isEmpty())
                     break
                 }
@@ -232,17 +223,8 @@ private fun ParserState.parseSingleEquationEnvironment(
                 }
                 token.kind == MathTokenKind.ControlWord && token.text == "end" -> {
                     val closingCommand = advance()
-                    val closingName = parseEnvironmentName(closingCommand)
                     endCommand = closingCommand
-                    endName = closingName
-                    if (closingName == null || closingName.name != parsedName.name) {
-                        val range = closingName?.totalRange?.let(closingCommand.range::cover) ?: closingCommand.range
-                        diagnostics += MathDiagnostic(
-                            DiagnosticCode.MismatchedEnvironmentEnd,
-                            "Expected \\end{${parsedName.name}} but found \\end{${closingName?.name.orEmpty()}}",
-                            range,
-                        )
-                    }
+                    endName = parseEnvironmentEnd(closingCommand, parsedName.name)
                     break
                 }
                 else -> parseAtomWithScripts()?.let { children += it }
@@ -270,6 +252,19 @@ private fun ParserState.parseSingleEquationEnvironment(
         range = finalRange,
         tag = tag,
     )
+}
+
+private fun ParserState.parseEnvironmentEnd(command: MathToken, expected: String): ParsedEnvironmentName? {
+    val closing = parseEnvironmentName(command)
+    if (closing?.name != expected) {
+        val range = closing?.totalRange?.let(command.range::cover) ?: command.range
+        diagnostics += MathDiagnostic(
+            DiagnosticCode.MismatchedEnvironmentEnd,
+            diagnosticMessage("Expected \\end{", expected, "} but found \\end{", closing?.name.orEmpty(), "}"),
+            range,
+        )
+    }
+    return closing
 }
 
 internal fun ParserState.parseEquationTag(command: MathToken): MathEquationTag {

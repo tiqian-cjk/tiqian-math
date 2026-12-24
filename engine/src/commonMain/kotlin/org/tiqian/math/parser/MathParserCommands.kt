@@ -47,7 +47,19 @@ internal fun ParserState.parseControlSymbol(token: MathToken): MathNode {
     return symbolNode(token, spec)
 }
 
+/** Only the final, context-independent lookup failure is reusable across math atoms. */
+internal class RejectedControlWord(val spelling: String, val code: DiagnosticCode, val message: String)
+
+private fun ParserState.rejectControlWord(token: MathToken, rejection: RejectedControlWord): MathErrorNode {
+    diagnostics += MathDiagnostic(rejection.code, rejection.message, token.range)
+    return MathErrorNode(sourceSlice(token.range), token.range)
+}
+
 internal fun ParserState.parseControlWord(token: MathToken): MathNode {
+    // On JS every map lookup hashes the entire spelling again. A macro can repeat
+    // the same unknown word thousands of times, with different source ranges.
+    val rejected = lastRejectedControlWord
+    if (rejected != null && token.text == rejected.spelling) return rejectControlWord(token, rejected)
     if (token.text == "begin") return parseEnvironment(token)
     if (token.text == "end") {
         val name = parseEnvironmentName(token)
@@ -193,7 +205,7 @@ internal fun ParserState.parseControlWord(token: MathToken): MathNode {
         if (color == null) {
             diagnostics += MathDiagnostic(
                 DiagnosticCode.UnknownColorName,
-                "Unknown xcolor name '$sourceName'",
+                diagnosticMessage("Unknown xcolor name '", sourceName, "'"),
                 argument.contentRange,
             )
             return MathErrorNode(sourceSlice(range), range)
@@ -218,37 +230,7 @@ internal fun ParserState.parseControlWord(token: MathToken): MathNode {
             rowSeparatorContainerDepths.removeAt(rowSeparatorContainerDepths.lastIndex)
             boxDisplayContainerDepths.removeAt(boxDisplayContainerDepths.lastIndex)
         }
-        val group = parsedBody as? MathGroup
-        val directChildren = group?.body?.children.orEmpty()
-        val terminalCandidate = directChildren.lastOrNull() as? MathExplicitRowBreak
-        val terminalRowSeparator = terminalCandidate?.takeIf {
-            structureDepth == 0 && directChildren.dropLast(1).any { child -> child is MathEquationTag }
-        }
-        val normalizedChildren = directChildren.mapNotNull { child ->
-            when {
-                child === terminalRowSeparator -> null
-                child is MathExplicitRowBreak -> {
-                    diagnostics += MathDiagnostic(
-                        DiagnosticCode.UnexpectedRowSeparator,
-                        "Only an empty final row separator is accepted inside a boxed display field",
-                        child.range,
-                    )
-                    MathErrorNode(sourceSlice(child.range), child.range)
-                }
-                else -> child
-            }
-        }
-        val body = if (group == null) {
-            parsedBody
-        } else {
-            group.copy(body = group.body.copy(children = normalizedChildren))
-        }
-        return MathBoxed(
-            body = body,
-            commandRange = token.range,
-            terminalRowSeparator = terminalRowSeparator,
-            range = token.range.cover(body.range),
-        )
+        return boxedField(token, parsedBody)
     }
     if (token.text == "bbox") {
         val parsedOptions = parseOptionalBboxOptions(token)
@@ -489,10 +471,11 @@ internal fun ParserState.parseControlWord(token: MathToken): MathNode {
     } else {
         DiagnosticCode.UnknownCommand
     }
-    diagnostics += MathDiagnostic(
+    val rejection = RejectedControlWord(
+        token.text,
         code,
-        "Command \\${token.text} is not supported by the current Markdown-math slice",
-        token.range,
+        diagnosticMessage("Command \\", token.text, " is not supported by the current Markdown-math slice"),
     )
-    return MathErrorNode(sourceSlice(token.range), token.range)
+    lastRejectedControlWord = rejection
+    return rejectControlWord(token, rejection)
 }

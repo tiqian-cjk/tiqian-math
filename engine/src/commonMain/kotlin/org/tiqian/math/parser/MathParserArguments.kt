@@ -78,7 +78,7 @@ internal fun ParserState.parseOptionalBboxOptions(command: MathToken): ParsedBbo
                 if (parsedColor == null) {
                     diagnostics += MathDiagnostic(
                         DiagnosticCode.InvalidBboxOption,
-                        "'$part' is not a supported bbox color, padding dimension, or border",
+                        diagnosticMessage("'", part, "' is not a supported bbox color, padding dimension, or border"),
                         trimmedRange,
                     )
                 } else if (background != null) {
@@ -255,7 +255,7 @@ private fun ParserState.collectTextArgument(
                 } else {
                     diagnostics += MathDiagnostic(
                         DiagnosticCode.UnsupportedCommand,
-                        "Text-mode command \\${token.text} is not supported",
+                        diagnosticMessage("Text-mode command \\", token.text, " is not supported"),
                         token.range,
                     )
                     lastContentEnd = token.range.endExclusive

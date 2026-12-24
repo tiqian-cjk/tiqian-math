@@ -8,6 +8,14 @@ import org.tiqian.math.core.mathResourceLimitDiagnostic
 
 private const val ABSOLUTE_MAXIMUM_MACRO_EXPANSION_DEPTH = 512
 private const val ABSOLUTE_MAXIMUM_MACRO_OUTPUT_TOKENS = 250_000
+private const val MAX_CACHED_MESSAGES = 64
+
+/** Bound the number of distinct diagnostic spellings or call paths retained during one request. */
+internal inline fun <K> LinkedHashMap<K, String>.cachedDiagnosticMessage(key: K, message: () -> String): String =
+    getOrPut(key) {
+        if (size >= MAX_CACHED_MESSAGES) remove(keys.first())
+        message()
+    }
 
 data class MathMacroDefinition(
     val name: String,
@@ -84,44 +92,38 @@ class MathMacroExpander(
         maximumDepth: Int,
         outputDiagnosticCode: DiagnosticCode,
     ): MacroExpansionResult {
-        val diagnostics = mutableListOf<MathDiagnostic>()
-        val budget = ExpansionBudget(
+        val state = ExpansionState(
             maximumOutputTokens = maximumOutputTokens,
             maximumIntermediateWork = hostReplacementTokenizationLimits.maximumTokenCount.toLong(),
             diagnosticCode = outputDiagnosticCode,
-            diagnostics = diagnostics,
         )
         val output = expandTokens(
             input.filterNot { it.kind == MathTokenKind.End },
-            diagnostics,
             depth = 0,
             maximumDepth = maximumDepth,
             stack = emptyList(),
-            budget = budget,
+            state = state,
         ).toMutableList()
         val endRange = input.lastOrNull()?.range ?: SourceRange.Empty
         output += MathToken(MathTokenKind.End, "", SourceRange(endRange.endExclusive, endRange.endExclusive))
-        return MacroExpansionResult(output, diagnostics)
+        return MacroExpansionResult(output, state.diagnostics)
     }
 
     private fun expandTokens(
         input: List<MathToken>,
-        diagnostics: MutableList<MathDiagnostic>,
         depth: Int,
         maximumDepth: Int,
         stack: List<String>,
-        budget: ExpansionBudget,
+        state: ExpansionState,
     ): List<MathToken> {
         if (depth > maximumDepth) {
             val range = input.firstOrNull()?.range ?: SourceRange.Empty
-            diagnostics += MathDiagnostic(
-                DiagnosticCode.MacroExpansionDepthExceeded,
-                "Macro expansion exceeded depth $maximumDepth",
-                range,
-            )
+            state.report(DiagnosticCode.MacroExpansionDepthExceeded, range, number = maximumDepth) {
+                "Macro expansion exceeded depth $maximumDepth"
+            }
             return buildList {
                 input.forEach { token ->
-                    if (!budget.consumeOutput(token.range)) return@buildList
+                    if (!state.consumeOutput(token.range)) return@buildList
                     add(token)
                 }
             }
@@ -130,22 +132,20 @@ class MathMacroExpander(
         val output = mutableListOf<MathToken>()
         var reader: MacroArgumentReader? = null
         var index = 0
-        while (index < input.size && !budget.exhausted) {
+        while (index < input.size && !state.exhausted) {
             val token = input[index]
             val definition = if (token.kind == MathTokenKind.ControlWord) definitionsByName[token.text] else null
             if (definition == null) {
-                if (!budget.consumeOutput(token.range)) break
+                if (!state.consumeOutput(token.range)) break
                 output += token
                 index++
                 continue
             }
             if (definition.name in stack) {
-                diagnostics += MathDiagnostic(
-                    DiagnosticCode.RecursiveMacro,
-                    "Recursive macro expansion: ${(stack + definition.name).joinToString(" -> ")}",
-                    token.range,
-                )
-                if (!budget.consumeOutput(token.range)) break
+                state.report(DiagnosticCode.RecursiveMacro, token.range, definition.name, stack = stack) {
+                    "Recursive macro expansion: ${(stack + definition.name).joinToString(" -> ")}"
+                }
+                if (!state.consumeOutput(token.range)) break
                 output += token
                 index++
                 continue
@@ -158,11 +158,9 @@ class MathMacroExpander(
             repeat(definition.parameterCount) { argumentIndex ->
                 while (cursor < input.size && input[cursor].kind in ignoredKinds) cursor++
                 if (cursor >= input.size) {
-                    diagnostics += MathDiagnostic(
-                        DiagnosticCode.MissingMacroArgument,
-                        "Macro \\${definition.name} is missing argument ${argumentIndex + 1}",
-                        invocationRange,
-                    )
+                    state.report(DiagnosticCode.MissingMacroArgument, invocationRange, definition.name, argumentIndex + 1) {
+                        "Macro \\${definition.name} is missing argument ${argumentIndex + 1}"
+                    }
                     arguments.add(emptyList())
                     missing = true
                 } else {
@@ -174,7 +172,7 @@ class MathMacroExpander(
                 }
             }
             if (missing) {
-                if (!budget.consumeOutput(token.range)) break
+                if (!state.consumeOutput(token.range)) break
                 output += token
                 index++
                 continue
@@ -186,7 +184,7 @@ class MathMacroExpander(
                     it.code == DiagnosticCode.TokenCountLimitExceeded
             }
             if (replacementResourceDiagnostic != null) {
-                budget.abort(
+                state.abort(
                     replacementResourceDiagnostic.copy(
                         message = "Macro \\${definition.name} replacement: " +
                             replacementResourceDiagnostic.message,
@@ -202,44 +200,64 @@ class MathMacroExpander(
                 val replacement = if (replacementToken.kind == MathTokenKind.Parameter) {
                     val argumentIndex = (replacementToken.parameterIndex ?: 1) - 1
                     arguments.getOrElse(argumentIndex) {
-                        diagnostics += MathDiagnostic(
-                            DiagnosticCode.InvalidParameterMarker,
-                            "Macro \\${definition.name} references absent parameter #${argumentIndex + 1}",
-                            invocationRange,
-                        )
+                        state.report(DiagnosticCode.InvalidParameterMarker, invocationRange, definition.name, argumentIndex + 1) {
+                            "Macro \\${definition.name} references absent parameter #${argumentIndex + 1}"
+                        }
                         emptyList()
                     }
                 } else {
                     listOf(replacementToken.copy(range = invocationRange))
                 }
                 val work = maxOf(1, replacement.size).toLong()
-                if (!budget.consumeIntermediate(work, invocationRange)) break@replacementLoop
+                if (!state.consumeIntermediate(work, invocationRange)) break@replacementLoop
                 substituted += replacement
             }
-            if (budget.exhausted) break
+            if (state.exhausted) break
             output += expandTokens(
                 substituted,
-                diagnostics,
                 depth + 1,
                 maximumDepth,
                 stack + definition.name,
-                budget,
+                state,
             )
             index = cursor
         }
         return output
     }
 
-    private class ExpansionBudget(
+    private data class MessageKey(
+        val code: DiagnosticCode,
+        val name: String,
+        val number: Int,
+        val stack: List<String>,
+    )
+
+    private class ExpansionState(
         private val maximumOutputTokens: Int,
         private val maximumIntermediateWork: Long,
         private val diagnosticCode: DiagnosticCode,
-        private val diagnostics: MutableList<MathDiagnostic>,
     ) {
+        val diagnostics = mutableListOf<MathDiagnostic>()
+        private var messages: LinkedHashMap<MessageKey, String>? = null
         private var emittedOutputTokens = 0
         private var intermediateWork = 0L
         var exhausted: Boolean = false
             private set
+
+        // Each frame's stack is immutable. Repeated cycles can share even a long path
+        // without retaining every distinct path or suppressing any occurrence.
+        inline fun report(
+            code: DiagnosticCode,
+            range: SourceRange,
+            name: String = "",
+            number: Int = 0,
+            stack: List<String> = emptyList(),
+            message: () -> String,
+        ) {
+            val cache = messages ?: LinkedHashMap<MessageKey, String>().also { messages = it }
+            val text = cache.cachedDiagnosticMessage(MessageKey(code, name, number, stack), message)
+            diagnostics += MathDiagnostic(code, text, range)
+        }
 
         fun consumeOutput(range: SourceRange): Boolean {
             if (emittedOutputTokens >= maximumOutputTokens) {

@@ -128,6 +128,18 @@ internal class ParserState(
     // A replacement can emit thousands of different symbols with one invocation range.
     // Share the original spelling within this parse only, including across parameter tokens.
     private val expandedSlices = if (hasMacros) HashMap<SourceRange, String>() else null
+    internal var lastRejectedControlWord: RejectedControlWord? = null
+    private var expandedMessages: LinkedHashMap<List<String>, String>? = null
+
+    // A long spelling can recur thousands of times in a macro argument.
+    // Share only the message. Each occurrence still owns its diagnostic and source range.
+    internal fun diagnosticMessage(vararg parts: String): String {
+        if (expandedSlices == null) return parts.joinToString("")
+        val messages = expandedMessages ?: LinkedHashMap<List<String>, String>().also {
+            expandedMessages = it
+        }
+        return messages.cachedDiagnosticMessage(parts.asList()) { parts.joinToString("") }
+    }
 
     internal data class ParsedBboxOptions(
         val options: MathBboxOptions,
@@ -140,136 +152,8 @@ internal class ParserState(
     internal val rowSeparatorContainerDepths = mutableListOf<Int>()
 
     fun parse(): MathParseResult {
-        val parsedRoot = parseList(stopAtClosingGroup = false, opening = null)
-        val root = foldTopLevelEquationTag(foldTopLevelDisplayRows(parsedRoot))
-        val completeDisplay = root.children.singleOrNull().let { only ->
-            when (only) {
-                is MathDisplayEnvironment -> only
-                is MathDisplayRows -> only.rows.singleOrNull()
-                    ?.body
-                    ?.children
-                    ?.singleOrNull() as? MathDisplayEnvironment
-                else -> null
-            }
-        }
-        root.children.flatMap { child ->
-            when (child) {
-                is MathDisplayEnvironment -> listOf(child)
-                is MathDisplayRows -> child.rows.flatMap { row -> row.body.children.filterIsInstance<MathDisplayEnvironment>() }
-                else -> emptyList()
-            }
-        }.filter { it !== completeDisplay }.forEach { display ->
-                diagnostics += MathDiagnostic(
-                    DiagnosticCode.MisplacedDisplayEnvironment,
-                    "Display environment ${display.kind.sourceName} must be the complete formula source",
-                    display.range,
-                )
-        }
+        val root = normalizeDisplay(parseList(stopAtClosingGroup = false, opening = null))
         return MathParseResult(source, root, diagnostics.toList())
-    }
-
-    private fun foldTopLevelDisplayRows(root: MathList): MathList {
-        if (root.children.none { it is MathExplicitRowBreak }) return root
-        val rows = mutableListOf<MathDisplayRow>()
-        var pending = mutableListOf<MathNode>()
-        var rowStart = root.range.start
-
-        fun finishRow(separator: MathExplicitRowBreak?, allowEmpty: Boolean) {
-            if (pending.isEmpty() && !allowEmpty) return
-            val bodyRange = if (pending.isEmpty()) {
-                SourceRange(rowStart, rowStart)
-            } else {
-                pending.first().range.cover(pending.last().range)
-            }
-            val (bodyChildren, tag) = extractEquationTag(pending)
-            val cleanBodyRange = bodyChildren.firstOrNull()?.range?.cover(bodyChildren.last().range)
-                ?: SourceRange(bodyRange.start, bodyRange.start)
-            rows += MathDisplayRow(
-                body = MathList(bodyChildren, cleanBodyRange),
-                rowSeparatorRange = separator?.separatorRange,
-                additionalSpacing = separator?.additionalSpacing,
-                range = bodyRange,
-                tag = tag,
-            )
-            pending = mutableListOf()
-            rowStart = separator?.additionalSpacing?.range?.endExclusive
-                ?: separator?.separatorRange?.endExclusive
-                ?: bodyRange.endExclusive
-        }
-
-        root.children.forEach { child ->
-            if (child is MathExplicitRowBreak) {
-                finishRow(child, allowEmpty = true)
-            } else {
-                pending += child
-            }
-        }
-        finishRow(separator = null, allowEmpty = rows.isEmpty())
-        return MathList(
-            children = listOf(MathDisplayRows(rows, root.range)),
-            range = root.range,
-        )
-    }
-
-    private fun foldTopLevelEquationTag(root: MathList): MathList {
-        val (normalizedChildren, boxedTag) = extractOutermostBoxedEquationTag(root.children)
-        if (boxedTag == null && normalizedChildren.none { it is MathEquationTag }) return root
-        val (bodyChildren, directTag) = extractEquationTag(normalizedChildren)
-        val tag = directTag ?: boxedTag
-        if (directTag != null && boxedTag != null) {
-            diagnostics += MathDiagnostic(
-                DiagnosticCode.MultipleEquationTags,
-                "A display row may contain only one equation tag",
-                boxedTag.range,
-            )
-        }
-        val selected = tag ?: return root
-        val bodyRange = bodyChildren.firstOrNull()?.range?.cover(bodyChildren.last().range)
-            ?: SourceRange(root.range.start, root.range.start)
-        return MathList(
-            children = listOf(
-                MathTaggedEquation(
-                    body = MathList(bodyChildren, bodyRange),
-                    tag = selected,
-                    range = root.range,
-                ),
-            ),
-            range = root.range,
-        )
-    }
-
-    /**
-     * Zhihu/MathJax content in the wild sometimes places the row-level `\\tag` as the final
-     * direct item of an outermost `\\boxed{...}` argument. A TeX box never owns an equation
-     * number, so keep the box around its math field and promote that tag to the completed display
-     * row. This compatibility rule is intentionally limited to one outermost boxed noad; tags in
-     * fractions, scripts, or other nested math lists remain misplaced and diagnosable.
-     */
-    private fun extractOutermostBoxedEquationTag(
-        nodes: List<MathNode>,
-    ): Pair<List<MathNode>, MathEquationTag?> {
-        val boxed = nodes.singleOrNull() as? MathBoxed ?: return nodes to null
-        val group = boxed.body as? MathGroup ?: return nodes to null
-        val (bodyChildren, tag) = extractEquationTag(group.body.children)
-        val selected = tag ?: return nodes to null
-        val bodyRange = bodyChildren.firstOrNull()?.range?.cover(bodyChildren.last().range)
-            ?: SourceRange(group.body.range.start, group.body.range.start)
-        val normalized = boxed.copy(
-            body = group.copy(body = MathList(bodyChildren, bodyRange)),
-        )
-        return listOf(normalized) to selected
-    }
-
-    internal fun extractEquationTag(nodes: List<MathNode>): Pair<List<MathNode>, MathEquationTag?> {
-        val tags = nodes.filterIsInstance<MathEquationTag>()
-        tags.drop(1).forEach { duplicate ->
-            diagnostics += MathDiagnostic(
-                DiagnosticCode.MultipleEquationTags,
-                "A display row may contain only one equation tag",
-                duplicate.range,
-            )
-        }
-        return nodes.filterNot { it is MathEquationTag } to tags.firstOrNull()
     }
 
     private fun parseList(
