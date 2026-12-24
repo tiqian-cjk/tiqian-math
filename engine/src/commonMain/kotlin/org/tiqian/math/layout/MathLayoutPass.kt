@@ -75,13 +75,14 @@ internal class MathLayoutPass(
         } finally {
             // Arrow labels collect all measurement diagnostics themselves, then merge both
             // labels in source order. Table probes keep just the resource failures here.
-            val resourceDiagnostics = if (keepResourceDiagnostics) {
-                diagnostics.subList(diagnosticMark, diagnostics.size)
-                    .filter { it.isLayoutResourceLimitDiagnostic() }
-                    .distinct()
-            } else emptyList()
-            diagnostics.subList(diagnosticMark, diagnostics.size).clear()
-            for (diagnostic in resourceDiagnostics) if (diagnostic !in diagnostics) diagnostics += diagnostic
+            if (diagnostics.size > diagnosticMark) {
+                val added = diagnostics.subList(diagnosticMark, diagnostics.size)
+                val retained = if (keepResourceDiagnostics) {
+                    added.filter { it.isLayoutResourceLimitDiagnostic() }
+                } else emptyList()
+                added.clear()
+                for (diagnostic in retained) if (diagnostic !in diagnostics) diagnostics += diagnostic
+            }
             nextConstructionPaintGroupId = paintGroupMark
             taggedDisplay.rollback(taggedDisplayMark)
         }

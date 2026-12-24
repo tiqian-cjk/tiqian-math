@@ -410,9 +410,6 @@ private fun MathLayoutPass.layoutArrow(
         leaderGlueWidth / 2f
     }
     val leaderGlueStart = leftRun.width - endpointOverlap
-    val leaderOrigins = List(leaderCount) { index ->
-        leaderGlueStart + centeredLeaderRemainder + index * leaderBoxWidth - leaderInnerOverlap
-    }
     val rightOrigin = resolvedTargetWidth - rightRun.width
     val group = MathConstructionPaintGroup(
         id = nextConstructionPaintGroupId++,
@@ -438,9 +435,12 @@ private fun MathLayoutPass.layoutArrow(
         resolvedWeight = glyph.resolvedWeight,
         fallbackReason = glyph.fallbackReason,
     )
-    val arrowGlyphs = buildList {
+    val arrowGlyphs = buildList(leaderCount + 2) {
         add(placement(leftGlyph, 0f))
-        leaderOrigins.forEach { add(placement(relbarGlyph, it)) }
+        repeat(leaderCount) { index ->
+            val origin = leaderGlueStart + centeredLeaderRemainder + index * leaderBoxWidth - leaderInnerOverlap
+            add(placement(relbarGlyph, origin))
+        }
         add(placement(rightGlyph, rightOrigin))
     }
     val outlinesReplayable = faceEvidence.head.outlineCapability == MathConstructionOutlineCapability.Replayable &&
@@ -488,7 +488,7 @@ private fun MathLayoutPass.layoutArrow(
     val paddedUpper = paddedLimit(upper, upperStyle)
     val paddedLower = paddedLimit(lower, lowerStyle)
     val placement = placeStackedLimits(arrowBase, paddedUpper, paddedLower, style, 0f, node.range)
-    decision(
+    if (decisionLog.recording) decision(
         "AmsmathXeTeXExtensibleArrow",
         node.range,
         "identity" to node.identity,
@@ -526,7 +526,7 @@ private fun MathLayoutPass.layoutArrow(
         "leaderGlueWidthPx" to leaderGlueWidth,
         "leaderCount" to leaderCount,
         "leaderCenteredRemainderPx" to centeredLeaderRemainder,
-        "leaderOriginsPx" to leaderOrigins.joinToString(","),
+        "leaderOriginsPx" to arrowGlyphs.subList(1, arrowGlyphs.lastIndex).joinToString(",") { it.x.toString() },
         "rightEndpointOriginPx" to rightOrigin,
         "fillPolicy" to "AmsmathArrowfillCLeadersRelbar",
         "relbarVerticalPolicy" to "AmsmathMathSmash",
