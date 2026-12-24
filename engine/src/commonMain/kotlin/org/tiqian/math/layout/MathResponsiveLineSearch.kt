@@ -1,0 +1,177 @@
+package org.tiqian.math.layout
+
+import org.tiqian.math.core.MathBreakKind
+import org.tiqian.math.core.MathInlineFragment
+
+/** One search per display block. The scratch arrays never escape the current layout call. */
+internal class ResponsiveLineSearch(
+    private val fragments: List<MathInlineFragment>,
+    private val boundaries: List<ResponsiveBoundary>,
+    private val rangeWidths: ResponsiveRangeWidths,
+    private val maxWidthPx: Float,
+) {
+    private val costs = FloatArray(boundaries.size)
+    private val selectedMinimum = FloatArray(boundaries.size)
+
+    fun selectAt(anchorPx: Float): Selection {
+        val nextBoundary = IntArray(boundaries.lastIndex)
+        val last = boundaries.lastIndex
+        for (from in last - 1 downTo 0) {
+            costs[from] = Float.POSITIVE_INFINITY
+            nextBoundary[from] = from + 1
+            val start = boundaries[from].position
+            // Clause lines right-align later and never consume the operator anchor, so they measure
+            // against the full width here.
+            val lineOffset = if (start == 0 || boundaries[from].startsClause()) {
+                0f
+            } else {
+                responsiveContinuationLineOffset(fragments[start], anchorPx)
+            }
+            val availableWidth = (maxWidthPx - lineOffset).coerceAtLeast(0f)
+            selectedMinimum[from] = rangeWidths.segmentMinimum(from)
+            rangeWidths.forEachFrom(
+                from,
+                availableWidth,
+                // Once even the cheapest possible overflow cannot improve this start, later
+                // absorption candidates lose too. Equal costs retain the earlier end.
+                canSkipOverflow = { lowerBound ->
+                    responsiveOverflowCost(lowerBound, maxWidthPx) >= costs[from]
+                },
+            ) { end, minimumWidth, naturalWidth ->
+                val fits = minimumWidth <= availableWidth + GEOMETRY_EPSILON_PX
+                val isSingleIndivisibleSegment = end == from + 1
+                // An overwide final segment may absorb the preceding fragments to avoid a
+                // worse break inside a fence. Keep looking past other non-fitting ends.
+                if (!fits && !isSingleIndivisibleSegment) {
+                    val tailOverflows = rangeWidths.segmentMinimum(end - 1) > maxWidthPx + GEOMETRY_EPSILON_PX
+                    if (!tailOverflows) return@forEachFrom
+                }
+
+                val isFinal = end == last
+                val weight = when {
+                    !isFinal -> RESPONSIVE_RAGGEDNESS_WEIGHT
+                    start > 0 -> RESPONSIVE_FINAL_LINE_RAGGEDNESS_WEIGHT
+                    else -> 0f
+                }
+                val raggedness = responsiveRaggedness(availableWidth, naturalWidth, weight)
+                val overflowCost = if (fits) 0f else responsiveOverflowCost(minimumWidth, maxWidthPx)
+                // Keep the original left-to-right addition order, including at equal-cost breaks.
+                val penalty = if (isFinal) 0f else responsiveBreakPenalty(boundaries[end])
+                val candidate = raggedness + overflowCost + penalty + costs[end]
+                if (candidate < costs[from]) {
+                    costs[from] = candidate
+                    nextBoundary[from] = end
+                    selectedMinimum[from] = minimumWidth
+                }
+            }
+        }
+
+        // Check only continuations on the winning path. Rejected indent tiers never
+        // allocate a list of lines or fragment ranges.
+        var hasIndentInducedOverflow = false
+        var hasInherentOperatorOverflow = false
+        var index = nextBoundary[0]
+        while (index < boundaries.lastIndex) {
+            val start = boundaries[index]
+            if (!start.startsClause()) {
+                val minimum = selectedMinimum[index]
+                if (minimum > maxWidthPx + GEOMETRY_EPSILON_PX) {
+                    hasInherentOperatorOverflow = true
+                } else {
+                    val offset = responsiveContinuationLineOffset(fragments[start.position], anchorPx)
+                    if (offset + minimum > maxWidthPx + GEOMETRY_EPSILON_PX) hasIndentInducedOverflow = true
+                }
+            }
+            index = nextBoundary[index]
+        }
+        return Selection(nextBoundary, hasIndentInducedOverflow, hasInherentOperatorOverflow)
+    }
+
+    inner class Selection(
+        private val nextBoundary: IntArray,
+        val hasIndentInducedOverflow: Boolean,
+        val hasInherentOperatorOverflow: Boolean,
+    ) {
+        fun lines(): List<ResponsiveSelectedLine> = buildList {
+            var index = 0
+            while (index < boundaries.lastIndex) {
+                val next = nextBoundary[index]
+                val start = boundaries[index]
+                add(
+                    ResponsiveSelectedLine(
+                        range = start.position until boundaries[next].position,
+                        startingBoundary = start.takeUnless { index == 0 },
+                    ),
+                )
+                index = next
+            }
+        }
+    }
+}
+
+/**
+ * A fitting, unbroken formula has zero cost. All continuation costs are non-negative, but
+ * the first equally good end wins. Preserve that tie rule when a free break (e.g. before a
+ * relation) can finish the first line with no raggedness, even after shrinking its glue.
+ */
+internal fun canSelectUnbrokenLine(
+    boundaries: List<ResponsiveBoundary>,
+    widths: ResponsiveRangeWidths,
+    maxWidthPx: Float,
+): Boolean {
+    val last = boundaries.lastIndex
+    widths.forEachFrom(0, maxWidthPx, canSkipOverflow = { true }) { end, minimum, natural ->
+        if (end == last) return minimum <= maxWidthPx + GEOMETRY_EPSILON_PX && natural.isFinite()
+        if (responsiveBreakPenalty(boundaries[end]) == 0f &&
+            responsiveRaggedness(maxWidthPx, natural, RESPONSIVE_RAGGEDNESS_WEIGHT) == 0f
+        ) return false
+    }
+    return false
+}
+
+// The flat penalty makes any overflow a last resort. Excess grows monotonically with width,
+// so the same function also bounds the cost of every extension of an overwide ink span.
+private fun responsiveOverflowCost(width: Float, maxWidthPx: Float): Float =
+    RESPONSIVE_UNBREAKABLE_OVERFLOW_PENALTY + RESPONSIVE_OVERFLOW_EXCESS_WEIGHT * ((width - maxWidthPx) / maxWidthPx)
+
+private fun responsiveRaggedness(availableWidth: Float, naturalWidth: Float, weight: Float): Float {
+    if (availableWidth <= GEOMETRY_EPSILON_PX) return 0f
+    val ratio = (availableWidth - naturalWidth).coerceAtLeast(0f) / availableWidth
+    return ratio * ratio * weight
+}
+
+private fun responsiveBreakPenalty(boundary: ResponsiveBoundary): Float {
+    val base = when (boundary.kind) {
+        MathBreakKind.RelationLeading -> RESPONSIVE_RELATION_BREAK_PENALTY
+        MathBreakKind.BinaryOperatorLeading -> RESPONSIVE_BINARY_BREAK_PENALTY
+        // FencedArgumentComma: inside a fence a comma separates function arguments — the worst
+        // legal break at its depth, unlike a top-level clause comma which is the cheapest.
+        MathBreakKind.PunctuationTrailing -> if (boundary.fenceDepth > 0) {
+            RESPONSIVE_FENCED_ARGUMENT_COMMA_PENALTY
+        } else {
+            RESPONSIVE_PUNCTUATION_BREAK_PENALTY
+        }
+        else -> error("responsive boundaries never produce break kind ${boundary.kind}")
+    }
+    return base + boundary.fenceDepth * RESPONSIVE_FENCE_DEPTH_PENALTY
+}
+
+private const val RESPONSIVE_RAGGEDNESS_WEIGHT = 1_000f
+private const val RESPONSIVE_FINAL_LINE_RAGGEDNESS_WEIGHT = 5_000f
+// Relation breaks read best; a top-level punctuation break separates complete sub-formulas and
+// must stay cheaper than tearing a term apart at a binary operator.
+private const val RESPONSIVE_RELATION_BREAK_PENALTY = 0f
+private const val RESPONSIVE_PUNCTUATION_BREAK_PENALTY = 20f
+private const val RESPONSIVE_BINARY_BREAK_PENALTY = 40f
+private const val RESPONSIVE_FENCED_ARGUMENT_COMMA_PENALTY = 200f
+
+// FenceDepthScaledBreakPenalty: each unclosed fence at a boundary adds this much. The value sits
+// above any realistic raggedness differential (lines cost at most ~1000, the final line 5000), so
+// a fenced break can never be bought by better line balance — splitting a function's argument
+// list to fill lines is worse than any number of short depth-0 lines. It stays far below the
+// overflow penalty, so fenced breaks remain the last legal resort before clipping, and depth
+// levels keep their order.
+private const val RESPONSIVE_FENCE_DEPTH_PENALTY = 10_000f
+
+private const val RESPONSIVE_UNBREAKABLE_OVERFLOW_PENALTY = 1_000_000f
+private const val RESPONSIVE_OVERFLOW_EXCESS_WEIGHT = 10_000f
