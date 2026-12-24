@@ -148,14 +148,14 @@ private fun MathLayoutPass.layoutScriptsWithOperatorLimits(
     }
 }
 
-private fun MutableMap<String, String>.putLimitConstraints(placement: StackedLimitsPlacement) {
+private fun DecisionFields.putLimitConstraints(placement: StackedLimitsPlacement) {
     putDetail("upperLimitGapMinPx", placement.upperGapMin)
     putDetail("upperLimitBaselineRiseMinPx", placement.upperBaselineRiseMin)
     putDetail("lowerLimitGapMinPx", placement.lowerGapMin)
     putDetail("lowerLimitBaselineDropMinPx", placement.lowerBaselineDropMin)
 }
 
-private fun MutableMap<String, String>.putLimitPaddingAndShifts(placement: StackedLimitsPlacement) {
+private fun DecisionFields.putLimitPaddingAndShifts(placement: StackedLimitsPlacement) {
     putDetail("upperOuterPaddingPx", placement.upperOuterPadding)
     putDetail("lowerOuterPaddingPx", placement.lowerOuterPadding)
     putDetail("outerLimitPaddingPolicy", "XeTeXBigOpSpacing5FromOpenTypeMATHStackGapMin")

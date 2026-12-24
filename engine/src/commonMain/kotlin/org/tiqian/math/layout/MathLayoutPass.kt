@@ -246,21 +246,19 @@ internal class MathLayoutPass(
         breakpointLimitDiagnostic(fragments, breakPolicy, resourceLimits.maximumBreakpointCount, parsed.root.range)
             ?.let { diagnostics += it }
         val lineMetrics = formulaLineMetrics(horizontal.laid.box, initialStyle)
-        decision(
-            "Os2TypographicMathLineExtents",
-            parsed.root.range,
-            "fontAscentPx" to lineMetrics.fontAscentPx,
-            "fontDescentPx" to lineMetrics.fontDescentPx,
-            "fontLineGapPx" to lineMetrics.fontLineGapPx,
-            "mathLeadingPx" to lineMetrics.mathLeadingPx,
-            "inkAscentPx" to lineMetrics.inkAscentPx,
-            "inkDescentPx" to lineMetrics.inkDescentPx,
-            "texBoxAscentPx" to horizontal.laid.box.ascent,
-            "texBoxDescentPx" to horizontal.laid.box.descent,
-            "hostReservePolicy" to "MaxOfTypographicLineTeXBoxAndPaintInk",
-            "logicalAscentPx" to lineMetrics.logicalAscentPx,
-            "logicalDescentPx" to lineMetrics.logicalDescentPx,
-        )
+        decisionLog.record("Os2TypographicMathLineExtents", parsed.root.range, capacity = 11) {
+            putDetail("fontAscentPx", lineMetrics.fontAscentPx)
+            putDetail("fontDescentPx", lineMetrics.fontDescentPx)
+            putDetail("fontLineGapPx", lineMetrics.fontLineGapPx)
+            putDetail("mathLeadingPx", lineMetrics.mathLeadingPx)
+            putDetail("inkAscentPx", lineMetrics.inkAscentPx)
+            putDetail("inkDescentPx", lineMetrics.inkDescentPx)
+            putDetail("texBoxAscentPx", horizontal.laid.box.ascent)
+            putDetail("texBoxDescentPx", horizontal.laid.box.descent)
+            putDetail("hostReservePolicy", "MaxOfTypographicLineTeXBoxAndPaintInk")
+            putDetail("logicalAscentPx", lineMetrics.logicalAscentPx)
+            putDetail("logicalDescentPx", lineMetrics.logicalDescentPx)
+        }
         val resultDiagnostics = diagnostics.distinct()
         val resultDecisions = decisions.toList()
         val dumpMetadata = MathLayoutDebugDumpMetadata(

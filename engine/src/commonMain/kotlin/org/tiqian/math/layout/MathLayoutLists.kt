@@ -171,18 +171,16 @@ private fun MathLayoutPass.recordItalicCorrections(items: List<HorizontalItem>) 
             next = maxOf(next, index + 1)
             while (next < items.size && items[next].node is MathExplicitSpace) next++
             val rightClass = items.getOrNull(next)?.atomClass
-            decision(
-                "OpenTypeItalicCorrectionBoundary",
-                item.node.range,
-                "rightClass" to rightClass,
-                "correctionPx" to correction,
-                "owner" to when (item.node) {
+            decisionLog.record("OpenTypeItalicCorrectionBoundary", item.node.range, capacity = 4) {
+                putDetail("rightClass", rightClass)
+                putDetail("correctionPx", correction)
+                putDetail("owner", when (item.node) {
                     is MathList -> "compatible-ord-run-final-glyph"
                     is MathOperator -> "operator-noad"
                     else -> "character-noad"
-                },
-                "policy" to "nucleus-owned-not-next-atom-classified",
-            )
+                })
+                putDetail("policy", "nucleus-owned-not-next-atom-classified")
+            }
         }
     }
 }
@@ -324,16 +322,18 @@ private fun MathLayoutPass.recordOrdSequences(pending: List<PendingHorizontalIte
             endExclusive += 1
         }
         if (endExclusive - index >= 2) {
-            decision(
+            decisionLog.record(
                 "XeTeXNativeMathOrdNoadSequence",
                 pending[index].node.range.cover(pending[endExclusive - 1].node.range),
-                "noadCount" to (endExclusive - index),
-                "family" to family,
-                "alphabet" to alphabet,
-                "style" to first.style,
-                "shapingPolicy" to "OneNativeMathGlyphFieldPerSourceNoad",
-                "italicCorrectionPolicy" to "EachCompletedNoadOwnsItsCorrection",
-            )
+                capacity = 6,
+            ) {
+                putDetail("noadCount", endExclusive - index)
+                putDetail("family", family)
+                putDetail("alphabet", alphabet)
+                putDetail("style", first.style)
+                putDetail("shapingPolicy", "OneNativeMathGlyphFieldPerSourceNoad")
+                putDetail("italicCorrectionPolicy", "EachCompletedNoadOwnsItsCorrection")
+            }
         }
         index = endExclusive
     }

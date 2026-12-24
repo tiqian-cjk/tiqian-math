@@ -71,4 +71,47 @@ class LayoutDecisionLogTest {
         assertEquals(listOf("{name=outer}"), scripts)
         assertEquals("committed", log.entries.single().name)
     }
+
+    @Test
+    fun snapshotsPreserveMutableInputsDuplicateFieldsAndMapSemantics() {
+        val range = SourceRange(7, 9)
+        val log = LayoutDecisionLog()
+        val pieces = mutableListOf("head")
+        val fields = arrayOf<Pair<String, Any?>>(
+            "pieces" to pieces, "level" to 1, "range" to range, "level" to 2,
+            "missing" to null, "offset" to -0f,
+        )
+        log.record("snapshot", range, fields)
+        pieces += "tail"
+        fields[0] = "unrelated" to false
+        val actual = log.entries.single().details
+        val expected = linkedMapOf(
+            "pieces" to "[head]", "level" to "2", "range" to range.toString(),
+            "missing" to "null", "offset" to (-0f).toString(),
+        )
+        assertEquals(expected.toString(), actual.toString())
+        assertEquals(expected.keys.toList(), actual.keys.toList())
+        assertEquals(expected.values.toList(), actual.values.toList())
+        assertEquals(expected.size, actual.size)
+        assertEquals(expected.hashCode(), actual.hashCode())
+        assertEquals(expected, actual)
+        assertEquals(actual, expected)
+        assertEquals(null, actual["absent"])
+        assertEquals(true, "missing" in actual)
+    }
+
+    @Test
+    fun numericLabelsRetainExactFloatTextAcrossBothRecordingPaths() {
+        val log = LayoutDecisionLog()
+        val values = listOf(
+            0f, -0f, 0f, -0f, 12f, Float.fromBits(12f.toRawBits() + 1),
+            Float.MIN_VALUE, Float.MAX_VALUE, Float.NaN, Float.POSITIVE_INFINITY,
+        ) + List(256) { it / 11f }
+        for (value in values + values.asReversed()) {
+            log.record("pairs", SourceRange.Empty, arrayOf("value" to value))
+            log.record("fields", SourceRange.Empty, 1) { putDetail("value", value) }
+        }
+        val expected = (values + values.asReversed()).flatMap { listOf(it.toString(), it.toString()) }
+        assertEquals(expected, log.entries.map { it.details.getValue("value") })
+    }
 }
