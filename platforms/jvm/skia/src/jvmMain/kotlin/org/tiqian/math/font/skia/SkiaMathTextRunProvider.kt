@@ -56,7 +56,7 @@ class SkiaMathTextRunProvider private constructor(
             if (request.text.isEmpty()) return MeasuredMathRun(emptyList(), 0f, 0f, 0f, false)
             val font = font(request.fontSizePx)
             return try {
-                val collector = Collector()
+                val collector = SkiaGlyphRunCollector()
                 shaper.shape(
                     request.text,
                     TrivialFontRunIterator(request.text, font),
@@ -67,7 +67,7 @@ class SkiaMathTextRunProvider private constructor(
                     Float.MAX_VALUE,
                     collector,
                 )
-                val ids = collector.ids.toShortArray()
+                val ids = collector.glyphIds
                 val widths = font.getWidths(ids)
                 val clusterEnds = utf16ClusterEnds(ids.size, request.text.length) { collector.clusters[it] }
                 // One shaper call uses a single typeface and size. Share only the local ink
@@ -90,8 +90,8 @@ class SkiaMathTextRunProvider private constructor(
                     )
                     MeasuredMathGlyph(
                         glyphId = id.toUShort(),
-                        x = collector.x[index],
-                        baselineOffsetPx = collector.y[index],
+                        x = collector.xPositions[index],
+                        baselineOffsetPx = collector.yPositions[index],
                         advance = widths[index],
                         inkBounds = inkBounds,
                         textCluster = cluster,
@@ -138,30 +138,5 @@ class SkiaMathTextRunProvider private constructor(
         override fun canReplayGlyph(glyphId: UShort): Boolean =
             glyphId.toInt() != 0 && glyphId.toInt() < typeface.glyphsCount
         override fun close() { shaper.close(); typeface.close() }
-
-        private class Collector : RunHandler {
-            val ids = mutableListOf<Short>()
-            val x = mutableListOf<Float>()
-            val y = mutableListOf<Float>()
-            val clusters = mutableListOf<Int>()
-            var advance = 0f
-            private var pen = 0f
-            override fun beginLine() = Unit
-            override fun runInfo(info: RunInfo?) = Unit
-            override fun commitRunInfo() = Unit
-            override fun runOffset(info: RunInfo?) = Point(pen, 0f)
-            override fun commitRun(info: RunInfo?, glyphs: ShortArray?, positions: Array<Point?>?, clusters: IntArray?) {
-                if (info == null || glyphs == null || positions == null) return
-                glyphs.forEachIndexed { index, glyph ->
-                    ids += glyph
-                    x += positions[index]?.x ?: pen
-                    y += positions[index]?.y ?: 0f
-                    this.clusters += clusters?.getOrElse(index) { 0 } ?: 0
-                }
-                pen += info.advanceX
-                advance = pen
-            }
-            override fun commitLine() = Unit
-        }
     }
 }

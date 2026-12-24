@@ -5,10 +5,8 @@ import org.jetbrains.skia.Font
 import org.jetbrains.skia.FontMgr
 import org.jetbrains.skia.Path
 import org.jetbrains.skia.PathOp
-import org.jetbrains.skia.Point
 import org.jetbrains.skia.Rect
 import org.jetbrains.skia.Typeface
-import org.jetbrains.skia.shaper.RunHandler
 import org.jetbrains.skia.shaper.RunInfo
 import org.jetbrains.skia.shaper.Shaper
 import org.jetbrains.skia.shaper.ShapingOptions
@@ -163,7 +161,7 @@ class SkiaMathFontFace(
         return shapedRunCache.getOrPut(key) {
             val font = font(fontSizePx)
             try {
-                val collector = GlyphCollector()
+                val collector = SkiaGlyphRunCollector()
                 val scriptLevel = style.openTypeScriptLevel
                 val features = if (scriptLevel == 0) null else "ssty=$scriptLevel"
                 shaper.shape(
@@ -178,9 +176,9 @@ class SkiaMathFontFace(
                 )
                 measuredRun(
                     font,
-                    collector.glyphIds.toShortArray(),
-                    collector.xPositions.toFloatArray(),
-                    collector.clusters.toIntArray(),
+                    collector.glyphIds,
+                    collector.xPositions,
+                    collector.clusters,
                     collector.advance,
                     boundsSource,
                 )
@@ -242,8 +240,8 @@ class SkiaMathFontFace(
                     ids,
                     floatArrayOf(0f),
                     intArrayOf(0),
-                    font.getWidths(ids).single(),
-                    boundsSource,
+                    runAdvance = null,
+                    boundsSource = boundsSource,
                 )
             } finally {
                 font.close()
@@ -300,12 +298,13 @@ class SkiaMathFontFace(
         glyphIds: ShortArray,
         xPositions: FloatArray,
         clusters: IntArray,
-        runAdvance: Float,
+        runAdvance: Float?,
         boundsSource: MathGlyphBoundsSource,
     ): MeasuredMathRun {
         val size = font.size
         val widths = font.getWidths(glyphIds)
         val reportedBounds = if (boundsSource == MathGlyphBoundsSource.FontReported) font.getBounds(glyphIds) else null
+        var fallbackBounds: Array<Rect>? = reportedBounds
         var usedReportedBounds = false
         val glyphs = glyphIds.indices.map { glyphIndex ->
             val glyphId = glyphIds[glyphIndex]
@@ -313,7 +312,7 @@ class SkiaMathFontFace(
             val bound = when {
                 outline.isEmpty -> {
                     usedReportedBounds = true
-                    val reported = reportedBounds?.get(glyphIndex) ?: font.getBounds(shortArrayOf(glyphId)).single()
+                    val reported = (fallbackBounds ?: font.getBounds(glyphIds).also { fallbackBounds = it })[glyphIndex]
                     MathRect(reported.left, reported.top, reported.right, reported.bottom)
                 }
                 reportedBounds == null -> outline.atSize(size)
@@ -321,11 +320,11 @@ class SkiaMathFontFace(
             }
             MeasuredMathGlyph(
                 glyphId = glyphId.toUShort(),
-                x = xPositions.getOrElse(glyphIndex) { widths.take(glyphIndex).sum() },
+                x = xPositions[glyphIndex],
                 baselineOffsetPx = 0f,
                 advance = widths[glyphIndex],
                 inkBounds = bound,
-                textCluster = clusters.getOrElse(glyphIndex) { 0 },
+                textCluster = clusters[glyphIndex],
                 faceId = faceId,
                 fontClass = fontClass,
                 requestedWeight = requestedWeight,
@@ -337,7 +336,7 @@ class SkiaMathFontFace(
         val glyphAdvanceWidth = glyphs.maxOfOrNull { it.x + it.advance } ?: 0f
         return MeasuredMathRun(
             glyphs = glyphs,
-            width = max(runAdvance, glyphAdvanceWidth),
+            width = max(runAdvance ?: widths.single(), glyphAdvanceWidth),
             ascent = ascent,
             descent = descent,
             missingGlyph = glyphIds.any { it.toInt() == 0 },
@@ -461,38 +460,6 @@ class SkiaMathFontFace(
         constructionOutlineCache.close()
         shaper.close()
         typeface.close()
-    }
-
-    private class GlyphCollector : RunHandler {
-        val glyphIds = mutableListOf<Short>()
-        val xPositions = mutableListOf<Float>()
-        val clusters = mutableListOf<Int>()
-        var advance: Float = 0f
-            private set
-        private var penX = 0f
-
-        override fun beginLine() = Unit
-        override fun runInfo(info: RunInfo?) = Unit
-        override fun commitRunInfo() = Unit
-        override fun runOffset(info: RunInfo?): Point = Point(penX, 0f)
-
-        override fun commitRun(
-            info: RunInfo?,
-            glyphs: ShortArray?,
-            positions: Array<Point?>?,
-            clusters: IntArray?,
-        ) {
-            if (info == null || glyphs == null || positions == null) return
-            glyphs.forEachIndexed { glyphIndex, glyphId ->
-                glyphIds += glyphId
-                xPositions += (positions.getOrNull(glyphIndex)?.x ?: penX)
-                this.clusters += clusters?.getOrElse(glyphIndex) { 0 } ?: 0
-            }
-            penX += info.advanceX
-            advance = penX
-        }
-
-        override fun commitLine() = Unit
     }
 }
 
