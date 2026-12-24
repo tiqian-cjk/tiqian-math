@@ -76,21 +76,6 @@ internal fun MathLayoutPass.layoutScriptsWithBase(
     val subscriptX = horizontalPlacement.subscriptXPx
     val upper = superscript?.box
     val lower = subscript?.box
-    val glyphs = buildList<MathGlyphPlacement> {
-        addAll(base.box.glyphs)
-        upper?.glyphs?.mapTo(this) { it.translated(checkNotNull(superscriptX), -superscriptShift) }
-        lower?.glyphs?.mapTo(this) { it.translated(checkNotNull(subscriptX), subscriptShift) }
-    }
-    val rules = buildList<MathRulePlacement> {
-        addAll(base.box.rules)
-        upper?.rules?.mapTo(this) { it.translated(checkNotNull(superscriptX), -superscriptShift) }
-        lower?.rules?.mapTo(this) { it.translated(checkNotNull(subscriptX), subscriptShift) }
-    }
-    val hostTextRuns = buildList<MathHostTextPlacement> {
-        addAll(base.box.hostTextRuns)
-        upper?.hostTextRuns?.mapTo(this) { it.translated(checkNotNull(superscriptX), -superscriptShift) }
-        lower?.hostTextRuns?.mapTo(this) { it.translated(checkNotNull(subscriptX), subscriptShift) }
-    }
     val width = horizontalPlacement.logicalWidthPx
     decision(
         "OpenTypeMathScriptPlacement",
@@ -178,17 +163,14 @@ internal fun MathLayoutPass.layoutScriptsWithBase(
         "texCleanBoxSubscriptShiftPx" to subscriptShift,
         "boxKernPolicy" to "single-glyph-corners-else-zero",
     )
-    val scriptBox = geometryExtentsPreservingLogicalChildren(
+    val scriptBox = composeChildren(
         width,
-        glyphs,
-        rules,
         node.range,
         buildList {
-            add(base.box to 0f)
-            upper?.let { add(it to -superscriptShift) }
-            lower?.let { add(it to subscriptShift) }
+            add(LayoutChild(base.box))
+            upper?.let { add(LayoutChild(it, checkNotNull(superscriptX), -superscriptShift)) }
+            lower?.let { add(LayoutChild(it, checkNotNull(subscriptX), subscriptShift)) }
         },
-        hostTextRuns = hostTextRuns,
     )
     return LaidNode(
         node = node,

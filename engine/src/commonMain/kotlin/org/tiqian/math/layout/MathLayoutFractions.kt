@@ -123,7 +123,6 @@ private fun MathLayoutPass.refineFractionChildBox(box: MathBox, node: MathFracti
 }
 
 private fun MathLayoutPass.addNullFractionDelimiters(stack: MathBox, node: MathFraction): MathBox {
-    val shiftedStack = stack.translated(nullDelimiterSpacePx, 0f)
     val rightSpace = if (node.retainRightNullDelimiterSpace) nullDelimiterSpacePx else 0f
     decision(
         "TeXFractionNullDelimiters",
@@ -138,13 +137,10 @@ private fun MathLayoutPass.addNullFractionDelimiters(stack: MathBox, node: MathF
             "AmsmathCfracTrailingNullDelimiterSpaceCancellation"
         },
     )
-    return geometryExtentsPreservingLogicalChildren(
+    return composeChildren(
         width = stack.width + nullDelimiterSpacePx + rightSpace,
-        glyphs = shiftedStack.glyphs,
-        rules = shiftedStack.rules,
         range = node.range,
-        children = listOf(stack to 0f),
-        hostTextRuns = shiftedStack.hostTextRuns,
+        children = listOf(LayoutChild(stack, nullDelimiterSpacePx)),
     )
 }
 
@@ -253,18 +249,14 @@ private fun MathLayoutPass.layoutFractionStack(
         )
     }
 
-    val shiftedNumerator = numerator.translated(numeratorX, -numeratorShift)
-    val shiftedDenominator = denominator.translated(denominatorX, denominatorShift)
-    return geometryExtentsPreservingLogicalChildren(
+    return composeChildren(
         width = contentWidth,
-        glyphs = shiftedNumerator.glyphs + shiftedDenominator.glyphs,
-        rules = shiftedNumerator.rules + shiftedDenominator.rules + rules,
         range = node.range,
         children = listOf(
-            numerator to -numeratorShift,
-            denominator to denominatorShift,
+            LayoutChild(numerator, numeratorX, -numeratorShift),
+            LayoutChild(denominator, denominatorX, denominatorShift),
         ),
-        hostTextRuns = shiftedNumerator.hostTextRuns + shiftedDenominator.hostTextRuns,
+        trailingRules = rules,
     )
 }
 
@@ -522,8 +514,6 @@ private fun MathLayoutPass.addFractionParentheses(
         // LaTeX's genfrac wrapper, there are no synthetic null delimiters or cancellation kerns.
         val stackX = leftBox.width
         val rightX = stackX + stack.width
-        val shiftedStack = stack.translated(stackX, 0f)
-        val shiftedRight = rightBox.translated(rightX, 0f)
         decision(
             "TeXGeneralizedChooseFractionNoadPacking",
             node.range,
@@ -537,17 +527,9 @@ private fun MathLayoutPass.addFractionParentheses(
             "nullDelimiterSpaceUsed" to false,
             "policy" to "XeTeXPrimitiveFractionRealDelimiterPacking",
         )
-        return geometryExtentsPreservingLogicalChildren(
-            rightX + rightBox.width,
-            leftBox.glyphs + shiftedStack.glyphs + shiftedRight.glyphs,
-            leftBox.rules + shiftedStack.rules + shiftedRight.rules,
-            node.range,
-            listOf(
-                leftBox to 0f,
-                stack to 0f,
-                rightBox to 0f,
-            ),
-            hostTextRuns = leftBox.hostTextRuns + shiftedStack.hostTextRuns + shiftedRight.hostTextRuns,
+        return composeChildren(
+            rightX + rightBox.width, node.range,
+            listOf(LayoutChild(leftBox), LayoutChild(stack, stackX), LayoutChild(rightBox, rightX)),
         )
     }
     // The primitive fraction noad contains a null delimiter box on both sides. LaTeX2e's
@@ -557,8 +539,6 @@ private fun MathLayoutPass.addFractionParentheses(
     val fractionNoadX = leftBox.width - nullDelimiterSpacePx
     val stackX = fractionNoadX + nullDelimiterSpacePx
     val rightX = fractionNoadX + fractionNoad.width - nullDelimiterSpacePx
-    val shiftedFractionNoad = fractionNoad.translated(fractionNoadX, 0f)
-    val shiftedRight = rightBox.translated(rightX, 0f)
     decision(
         "TeXBinomialFractionNoadPacking",
         node.range,
@@ -577,16 +557,8 @@ private fun MathLayoutPass.addFractionParentheses(
         "totalAdvancePx" to (rightX + rightBox.width),
         "policy" to "TeXFractionNullDelimiterCancellationNoInkCollisionKern",
     )
-    return geometryExtentsPreservingLogicalChildren(
-        rightX + rightBox.width,
-        leftBox.glyphs + shiftedFractionNoad.glyphs + shiftedRight.glyphs,
-        leftBox.rules + shiftedFractionNoad.rules + shiftedRight.rules,
-        node.range,
-        listOf(
-            leftBox to 0f,
-            fractionNoad to 0f,
-            rightBox to 0f,
-        ),
-        hostTextRuns = leftBox.hostTextRuns + shiftedFractionNoad.hostTextRuns + shiftedRight.hostTextRuns,
+    return composeChildren(
+        rightX + rightBox.width, node.range,
+        listOf(LayoutChild(leftBox), LayoutChild(fractionNoad, fractionNoadX), LayoutChild(rightBox, rightX)),
     )
 }

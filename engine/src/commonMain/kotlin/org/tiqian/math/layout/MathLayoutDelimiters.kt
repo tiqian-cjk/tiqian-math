@@ -90,11 +90,10 @@ internal fun MathLayoutPass.layoutDelimited(
     val rules = mutableListOf<MathRulePlacement>()
     val paintGroups = mutableListOf<MathConstructionPaintGroup>()
     fun append(box: MathBox) {
-        val shifted = box.translated(x, 0f)
-        glyphs += shifted.glyphs
-        hostTextRuns += shifted.hostTextRuns
-        rules += shifted.rules
-        paintGroups += shifted.constructionPaintGroups
+        box.glyphs.mapTo(glyphs) { it.translated(x, 0f) }
+        box.hostTextRuns.mapTo(hostTextRuns) { it.translated(x, 0f) }
+        box.rules.mapTo(rules) { it.translated(x, 0f) }
+        if (box.constructionPaintGroups.isNotEmpty()) paintGroups.addAll(box.constructionPaintGroups)
         x += box.width
     }
     append(left)

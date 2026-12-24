@@ -15,32 +15,7 @@ import kotlin.math.max
 /** Uses the composable TeX box metric produced with the radicand; no content guessing. */
 private fun MathLayoutPass.refineRadicalCleanBox(box: MathBox, node: MathRadical): MathBox {
     val clean = box.texCleanBoxMetrics
-    // Replay exact outlines for the radical's painted radicand without deriving its TeX box
-    // from that flattened union. The already completed clean metric remains authoritative.
-    val paintedGlyphs = box.glyphs.map { placement ->
-        if (mathFontForFaceOrNull(placement.faceId) == null) return@map placement
-        val glyph = measureGlyphOutlineForFace(
-            placement.faceId,
-            placement.glyphId,
-            placement.fontSizePx,
-            placement.style,
-            placement.sourceRange,
-        ).glyphs.singleOrNull() ?: return@map placement
-        placement.copy(inkBounds = glyph.inkBounds.translated(placement.x, placement.baselineY))
-    }
-    val painted = geometryExtents(
-        box.width,
-        paintedGlyphs,
-        box.rules,
-        box.range,
-        box.constructionPaintGroups,
-        box.hostTextRuns,
-    )
-    val refined = painted.copy(
-        ascent = clean.ascent,
-        descent = clean.descent,
-        texCleanBoxMetrics = clean,
-    )
+    val refined = radicalCleanBox(box)
     val exactOutlineBoundsAvailable =
         MathTeXCleanBoxEvidence.FontReportedGlyphBounds !in clean.evidence
     val cleanMinusPaintedInkAbove = clean.ascent - (-box.inkBounds.top).coerceAtLeast(0f)
@@ -301,8 +276,6 @@ internal fun MathLayoutPass.layoutRadical(
     val unindexedDescent = max(radicand.descent, texDelimiterDescentInB).coerceAtLeast(0f)
     val actualGap = -radicand.ascent - ruleBottomInB
     val radicandXInB = rawRadical.width
-    val radicalInB = rawRadical.translated(0f, radicalBaselineInB)
-    val radicandInB = radicand.translated(radicandXInB, 0f)
     val constructionPaintGroup = MathConstructionPaintGroup(
         id = nextConstructionPaintGroupId++,
         kind = MathConstructionPaintKind.Radical,
@@ -315,12 +288,6 @@ internal fun MathLayoutPass.layoutRadical(
         outlinePolicy = MathConstructionOutlinePolicy.RequireOutlineUnion,
         faceId = constructionFaceId,
     )
-    val groupedRadicalInB = radicalInB.copy(
-        glyphs = radicalInB.glyphs.map {
-            it.copy(constructionGroupId = constructionPaintGroup.id)
-        },
-        constructionPaintGroups = radicalInB.constructionPaintGroups + constructionPaintGroup,
-    )
     val ruleInB = MathRulePlacement(
         left = radicalTopStrokeRightPx,
         top = ruleTopInB,
@@ -329,25 +296,15 @@ internal fun MathLayoutPass.layoutRadical(
         sourceRange = node.commandRange,
         constructionGroupId = constructionPaintGroup.id,
     )
-    val unindexedGeometry = geometryExtents(
-        width = radicandXInB + radicand.width,
-        glyphs = groupedRadicalInB.glyphs + radicandInB.glyphs,
-        rules = groupedRadicalInB.rules + radicandInB.rules + ruleInB,
-        range = node.range,
-        constructionPaintGroups =
-            groupedRadicalInB.constructionPaintGroups + radicandInB.constructionPaintGroups,
-        hostTextRuns = groupedRadicalInB.hostTextRuns + radicandInB.hostTextRuns,
-    )
-    val unindexedBox = unindexedGeometry.copy(
+    val unindexedBox = radicalBodyBox(
+        sign = rawRadical,
+        signBaseline = radicalBaselineInB,
+        radicand = radicand,
+        bar = ruleInB,
+        group = constructionPaintGroup,
         ascent = unindexedAscent,
         descent = unindexedDescent,
-        texCleanBoxMetrics = MathTeXCleanBoxMetrics(
-            ascent = unindexedAscent,
-            descent = unindexedDescent,
-            policy = MathTeXCleanBoxPolicy.CompletedLayoutBox,
-            evidence = unindexedGeometry.texCleanBoxMetrics.evidence +
-                MathTeXCleanBoxEvidence.CompletedChildBox,
-        ),
+        range = node.range,
     )
 
     // unicode-math's XeTeX root wrapper supplies signed MATH kerns and raises the degree by
@@ -384,10 +341,8 @@ internal fun MathLayoutPass.layoutRadical(
     } else {
         -degreeRaisePx!!
     }
-    val shiftedUnindexed = unindexedBox.translated(unindexedX, 0f)
-    val shiftedDegree = degree?.translated(degreeX!!, degreeBaselineY!!)
-    val shiftedRadicalInk = groupedRadicalInB.inkBounds.translated(unindexedX, 0f)
-    val shiftedRadicandInk = radicandInB.inkBounds.translated(unindexedX, 0f)
+    val shiftedRadicalInk = rawRadical.inkBounds.translated(0f, radicalBaselineInB).translated(unindexedX, 0f)
+    val shiftedRadicandInk = radicand.inkBounds.translated(radicandXInB, 0f).translated(unindexedX, 0f)
     val coversRadicandBottom =
         shiftedRadicalInk.bottom + GEOMETRY_EPSILON_PX >= shiftedRadicandInk.bottom
     if (!coversRadicandBottom) {
@@ -398,23 +353,23 @@ internal fun MathLayoutPass.layoutRadical(
             DiagnosticSeverity.Warning,
         )
     }
-    val inkBox = geometryExtentsPreservingLogicalChildren(
-        width = logicalWidth,
-        glyphs = shiftedUnindexed.glyphs + shiftedDegree?.glyphs.orEmpty(),
-        rules = shiftedUnindexed.rules + shiftedDegree?.rules.orEmpty(),
-        range = node.range,
-        children = buildList {
-            add(unindexedBox to 0f)
-            degree?.let { add(it to degreeBaselineY!!) }
-        },
-        hostTextRuns = shiftedUnindexed.hostTextRuns + shiftedDegree?.hostTextRuns.orEmpty(),
-    )
-    val box = inkBox
-    val rule = shiftedUnindexed.rules.last()
+    val box = if (degree == null) {
+        unindexedBox
+    } else {
+        composeChildren(
+            width = logicalWidth,
+            range = node.range,
+            children = listOf(
+                LayoutChild(unindexedBox, unindexedX),
+                LayoutChild(degree, checkNotNull(degreeX), checkNotNull(degreeBaselineY)),
+            ),
+        )
+    }
+    val rule = if (degree == null) unindexedBox.rules.last() else ruleInB.translated(unindexedX, 0f)
     val radicalX = unindexedX
     val radicandX = unindexedX + radicandXInB
     val degreeLogicalBottomY = if (degree == null) null else degreeBaselineY!! + degree.descent
-    val degreeInkBottomY = shiftedDegree?.inkBounds?.bottom
+    val degreeInkBottomY = degree?.let { it.inkBounds.bottom + checkNotNull(degreeBaselineY) }
 
     decision(
         "TeXRadicalNoad",
@@ -641,5 +596,49 @@ internal fun MathLayoutPass.layoutRadical(
         italicCorrectionPx = 0f,
         style = style,
         scriptBaseKind = ScriptBaseKind.CompoundBox,
+    )
+}
+
+/** Complete TeX's unindexed box B once. Only the radical sign and bar share the new paint group. */
+private fun MathLayoutPass.radicalBodyBox(
+    sign: MathBox,
+    signBaseline: Float,
+    radicand: MathBox,
+    bar: MathRulePlacement,
+    group: MathConstructionPaintGroup,
+    ascent: Float,
+    descent: Float,
+    range: SourceRange,
+): MathBox {
+    // B is already in the formula coordinate system for an ordinary root. Apply the
+    // origin to the sign and bar here so a zero offset also normalizes signed zero.
+    val radicandX = sign.width + 0f
+    val signY = signBaseline + 0f
+    val painted = geometryExtents(
+        width = radicandX + radicand.width,
+        glyphs = buildList(sign.glyphs.size + radicand.glyphs.size) {
+            sign.glyphs.mapTo(this) { it.translated(0f, signY, group.id) }
+            radicand.glyphs.mapTo(this) { it.translated(radicandX, 0f) }
+        },
+        rules = buildList(radicand.rules.size + 1) {
+            radicand.rules.mapTo(this) { it.translated(radicandX, 0f) }
+            add(bar.translated(0f, 0f))
+        },
+        range = range,
+        constructionPaintGroups = listOf(group) + radicand.constructionPaintGroups,
+        hostTextRuns = radicand.hostTextRuns.map { it.translated(radicandX, 0f) },
+    )
+    return painted.copy(
+        ascent = ascent,
+        descent = descent,
+        texCleanBoxMetrics = MathTeXCleanBoxMetrics(
+            ascent = ascent,
+            descent = descent,
+            policy = MathTeXCleanBoxPolicy.CompletedLayoutBox,
+            evidence = buildSet {
+                addAll(painted.texCleanBoxMetrics.evidence)
+                add(MathTeXCleanBoxEvidence.CompletedChildBox)
+            },
+        ),
     )
 }

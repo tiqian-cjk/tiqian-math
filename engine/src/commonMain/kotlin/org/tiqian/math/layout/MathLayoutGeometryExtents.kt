@@ -2,6 +2,7 @@ package org.tiqian.math.layout
 
 import org.tiqian.math.core.*
 import org.tiqian.math.font.MathGlyphBoundsSource
+import org.tiqian.math.font.MeasuredMathRun
 import kotlin.math.max
 
 internal fun MathLayoutPass.formulaLineMetrics(box: MathBox, style: MathStyle): MathFormulaLineMetrics {
@@ -38,6 +39,70 @@ private fun Set<MathTeXCleanBoxEvidence>.including(item: MathTeXCleanBoxEvidence
         else -> this + item
     }
 
+private fun MathLayoutPass.outlineMeasurement(placement: MathGlyphPlacement): MeasuredMathRun? {
+    if (mathFontForFaceOrNull(placement.faceId) == null) return null
+    return measureGlyphOutlineForFace(
+        placement.faceId, placement.glyphId, placement.fontSizePx, placement.style, placement.sourceRange,
+    )
+}
+
+private fun MeasuredMathRun?.cleanBoxEvidence(): MathTeXCleanBoxEvidence =
+    if (this == null || boundsSource == MathGlyphBoundsSource.Outline) {
+        MathTeXCleanBoxEvidence.GlyphOutline
+    } else {
+        MathTeXCleanBoxEvidence.FontReportedGlyphBounds
+    }
+
+private fun MathGlyphPlacement.withOutlineInk(measured: MeasuredMathRun?): MathGlyphPlacement {
+    val local = measured?.glyphs?.singleOrNull()?.inkBounds ?: return this
+    val ink = local.translated(x, baselineY)
+    return if (ink == inkBounds) this else copy(inkBounds = ink)
+}
+
+/** A radical retains the completed logical metrics even when its painted outlines change. */
+internal fun MathLayoutPass.radicalCleanBox(box: MathBox): MathBox {
+    val painted = box.glyphs.mapChanged { it.withOutlineInk(outlineMeasurement(it)) }
+    val geometry = geometryExtents(
+        box.width, painted, box.rules, box.range, box.constructionPaintGroups, box.hostTextRuns,
+    )
+    val clean = box.texCleanBoxMetrics
+    return geometry.copy(ascent = clean.ascent, descent = clean.descent, texCleanBoxMetrics = clean)
+}
+
+/** Character nuclei use the actual glyph extents without adding the origin to the ink union. */
+internal fun MathLayoutPass.characterOutlineBox(box: MathBox): MathBox {
+    var evidence = emptySet<MathTeXCleanBoxEvidence>()
+    var left = Float.POSITIVE_INFINITY
+    var top = Float.POSITIVE_INFINITY
+    var right = Float.NEGATIVE_INFINITY
+    var bottom = Float.NEGATIVE_INFINITY
+    var advance = Float.NEGATIVE_INFINITY
+    val glyphs = box.glyphs.mapChanged { placement ->
+        val measured = outlineMeasurement(placement)
+        evidence = evidence.including(measured.cleanBoxEvidence())
+        val glyph = placement.withOutlineInk(measured)
+        val ink = glyph.inkBounds
+        left = minOf(left, ink.left)
+        top = minOf(top, ink.top)
+        right = maxOf(right, ink.right)
+        bottom = maxOf(bottom, ink.bottom)
+        advance = maxOf(advance, glyph.x + glyph.advance)
+        glyph
+    }
+    val ascent = (-top).coerceAtLeast(0f)
+    val descent = bottom.coerceAtLeast(0f)
+    return box.copy(
+        width = advance,
+        ascent = ascent,
+        descent = descent,
+        inkBounds = MathRect(left, top, right, bottom),
+        glyphs = glyphs,
+        texCleanBoxMetrics = MathTeXCleanBoxMetrics(
+            ascent, descent, MathTeXCleanBoxPolicy.GlyphOutlineUnion, evidence,
+        ),
+    )
+}
+
 internal fun MathLayoutPass.geometryExtents(
     width: Float,
     glyphs: List<MathGlyphPlacement>,
@@ -67,21 +132,8 @@ internal fun MathLayoutPass.geometryExtents(
             glyphBottom = maxOf(glyphBottom, placement.inkBounds.bottom)
         }
 
-        val measured = if (mathFontForFaceOrNull(placement.faceId) == null) null else {
-            measureGlyphOutlineForFace(
-                placement.faceId,
-                placement.glyphId,
-                placement.fontSizePx,
-                placement.style,
-                placement.sourceRange,
-            )
-        }
-        val evidence = if (measured == null || measured.boundsSource == MathGlyphBoundsSource.Outline) {
-            MathTeXCleanBoxEvidence.GlyphOutline
-        } else {
-            MathTeXCleanBoxEvidence.FontReportedGlyphBounds
-        }
-        cleanEvidence = cleanEvidence.including(evidence)
+        val measured = outlineMeasurement(placement)
+        cleanEvidence = cleanEvidence.including(measured.cleanBoxEvidence())
         // The clean box uses only the vertical projections of the local outline.
         val localInk = measured?.glyphs?.singleOrNull()?.inkBounds
         val top = if (localInk != null) localInk.top + placement.baselineY else placement.inkBounds.top

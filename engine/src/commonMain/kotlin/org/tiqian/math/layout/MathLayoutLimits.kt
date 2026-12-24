@@ -585,21 +585,14 @@ private fun MathLayoutPass.placeStackedLimits(
     val baseX = (logicalWidth - base.box.width) / 2f
     val upperX = upper?.let { (logicalWidth - it.box.width) / 2f + halfItalicCorrection }
     val lowerX = lower?.let { (logicalWidth - it.box.width) / 2f - halfItalicCorrection }
-    val shiftedBase = base.box.translated(baseX, 0f)
-    val shiftedUpper = upper?.let { it.box.translated(upperX!!, -upperShift!!) }
-    val shiftedLower = lower?.let { it.box.translated(lowerX!!, lowerShift!!) }
-    val unpaddedBox = geometryExtentsPreservingLogicalChildren(
+    val unpaddedBox = composeChildren(
         logicalWidth,
-        shiftedBase.glyphs + shiftedUpper?.glyphs.orEmpty() + shiftedLower?.glyphs.orEmpty(),
-        shiftedBase.rules + shiftedUpper?.rules.orEmpty() + shiftedLower?.rules.orEmpty(),
         range,
         buildList {
-            add(base.box to 0f)
-            upper?.let { add(it.box to -upperShift!!) }
-            lower?.let { add(it.box to lowerShift!!) }
+            add(LayoutChild(base.box, baseX))
+            upper?.let { add(LayoutChild(it.box, checkNotNull(upperX), -checkNotNull(upperShift))) }
+            lower?.let { add(LayoutChild(it.box, checkNotNull(lowerX), checkNotNull(lowerShift))) }
         },
-        hostTextRuns = shiftedBase.hostTextRuns + shiftedUpper?.hostTextRuns.orEmpty() +
-            shiftedLower?.hostTextRuns.orEmpty(),
     )
     val box = unpaddedBox.copy(
         ascent = unpaddedBox.ascent + upperOuterPadding,

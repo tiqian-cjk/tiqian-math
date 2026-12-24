@@ -2,7 +2,6 @@ package org.tiqian.math.layout
 
 import org.tiqian.math.core.*
 import org.tiqian.math.font.MathFontFace
-import org.tiqian.math.font.MathGlyphBoundsSource
 import org.tiqian.math.font.MathTextRunProvider
 import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.MeasuredOutlineConstructionRun
@@ -431,49 +430,7 @@ internal class MathLayoutPass(
         if (scriptBaseKind != ScriptBaseKind.Character || box.glyphs.isEmpty()) {
             return copy(box = box.completedTeXBox())
         }
-        val evidence = mutableSetOf<MathTeXCleanBoxEvidence>()
-        val outlineGlyphs = box.glyphs.map { placement ->
-            if (mathFontForFaceOrNull(placement.faceId) == null) {
-                evidence += MathTeXCleanBoxEvidence.GlyphOutline
-                return@map placement
-            }
-            val measured = measureGlyphOutlineForFace(
-                placement.faceId,
-                placement.glyphId,
-                placement.fontSizePx,
-                placement.style,
-                placement.sourceRange,
-            )
-            evidence += if (measured.boundsSource == MathGlyphBoundsSource.Outline) {
-                MathTeXCleanBoxEvidence.GlyphOutline
-            } else {
-                MathTeXCleanBoxEvidence.FontReportedGlyphBounds
-            }
-            val glyph = measured.glyphs.singleOrNull() ?: return@map placement
-            placement.copy(inkBounds = glyph.inkBounds.translated(placement.x, placement.baselineY))
-        }
-        val left = outlineGlyphs.minOfOrNull { it.inkBounds.left } ?: 0f
-        val top = outlineGlyphs.minOfOrNull { it.inkBounds.top } ?: 0f
-        val right = outlineGlyphs.maxOfOrNull { it.inkBounds.right } ?: 0f
-        val bottom = outlineGlyphs.maxOfOrNull { it.inkBounds.bottom } ?: 0f
-        val logicalAdvance = outlineGlyphs.maxOfOrNull { it.x + it.advance } ?: box.width
-        val ascent = (-top).coerceAtLeast(0f)
-        val descent = bottom.coerceAtLeast(0f)
-        return copy(
-            box = box.copy(
-                width = logicalAdvance,
-                ascent = ascent,
-                descent = descent,
-                inkBounds = MathRect(left, top, right, bottom),
-                glyphs = outlineGlyphs,
-                texCleanBoxMetrics = MathTeXCleanBoxMetrics(
-                    ascent = ascent,
-                    descent = descent,
-                    policy = MathTeXCleanBoxPolicy.GlyphOutlineUnion,
-                    evidence = evidence,
-                ),
-            ),
-        )
+        return copy(box = characterOutlineBox(box))
     }
 
     internal fun MathBox.completedTeXBox(): MathBox = copy(
@@ -483,7 +440,11 @@ internal class MathLayoutPass(
 
     /** XeTeX `clean_box` completes a math field with its terminal italic correction. */
     internal fun LaidNode.completedTeXMathField(): LaidNode = copy(
-        box = box.completedTeXBox().copy(width = box.width + italicCorrectionPx.coerceAtLeast(0f)),
+        box = box.copy(
+            width = box.width + italicCorrectionPx.coerceAtLeast(0f),
+            ascent = box.texCleanBoxMetrics.ascent,
+            descent = box.texCleanBoxMetrics.descent,
+        ),
         italicCorrectionPx = 0f,
     )
 
