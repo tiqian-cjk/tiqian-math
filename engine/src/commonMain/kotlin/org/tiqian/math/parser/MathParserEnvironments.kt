@@ -302,30 +302,13 @@ internal fun ParserState.parseEquationTag(command: MathToken): MathEquationTag {
 }
 
 internal fun ParserState.parseOptionalRowSpacing(separator: MathToken): MathTeXDimension? {
-    skipIgnored()
-    val opening = peek()
-    if (opening.kind != MathTokenKind.Symbol || opening.text != "[") return null
-    advance()
-    val contentStart = opening.range.endExclusive
-    var closing: MathToken? = null
-    while (peek().kind != MathTokenKind.End) {
-        val token = peek()
-        if (token.kind == MathTokenKind.Symbol && token.text == "]") {
-            closing = advance()
-            break
-        }
-        if (
-            token.kind == MathTokenKind.ControlSymbol && token.text == "\\" ||
+    val argument = readRawBracketArgument { token ->
+        token.kind == MathTokenKind.ControlSymbol && token.text == "\\" ||
             token.kind == MathTokenKind.ControlWord && token.text == "end"
-        ) {
-            break
-        }
-        advance()
-    }
-    val contentEnd = closing?.range?.start ?: peek().range.start
-    val contentRange = SourceRange(contentStart, contentEnd.coerceAtLeast(contentStart))
-    val totalRange = closing?.range?.let(opening.range::cover) ?: opening.range.cover(contentRange)
-    if (closing == null) {
+    } ?: return null
+    val contentRange = argument.content
+    val totalRange = argument.range
+    if (!argument.closed) {
         diagnostics += MathDiagnostic(
             DiagnosticCode.InvalidRowSpacing,
             "Optional row spacing after \\\\ is not closed",

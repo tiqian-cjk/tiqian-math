@@ -10,7 +10,6 @@ import org.tiqian.math.parser.ParserState.Companion.extensibleArrowCommands
 import org.tiqian.math.parser.ParserState.Companion.fixedDelimiterCommands
 import org.tiqian.math.parser.ParserState.Companion.functionNames
 import org.tiqian.math.parser.ParserState.Companion.limitsModifiers
-import org.tiqian.math.parser.ParserState.Companion.namedPaintColors
 import org.tiqian.math.parser.ParserState.Companion.overUnderCommands
 import org.tiqian.math.parser.ParserState.Companion.ruleDecorationCommands
 import org.tiqian.math.parser.ParserState.Companion.styleCommands
@@ -154,17 +153,7 @@ internal fun ParserState.parseControlWord(token: MathToken): MathNode {
         val body = parseRequiredArgument(token, "cancellation body")
         return MathCancel(body, token.range, token.range.cover(body.range))
     }
-    if (token.text == "rule") {
-        val raise = parseOptionalRuleRaise(token)
-        val width = parseRuleDimensionArgument(token, "width", allowNegative = false)
-        val height = parseRuleDimensionArgument(token, "height", allowNegative = false)
-        if (width == null || height == null) {
-            val range = token.range.cover((height ?: width ?: raise)?.range ?: token.range)
-            return MathErrorNode(sourceSlice(range), range)
-        }
-        val range = token.range.cover(height.range)
-        return MathRuleBox(width, height, raise, token.range, range)
-    }
+    if (token.text == "rule") return parseRuleBox(token)
     if (token.text == "rlap" || token.text == "llap") {
         val body = parseRequiredArgument(token, "lap content")
         return MathLap(
@@ -199,7 +188,7 @@ internal fun ParserState.parseControlWord(token: MathToken): MathNode {
     }
     if (token.text == "color") {
         val argument = parseTextArgument(token, "color name")
-        val sourceName = argument.segments.joinToString("") { it.text }.trim()
+        val sourceName = argument.text.trim()
         val color = resolvePaintColorText(sourceName)
         val range = token.range.cover(argument.totalRange)
         if (color == null) {
@@ -232,23 +221,13 @@ internal fun ParserState.parseControlWord(token: MathToken): MathNode {
         }
         return boxedField(token, parsedBody)
     }
-    if (token.text == "bbox") {
-        val parsedOptions = parseOptionalBboxOptions(token)
-        val body = parseBboxRequiredArgument(token)
-        return MathBbox(
-            body = body,
-            options = parsedOptions.options,
-            commandRange = token.range,
-            optionsRange = parsedOptions.totalRange,
-            range = token.range.cover(body.range),
-        )
-    }
+    if (token.text == "bbox") return parseBbox(token)
     if (token.text == "operatorname") {
         skipIgnored()
         val starred = if (peek().kind == MathTokenKind.Symbol && peek().text == "*") advance() else null
         val argument = parseTextArgument(token, "operator name")
         return MathOperatorName(
-            name = argument.segments.joinToString("") { it.text },
+            name = argument.text,
             limitsPolicy = if (starred == null) MathLimitsPolicy.NoLimits else MathLimitsPolicy.Auto,
             commandRange = token.range,
             nameSegments = argument.segments,

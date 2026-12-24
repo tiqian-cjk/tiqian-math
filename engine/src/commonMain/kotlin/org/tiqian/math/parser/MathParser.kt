@@ -141,10 +141,6 @@ internal class ParserState(
         return messages.cachedDiagnosticMessage(parts.asList()) { parts.joinToString("") }
     }
 
-    internal data class ParsedBboxOptions(
-        val options: MathBboxOptions,
-        val totalRange: SourceRange?,
-    )
     private var index = 0
     private var recursionDepth = 0
     internal var structureDepth = 0
@@ -649,179 +645,11 @@ internal class ParserState(
             "Huge" to 2.488f,
         )
 
-        /** xcolor's always-available names plus the corpus-used dvips `RoyalBlue` alias. */
-        val namedPaintColors = mapOf(
-            "black" to MathPaintColor(0, 0, 0),
-            "darkgray" to MathPaintColor(64, 64, 64),
-            "gray" to MathPaintColor(128, 128, 128),
-            "lightgray" to MathPaintColor(191, 191, 191),
-            "white" to MathPaintColor(255, 255, 255),
-            "red" to MathPaintColor(255, 0, 0),
-            "green" to MathPaintColor(0, 255, 0),
-            "blue" to MathPaintColor(0, 0, 255),
-            "cyan" to MathPaintColor(0, 255, 255),
-            "magenta" to MathPaintColor(255, 0, 255),
-            "yellow" to MathPaintColor(255, 255, 0),
-            "brown" to MathPaintColor(191, 128, 64),
-            "lime" to MathPaintColor(191, 255, 0),
-            "olive" to MathPaintColor(128, 128, 0),
-            "orange" to MathPaintColor(255, 128, 0),
-            "pink" to MathPaintColor(255, 191, 191),
-            "purple" to MathPaintColor(191, 0, 64),
-            "teal" to MathPaintColor(0, 128, 128),
-            "violet" to MathPaintColor(128, 0, 128),
-            "royalblue" to MathPaintColor(0, 128, 255),
-        )
-
-        /** CSS/SVG named colors; the xcolor base names above win on overlap. */
-        val cssSvgPaintColors = mapOf(
-            "aliceblue" to MathPaintColor(240, 248, 255),
-            "antiquewhite" to MathPaintColor(250, 235, 215),
-            "aqua" to MathPaintColor(0, 255, 255),
-            "aquamarine" to MathPaintColor(127, 255, 212),
-            "azure" to MathPaintColor(240, 255, 255),
-            "beige" to MathPaintColor(245, 245, 220),
-            "bisque" to MathPaintColor(255, 228, 196),
-            "blanchedalmond" to MathPaintColor(255, 235, 205),
-            "blueviolet" to MathPaintColor(138, 43, 226),
-            "burlywood" to MathPaintColor(222, 184, 135),
-            "cadetblue" to MathPaintColor(95, 158, 160),
-            "chartreuse" to MathPaintColor(127, 255, 0),
-            "chocolate" to MathPaintColor(210, 105, 30),
-            "coral" to MathPaintColor(255, 127, 80),
-            "cornflowerblue" to MathPaintColor(100, 149, 237),
-            "cornsilk" to MathPaintColor(255, 248, 220),
-            "crimson" to MathPaintColor(220, 20, 60),
-            "darkblue" to MathPaintColor(0, 0, 139),
-            "darkcyan" to MathPaintColor(0, 139, 139),
-            "darkgoldenrod" to MathPaintColor(184, 134, 11),
-            "darkgreen" to MathPaintColor(0, 100, 0),
-            "darkkhaki" to MathPaintColor(189, 183, 107),
-            "darkmagenta" to MathPaintColor(139, 0, 139),
-            "darkolivegreen" to MathPaintColor(85, 107, 47),
-            "darkorange" to MathPaintColor(255, 140, 0),
-            "darkorchid" to MathPaintColor(153, 50, 204),
-            "darkred" to MathPaintColor(139, 0, 0),
-            "darksalmon" to MathPaintColor(233, 150, 122),
-            "darkseagreen" to MathPaintColor(143, 188, 143),
-            "darkslateblue" to MathPaintColor(72, 61, 139),
-            "darkslategray" to MathPaintColor(47, 79, 79),
-            "darkslategrey" to MathPaintColor(47, 79, 79),
-            "darkturquoise" to MathPaintColor(0, 206, 209),
-            "darkviolet" to MathPaintColor(148, 0, 211),
-            "deeppink" to MathPaintColor(255, 20, 147),
-            "deepskyblue" to MathPaintColor(0, 191, 255),
-            "dimgray" to MathPaintColor(105, 105, 105),
-            "dimgrey" to MathPaintColor(105, 105, 105),
-            "dodgerblue" to MathPaintColor(30, 144, 255),
-            "firebrick" to MathPaintColor(178, 34, 34),
-            "floralwhite" to MathPaintColor(255, 250, 240),
-            "forestgreen" to MathPaintColor(34, 139, 34),
-            "fuchsia" to MathPaintColor(255, 0, 255),
-            "gainsboro" to MathPaintColor(220, 220, 220),
-            "ghostwhite" to MathPaintColor(248, 248, 255),
-            "gold" to MathPaintColor(255, 215, 0),
-            "goldenrod" to MathPaintColor(218, 165, 32),
-            "greenyellow" to MathPaintColor(173, 255, 47),
-            "grey" to MathPaintColor(128, 128, 128),
-            "honeydew" to MathPaintColor(240, 255, 240),
-            "hotpink" to MathPaintColor(255, 105, 180),
-            "indianred" to MathPaintColor(205, 92, 92),
-            "indigo" to MathPaintColor(75, 0, 130),
-            "ivory" to MathPaintColor(255, 255, 240),
-            "khaki" to MathPaintColor(240, 230, 140),
-            "lavender" to MathPaintColor(230, 230, 250),
-            "lavenderblush" to MathPaintColor(255, 240, 245),
-            "lawngreen" to MathPaintColor(124, 252, 0),
-            "lemonchiffon" to MathPaintColor(255, 250, 205),
-            "lightblue" to MathPaintColor(173, 216, 230),
-            "lightcoral" to MathPaintColor(240, 128, 128),
-            "lightcyan" to MathPaintColor(224, 255, 255),
-            "lightgoldenrodyellow" to MathPaintColor(250, 250, 210),
-            "lightgreen" to MathPaintColor(144, 238, 144),
-            "lightgrey" to MathPaintColor(211, 211, 211),
-            "lightpink" to MathPaintColor(255, 182, 193),
-            "lightsalmon" to MathPaintColor(255, 160, 122),
-            "lightseagreen" to MathPaintColor(32, 178, 170),
-            "lightskyblue" to MathPaintColor(135, 206, 250),
-            "lightslategray" to MathPaintColor(119, 136, 153),
-            "lightslategrey" to MathPaintColor(119, 136, 153),
-            "lightsteelblue" to MathPaintColor(176, 196, 222),
-            "lightyellow" to MathPaintColor(255, 255, 224),
-            "limegreen" to MathPaintColor(50, 205, 50),
-            "linen" to MathPaintColor(250, 240, 230),
-            "maroon" to MathPaintColor(128, 0, 0),
-            "mediumaquamarine" to MathPaintColor(102, 205, 170),
-            "mediumblue" to MathPaintColor(0, 0, 205),
-            "mediumorchid" to MathPaintColor(186, 85, 211),
-            "mediumpurple" to MathPaintColor(147, 112, 219),
-            "mediumseagreen" to MathPaintColor(60, 179, 113),
-            "mediumslateblue" to MathPaintColor(123, 104, 238),
-            "mediumspringgreen" to MathPaintColor(0, 250, 154),
-            "mediumturquoise" to MathPaintColor(72, 209, 204),
-            "mediumvioletred" to MathPaintColor(199, 21, 133),
-            "midnightblue" to MathPaintColor(25, 25, 112),
-            "mintcream" to MathPaintColor(245, 255, 250),
-            "mistyrose" to MathPaintColor(255, 228, 225),
-            "moccasin" to MathPaintColor(255, 228, 181),
-            "navajowhite" to MathPaintColor(255, 222, 173),
-            "navy" to MathPaintColor(0, 0, 128),
-            "oldlace" to MathPaintColor(253, 245, 230),
-            "olivedrab" to MathPaintColor(107, 142, 35),
-            "orangered" to MathPaintColor(255, 69, 0),
-            "orchid" to MathPaintColor(218, 112, 214),
-            "palegoldenrod" to MathPaintColor(238, 232, 170),
-            "palegreen" to MathPaintColor(152, 251, 152),
-            "paleturquoise" to MathPaintColor(175, 238, 238),
-            "palevioletred" to MathPaintColor(219, 112, 147),
-            "papayawhip" to MathPaintColor(255, 239, 213),
-            "peachpuff" to MathPaintColor(255, 218, 185),
-            "peru" to MathPaintColor(205, 133, 63),
-            "plum" to MathPaintColor(221, 160, 221),
-            "powderblue" to MathPaintColor(176, 224, 230),
-            "rebeccapurple" to MathPaintColor(102, 51, 153),
-            "rosybrown" to MathPaintColor(188, 143, 143),
-            "saddlebrown" to MathPaintColor(139, 69, 19),
-            "salmon" to MathPaintColor(250, 128, 114),
-            "sandybrown" to MathPaintColor(244, 164, 96),
-            "seagreen" to MathPaintColor(46, 139, 87),
-            "seashell" to MathPaintColor(255, 245, 238),
-            "sienna" to MathPaintColor(160, 82, 45),
-            "silver" to MathPaintColor(192, 192, 192),
-            "skyblue" to MathPaintColor(135, 206, 235),
-            "slateblue" to MathPaintColor(106, 90, 205),
-            "slategray" to MathPaintColor(112, 128, 144),
-            "slategrey" to MathPaintColor(112, 128, 144),
-            "snow" to MathPaintColor(255, 250, 250),
-            "springgreen" to MathPaintColor(0, 255, 127),
-            "steelblue" to MathPaintColor(70, 130, 180),
-            "tan" to MathPaintColor(210, 180, 140),
-            "thistle" to MathPaintColor(216, 191, 216),
-            "tomato" to MathPaintColor(255, 99, 71),
-            "turquoise" to MathPaintColor(64, 224, 208),
-            "wheat" to MathPaintColor(245, 222, 179),
-            "whitesmoke" to MathPaintColor(245, 245, 245),
-            "yellowgreen" to MathPaintColor(154, 205, 50),
-        )
-
         val tableEnvironments = MathTableEnvironment.entries.associateBy { it.sourceName }
         val displayEnvironments = MathDisplayEnvironmentKind.entries.associateBy { it.sourceName }
 
         val rowSpacingPattern = Regex("([+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+))\\s*([A-Za-z]+)")
         val rowSpacingUnits = MathTeXDimensionUnit.entries.associateBy { it.sourceName }
-        val bboxDimensionPattern = Regex(
-            "(\\.\\d+|\\d+(?:\\.\\d*)?)(pt|em|ex|mu|px|in|cm|mm)",
-            RegexOption.IGNORE_CASE,
-        )
-        val bboxDimensionUnits = MathBboxDimensionUnit.entries.associateBy { it.sourceName }
-        val bboxBorderPattern = Regex(
-            "border\\s*:\\s*((?:\\.\\d+|\\d+(?:\\.\\d*)?)(?:pt|em|ex|mu|px|in|cm|mm))" +
-                "(?:\\s+(solid))?(?:\\s+([A-Za-z0-9]+|#[0-9A-Fa-f]{3}|#[0-9A-Fa-f]{6}))?\\s*",
-            RegexOption.IGNORE_CASE,
-        )
-        val shortHexColorPattern = Regex("#[0-9A-Fa-f]{3}")
-        val longHexColorPattern = Regex("#[0-9A-Fa-f]{6}")
-
         val explicitMathSpaces = mapOf(
             "quad" to 18f,
             "qquad" to 36f,
@@ -890,7 +718,10 @@ internal class ParserState(
         val segments: List<MathTextSegment>,
         val contentRange: SourceRange,
         val totalRange: SourceRange,
-    )
+    ) {
+        val text: String
+            get() = segments.singleOrNull()?.text ?: segments.joinToString("") { it.text }
+    }
 
     internal data class ParsedRadicalDegree(
         val node: MathNode?,
