@@ -147,4 +147,54 @@ class MathMacroCallPathTest {
         assertEquals(DiagnosticCode.MissingMacroArgument, missing.diagnostics.single().code)
         assertEquals(listOf("huge", ""), missing.tokens.map { it.text })
     }
+
+    @Test
+    fun nestedLiteralArgumentsBindToEachInvocationAndKeepCallerArgumentsSeparate() {
+        val expander = MathMacroExpander(
+            listOf(
+                MathMacroDefinition("word", 0, "shadowed"),
+                MathMacroDefinition("start", 1, "\\nested#1"),
+                MathMacroDefinition("nested", 0, "\\swap{P}{\\word}"),
+                MathMacroDefinition("swap", 2, "#2#1#2"),
+                MathMacroDefinition("word", 0, "x"),
+            ),
+        )
+        val result = expander.expand(MathTokenizer().tokenize("\\start{a}+\\start{b}").tokens)
+        val first = SourceRange(0, 9)
+        val second = SourceRange(10, 19)
+        assertTrue(result.diagnostics.isEmpty())
+        assertEquals("xPxa+xPxb", result.tokens.joinToString("") { it.text })
+        assertEquals(
+            listOf(
+                first, first, first, SourceRange(7, 8), SourceRange(9, 10),
+                second, second, second, SourceRange(17, 18), SourceRange(19, 19),
+            ),
+            result.tokens.map { it.range },
+        )
+    }
+
+    @Test
+    fun incompleteCallsInLiteralBodiesRecoverAtTheCallerAndDoNotReadTheParentSuffix() {
+        val expander = MathMacroExpander(
+            listOf(MathMacroDefinition("go", 0, "\\two{a}"), MathMacroDefinition("two", 2, "#1#2")),
+        )
+        val result = expander.expand(MathTokenizer().tokenize("z\\go{b}").tokens)
+        val invocation = SourceRange(1, 4)
+        assertEquals(DiagnosticCode.MissingMacroArgument, result.diagnostics.single().code)
+        assertEquals(invocation, result.diagnostics.single().range)
+        assertEquals(listOf("z", "two", "{", "a", "}", "{", "b", "}", ""), result.tokens.map { it.text })
+        assertTrue(result.tokens.subList(1, 5).all { it.range == invocation })
+        assertEquals(SourceRange(4, 5), result.tokens[5].range)
+    }
+
+    @Test
+    fun publicStreamsKeepUnframedTokensAndDiscardAllEmbeddedEnds() {
+        val expander = MathMacroExpander(listOf(MathMacroDefinition("go", 0, "a")))
+        val framed = MathTokenizer().tokenize("x\\go").tokens
+        val unframed = framed.dropLast(1)
+        val embedded = listOf(framed.last(), framed.first(), framed.last(), framed[1], framed.last())
+        assertEquals(expander.expand(framed), expander.expand(unframed))
+        assertEquals(expander.expand(framed), expander.expand(embedded))
+        assertEquals(listOf("x", "a", ""), expander.expand(embedded).tokens.map { it.text })
+    }
 }
