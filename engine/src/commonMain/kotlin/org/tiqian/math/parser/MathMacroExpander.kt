@@ -128,6 +128,7 @@ class MathMacroExpander(
         }
 
         val output = mutableListOf<MathToken>()
+        var reader: MacroArgumentReader? = null
         var index = 0
         while (index < input.size && !budget.exhausted) {
             val token = input[index]
@@ -165,7 +166,8 @@ class MathMacroExpander(
                     arguments.add(emptyList())
                     missing = true
                 } else {
-                    val argument = readArgument(input, cursor)
+                    val argumentsInStream = reader ?: MacroArgumentReader(input).also { reader = it }
+                    val argument = argumentsInStream.read(cursor)
                     arguments += argument.tokens
                     cursor = argument.nextIndex
                     invocationRange = invocationRange.cover(argument.range)
@@ -295,41 +297,6 @@ class MathMacroExpander(
         }
     }
 
-    private fun readArgument(tokens: List<MathToken>, start: Int): MacroArgument {
-        val first = tokens[start]
-        if (first.kind != MathTokenKind.OpenGroup) {
-            return MacroArgument(listOf(first), start + 1, first.range)
-        }
-
-        var depth = 1
-        var cursor = start + 1
-        val body = mutableListOf<MathToken>()
-        var range = first.range
-        while (cursor < tokens.size && depth > 0) {
-            val token = tokens[cursor]
-            range = range.cover(token.range)
-            when (token.kind) {
-                MathTokenKind.OpenGroup -> {
-                    depth++
-                    body += token
-                }
-                MathTokenKind.CloseGroup -> {
-                    depth--
-                    if (depth > 0) body += token
-                }
-                else -> body += token
-            }
-            cursor++
-        }
-        return MacroArgument(body, cursor, range)
-    }
-
-    private data class MacroArgument(
-        val tokens: List<MathToken>,
-        val nextIndex: Int,
-        val range: SourceRange,
-    )
-
     private companion object {
         /**
          * Host-owned definitions are not part of the formula source or its raw token stream. Keep
@@ -342,5 +309,65 @@ class MathMacroExpander(
         )
 
         val ignoredKinds = setOf(MathTokenKind.Space, MathTokenKind.Comment)
+    }
+}
+
+/**
+ * Missing-argument recovery emits only the macro name, then visits its arguments again.
+ * Remember nested groups on the first scan so a run of unclosed invocations stays linear.
+ * Each expansion frame owns an unchanged token list, so argument bodies can be views.
+ */
+internal class MacroArgumentReader(private val tokens: List<MathToken>) {
+    data class Argument(val tokens: List<MathToken>, val nextIndex: Int, val range: SourceRange)
+
+    private class Group(val opening: Int, range: SourceRange, val parent: Group?) {
+        private var start = range.start
+        private var end = range.endExclusive
+
+        // Substitution can reorder arguments, so the endpoints alone do not describe the span.
+        fun include(range: SourceRange) {
+            start = minOf(start, range.start)
+            end = maxOf(end, range.endExclusive)
+        }
+
+        fun range() = SourceRange(start, end)
+    }
+
+    private var nestedGroups: Array<Argument?>? = null
+
+    fun read(start: Int): Argument {
+        nestedGroups?.get(start)?.let { return it }
+        val first = tokens[start]
+        if (first.kind != MathTokenKind.OpenGroup) {
+            return Argument(listOf(first), start + 1, first.range)
+        }
+
+        var group = Group(start, first.range, null)
+        var cursor = start + 1
+        while (true) {
+            val token = tokens.getOrNull(cursor)
+            if (token != null && token.kind != MathTokenKind.CloseGroup) {
+                if (token.kind == MathTokenKind.OpenGroup) {
+                    group = Group(cursor, token.range, group)
+                } else {
+                    group.include(token.range)
+                }
+                cursor++
+                continue
+            }
+
+            // At end of input every still-open group extends to the same boundary.
+            val body = tokens.subList(group.opening + 1, cursor)
+            if (token != null) {
+                group.include(token.range)
+                cursor++
+            }
+            val argument = Argument(body, cursor, group.range())
+            val parent = group.parent ?: return argument
+            val groups = nestedGroups ?: arrayOfNulls<Argument>(tokens.size).also { nestedGroups = it }
+            groups[group.opening] = argument
+            parent.include(argument.range)
+            group = parent
+        }
     }
 }

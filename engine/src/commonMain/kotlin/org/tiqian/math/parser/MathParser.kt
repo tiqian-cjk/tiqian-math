@@ -14,10 +14,11 @@ class MathParser(
     expansionLimits: MacroExpansionLimits? = null,
 ) : MathFormulaParser {
     private val tokenizer = MathTokenizer()
+    private val hasMacros = macros.isNotEmpty()
 
     // Without host macros or a separate output budget the tokenizer already supplies the
     // complete, bounded token stream, including its single trailing End.
-    private val macroExpander = if (macros.isEmpty() && expansionLimits == null) {
+    private val macroExpander = if (!hasMacros && expansionLimits == null) {
         null
     } else {
         MathMacroExpander(macros, expansionLimits)
@@ -43,6 +44,7 @@ class MathParser(
                 tokens = tokens,
                 diagnostics = diagnostics,
                 resourceLimits = resourceLimits,
+                hasMacros = hasMacros,
             ).parse()
             inspectMathAstResources(result.root, resourceLimits)?.let { diagnostic ->
                 rejectedParseResult(source, result.diagnostics, diagnostic)
@@ -121,7 +123,12 @@ internal class ParserState(
     private val tokens: List<MathToken>,
     internal val diagnostics: MutableList<MathDiagnostic>,
     private val resourceLimits: MathResourceLimits,
+    hasMacros: Boolean,
 ) {
+    // A replacement can emit thousands of different symbols with one invocation range.
+    // Share the original spelling within this parse only, including across parameter tokens.
+    private val expandedSlices = if (hasMacros) HashMap<SourceRange, String>() else null
+
     internal data class ParsedBboxOptions(
         val options: MathBboxOptions,
         val totalRange: SourceRange?,
@@ -613,7 +620,12 @@ internal class ParserState(
     }
 
     internal fun symbolNode(token: MathToken, spec: TeXMathSymbolSpec): MathSymbol = MathSymbol(
-        sourceText = sourceSlice(token.range),
+        // A control-word invocation always spans at least two UTF-16 code units.
+        sourceText = if (token.kind == MathTokenKind.Symbol && (expandedSlices == null || token.range.length == 1)) {
+            token.text
+        } else {
+            sourceSlice(token.range)
+        },
         identity = spec.identity,
         atomClass = spec.atomClass,
         family = spec.family,
@@ -628,8 +640,11 @@ internal class ParserState(
 
     internal fun peek(): MathToken = tokens.getOrElse(index) { tokens.last() }
     internal fun advance(): MathToken = peek().also { if (index < tokens.size) index++ }
-    internal fun sourceSlice(range: SourceRange): String =
-        if (range.endExclusive <= source.length) source.substring(range.start, range.endExclusive) else ""
+    internal fun sourceSlice(range: SourceRange): String {
+        if (range.endExclusive > source.length) return ""
+        if (expandedSlices == null || range.length <= 1) return source.substring(range.start, range.endExclusive)
+        return expandedSlices.getOrPut(range) { source.substring(range.start, range.endExclusive) }
+    }
 
     internal companion object {
         val GENERALIZED_FRACTION_COMMANDS = setOf("over", "atop", "choose")
