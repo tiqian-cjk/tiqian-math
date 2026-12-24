@@ -2,6 +2,7 @@ package org.tiqian.math.layout
 
 import org.tiqian.math.core.DiagnosticCode
 import org.tiqian.math.core.MathBox
+import org.tiqian.math.core.MathConstructionPaintGroup
 import org.tiqian.math.core.MathDiagnostic
 import org.tiqian.math.core.MathGlyphPlacement
 import org.tiqian.math.core.MathRulePlacement
@@ -18,12 +19,15 @@ fun MathBox.constructionPaintOwnershipDiagnostics(): List<MathDiagnostic> =
  */
 class MathConstructionPaintIndex(box: MathBox) {
     private class Placements {
-        val glyphs = mutableListOf<MathGlyphPlacement>()
-        val rules = mutableListOf<MathRulePlacement>()
+        // A variant or a radical bar is commonly the only item in its list.
+        val glyphs = ArrayList<MathGlyphPlacement>(0)
+        val rules = ArrayList<MathRulePlacement>(0)
+        var declaration: MathConstructionPaintGroup? = null
     }
 
     private val groups = box.constructionPaintGroups
     private val references: Map<Int, Placements>
+    private val exactIds: Boolean
 
     init {
         // Ordinary fragments have no construction ink. Still scan for undeclared references.
@@ -39,6 +43,21 @@ class MathConstructionPaintIndex(box: MathBox) {
             index.getOrPut(id) { Placements() }.rules += rule
         }
         references = index.orEmpty()
+
+        // Bind the first declaration to the existing bucket. Duplicate declarations
+        // do not affect the ID set checked by replay, but preflight must reject them.
+        var matched = 0
+        var missingPlacement = false
+        for (group in groups) {
+            val bucket = references[group.id]
+            if (bucket == null) {
+                missingPlacement = true
+            } else if (bucket.declaration == null) {
+                bucket.declaration = group
+                matched++
+            }
+        }
+        exactIds = !missingPlacement && matched == references.size
     }
 
     fun glyphs(groupId: Int): List<MathGlyphPlacement> = references[groupId]?.glyphs.orEmpty()
@@ -47,17 +66,26 @@ class MathConstructionPaintIndex(box: MathBox) {
 
     /** Replay checks the id sets only. Full validation, including face ownership, runs in preflight. */
     fun checkGroupIds() {
-        if (groups.isEmpty() && references.isEmpty()) return
-        val known = groups.mapTo(mutableSetOf()) { it.id }
-        check(known == references.keys) {
+        check(exactIds) {
+            val known = groups.mapTo(mutableSetOf()) { it.id }
             "Construction paint ownership mismatch: known=$known referenced=${references.keys}"
         }
     }
 
     fun ownershipDiagnostics(): List<MathDiagnostic> {
-        if (groups.isEmpty() && references.isEmpty()) return emptyList()
+        if (exactIds && groups.size == references.size) {
+            for (bucket in references.values) {
+                val owner = checkNotNull(bucket.declaration).faceId
+                if (bucket.glyphs.any { it.faceId != owner }) return invalidOwnershipDiagnostics()
+            }
+            return emptyList()
+        }
+        return invalidOwnershipDiagnostics()
+    }
+
+    /** Only malformed boxes need per-ID declaration lists and sorted, covering diagnostics. */
+    private fun invalidOwnershipDiagnostics(): List<MathDiagnostic> {
         val declarations = groups.groupBy { it.id }
-        // Keep the order of diagnostics stable without sorting every valid construction.
         val invalid = mutableListOf<Pair<Int, MathDiagnostic>>()
         for ((groupId, declared) in declarations) {
             if (declared.size > 1) {
@@ -83,7 +111,6 @@ class MathConstructionPaintIndex(box: MathBox) {
                 foreignGlyphs.map { it.sourceRange }.coveringRange(),
             )
         }
-        if (invalid.isEmpty() && declarations.size == references.size) return emptyList()
         val diagnostics = invalid.sortedBy { it.first }.mapTo(mutableListOf()) { it.second }
         for (groupId in references.keys.filterNot { it in declarations }.sorted()) {
             val placements = references.getValue(groupId)

@@ -11,6 +11,9 @@ internal class BackgroundFillIndex {
     private val rules = ArrayList<MathRulePlacement>()
     private var blocks: PaintBlocks? = null
 
+    /** Reuse the resolved fills in their original paint order when merging foreground rules. */
+    operator fun get(index: Int): MathRulePlacement = rules[index]
+
     fun add(rule: MathRulePlacement) {
         // The common single-row case only needs the sorted list. Build the block index
         // on the first overlap, shared edge or change in direction.

@@ -64,17 +64,17 @@ fun MathLayoutResult.adaptAuthorColors(
 ): MathLayoutResult {
     val adaptation = AuthorColorAdaptation(adapter, backdropArgb, formulaArgb)
     val adaptedBox = adaptation.adaptBox(box)
-    val adaptedFragments = fragments.mapIfChanged {
+    val adaptedFragments = fragments.mapChanged {
         val adapted = adaptation.adaptBox(it.box)
         if (adapted === it.box) it else it.copy(box = adapted)
     }
     val adaptedReplay = taggedDisplayReplay?.let { replay ->
         val body = adaptation.adaptBox(replay.body)
-        val tags = replay.tags.mapIfChanged {
+        val tags = replay.tags.mapChanged {
             val adapted = adaptation.adaptBox(it.box)
             if (adapted === it.box) it else it.copy(box = adapted)
         }
-        val clauses = replay.pinnedClauses.mapIfChanged {
+        val clauses = replay.pinnedClauses.mapChanged {
             val adapted = adaptation.adaptBox(it.box)
             if (adapted === it.box) it else it.copy(box = adapted)
         }
@@ -83,19 +83,6 @@ fun MathLayoutResult.adaptAuthorColors(
     }
     if (adaptedBox === box && adaptedFragments === fragments && adaptedReplay === taggedDisplayReplay) return this
     return copy(box = adaptedBox, fragments = adaptedFragments, taggedDisplayReplay = adaptedReplay)
-}
-
-/** Preserve immutable evidence all the way up to the result when no paint changes. */
-private inline fun <T> List<T>.mapIfChanged(transform: (T) -> T): List<T> {
-    var changed: ArrayList<T>? = null
-    forEachIndexed { index, item ->
-        val next = transform(item)
-        if (next !== item && changed == null) {
-            changed = ArrayList<T>(size).also { if (index > 0) it.addAll(subList(0, index)) }
-        }
-        changed?.add(next)
-    }
-    return changed ?: this
 }
 
 private class AuthorColorAdaptation(
@@ -107,26 +94,20 @@ private class AuthorColorAdaptation(
         // A nested background sees the adapted color of earlier fills only. Foreground
         // evidence then sees every fill, even when the rules are interleaved in the box.
         var fills: BackgroundFillIndex? = null
-        val rules = box.rules.mapIfChanged { rule ->
-            if (rule.paintLayer != MathPaintLayer.Background) return@mapIfChanged rule
-            val backgrounds = fills ?: BackgroundFillIndex().also { fills = it }
-            val adapted = adaptRule(rule, MathAuthorColorRole.AuthorBackground, backgrounds.beneath(rule))
-            backgrounds.add(adapted)
-            adapted
-        }.mapIfChanged { rule ->
-            if (rule.paintLayer == MathPaintLayer.Background || rule.constructionGroupId != null ||
-                rule.paintColor == null
-            ) return@mapIfChanged rule
-            val fill = fills?.beneath(rule)
-            val role = when (rule.paintRole) {
-                MathRulePaintRole.Border -> MathAuthorColorRole.Border
-                MathRulePaintRole.Cancellation -> MathAuthorColorRole.Cancellation
-                else -> foregroundRole(fill)
+        var hasAuthorForeground = false
+        for (rule in box.rules) {
+            if (rule.paintLayer == MathPaintLayer.Background) {
+                val backgrounds = fills ?: BackgroundFillIndex().also { fills = it }
+                backgrounds.add(adaptRule(rule, MathAuthorColorRole.AuthorBackground, backgrounds.beneath(rule)))
+            } else if (rule.constructionGroupId == null && rule.paintColor != null) {
+                hasAuthorForeground = true
             }
-            adaptRule(rule, role, fill)
         }
-        val glyphs = box.glyphs.mapIfChanged { glyph ->
-            if (glyph.constructionGroupId != null) return@mapIfChanged glyph
+        // Reuse the index's resolved backgrounds. Copy the rule list at most once,
+        // even when both a fill and its overlaid border change.
+        val rules = if (fills == null && !hasAuthorForeground) box.rules else adaptRules(box.rules, fills)
+        val glyphs = box.glyphs.mapChanged { glyph ->
+            if (glyph.constructionGroupId != null) return@mapChanged glyph
             val fill = fills?.at(
                 glyph.x + glyph.advance / 2f,
                 glyph.baselineY + (glyph.inkBounds.top + glyph.inkBounds.bottom) / 2f,
@@ -134,14 +115,14 @@ private class AuthorColorAdaptation(
             val paint = adaptedForeground(glyph.paintColor, fill)
             if (paint === glyph.paintColor) glyph else glyph.copy(paintColor = paint)
         }
-        val runs = box.hostTextRuns.mapIfChanged { run ->
+        val runs = box.hostTextRuns.mapChanged { run ->
             val fill = fills?.at(run.x + run.width / 2f, run.baselineY + (run.descent - run.ascent) / 2f)
             val paint = adaptedForeground(run.paintColor, fill)
             if (paint === run.paintColor) run else run.copy(paintColor = paint)
         }
         val groups = box.constructionPaintGroups
         val index = if (fills != null && groups.isNotEmpty()) MathConstructionPaintIndex(box) else null
-        val adaptedGroups = groups.mapIfChanged { group ->
+        val adaptedGroups = groups.mapChanged { group ->
             val fill = if (index != null) fills?.beneathGroup(index, group.id) else null
             val paint = adaptedForeground(group.paintColor, fill)
             if (paint === group.paintColor) group else group.copy(paintColor = paint)
@@ -150,6 +131,29 @@ private class AuthorColorAdaptation(
             return box
         }
         return box.copy(glyphs = glyphs, rules = rules, hostTextRuns = runs, constructionPaintGroups = adaptedGroups)
+    }
+
+    private fun adaptRules(
+        rules: List<MathRulePlacement>,
+        fills: BackgroundFillIndex?,
+    ): List<MathRulePlacement> {
+        var fillIndex = 0
+        return rules.mapChanged { rule ->
+            if (rule.paintLayer == MathPaintLayer.Background) {
+                val adapted = checkNotNull(fills)[fillIndex++]
+                // A lazy list can produce a fresh instance on each pass. Return the
+                // current item when its paint is unchanged so mapChanged retains the list.
+                return@mapChanged if (adapted.paintColor == rule.paintColor) rule else adapted
+            }
+            if (rule.constructionGroupId != null || rule.paintColor == null) return@mapChanged rule
+            val fill = fills?.beneath(rule)
+            val role = when (rule.paintRole) {
+                MathRulePaintRole.Border -> MathAuthorColorRole.Border
+                MathRulePaintRole.Cancellation -> MathAuthorColorRole.Cancellation
+                else -> foregroundRole(fill)
+            }
+            adaptRule(rule, role, fill)
+        }
     }
 
     private fun adaptRule(

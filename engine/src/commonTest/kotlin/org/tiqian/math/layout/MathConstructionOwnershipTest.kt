@@ -68,6 +68,52 @@ class MathConstructionOwnershipTest {
         assertFailsWith<IllegalStateException> { index.checkGroupIds() }
     }
 
+    @Test
+    fun replayChecksIdCoverageWhilePreflightAlsoChecksDuplicatesAndOwners() {
+        val duplicate = box.copy(
+            constructionPaintGroups = listOf(group(4), group(4).copy(faceId = MathFaceId("other"))),
+            glyphs = listOf(glyph(4, 1, "other")),
+        )
+        val repeated = MathConstructionPaintIndex(duplicate)
+        repeated.checkGroupIds()
+        assertEquals(
+            listOf(
+                "$ConstructionOwnershipPolicy: group 4 is declared 2 times",
+                "$ConstructionOwnershipPolicy: group 4 owns face owner but references glyphs from other",
+            ),
+            repeated.ownershipDiagnostics().map { it.message },
+        )
+
+        // Two declarations and two referenced IDs, but the second ID has no declaration.
+        val orphan = MathConstructionPaintIndex(duplicate.copy(rules = listOf(rule(6, 7))))
+        assertFailsWith<IllegalStateException> { orphan.checkGroupIds() }
+        assertEquals(
+            "$ConstructionOwnershipPolicy: group 6 is referenced by glyph or rule placements but is not declared",
+            orphan.ownershipDiagnostics().last().message,
+        )
+    }
+
+    @Test
+    fun validGroupDeclarationsAreReadOnceAcrossPreflightAndReplay() {
+        var reads = 0
+        val groups = object : AbstractList<MathConstructionPaintGroup>() {
+            override val size = 128
+            override fun get(index: Int): MathConstructionPaintGroup {
+                reads++
+                return group(size - index)
+            }
+        }
+        val index = MathConstructionPaintIndex(box.copy(
+            constructionPaintGroups = groups,
+            glyphs = List(groups.size) { glyph(it + 1, it) },
+        ))
+        repeat(2) {
+            index.checkGroupIds()
+            assertEquals(emptyList(), index.ownershipDiagnostics())
+        }
+        assertEquals(groups.size, reads)
+    }
+
     private fun group(id: Int) = MathConstructionPaintGroup(
         id, MathConstructionPaintKind.Radical, MathConstructionShapeKind.Assembly,
         SourceRange(id, id + 1), MathConstructionOutlinePolicy.RequireOutlineUnion, MathFaceId("owner"),

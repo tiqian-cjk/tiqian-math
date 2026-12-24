@@ -281,6 +281,81 @@ class MathAuthorColorAdaptationTest {
         assertTrue(result.box.constructionPaintGroups.drop(1).all { it.paintColor == null })
     }
 
+    @Test
+    fun interleavedRulesUseAdaptedFillsOnceAndKeepUnchangedPlacements() {
+        val outer = MathRulePlacement(
+            0f, -10f, 100f, 5f, SourceRange(0, 1),
+            paintColor = MathPaintColor(1, 2, 3),
+            paintLayer = MathPaintLayer.Background,
+            paintRole = MathRulePaintRole.BackgroundFill,
+        )
+        val inner = outer.copy(left = 20f, right = 60f, paintColor = MathPaintColor(4, 5, 6))
+        val border = inner.copy(
+            paintLayer = MathPaintLayer.Foreground,
+            paintRole = MathRulePaintRole.Border,
+            paintColor = MathPaintColor(7, 8, 9),
+        )
+        val implicit = border.copy(paintColor = null)
+        val rules = listOf(implicit, border, outer, implicit, inner)
+        val result = layoutResultOf(
+            MathBox(100f, 10f, 5f, MathRect(0f, -10f, 100f, 5f), emptyList(), rules, SourceRange(0, 1)),
+        )
+        assertSame(result, result.adaptAuthorColors({ color, _, _ -> color }, 0, -1))
+
+        val calls = mutableListOf<Call>()
+        val adapted = result.adaptAuthorColors({ color, role, backdrop ->
+            calls += Call(color, role, backdrop)
+            color xor 0xff
+        }, 0, -1).box.rules
+        val outerArgb = checkNotNull(outer.paintColor).argb
+        val innerArgb = checkNotNull(inner.paintColor).argb
+        val borderArgb = checkNotNull(border.paintColor).argb
+        assertEquals(
+            listOf(
+                Call(outerArgb, MathAuthorColorRole.AuthorBackground, 0),
+                Call(innerArgb, MathAuthorColorRole.AuthorBackground, outerArgb xor 0xff),
+                Call(borderArgb, MathAuthorColorRole.Border, innerArgb xor 0xff),
+            ),
+            calls,
+        )
+        assertSame(implicit, adapted[0])
+        assertSame(implicit, adapted[3])
+        assertEquals(borderArgb xor 0xff, adapted[1].paintColor?.argb)
+        assertEquals(outerArgb xor 0xff, adapted[2].paintColor?.argb)
+        assertEquals(innerArgb xor 0xff, adapted[4].paintColor?.argb)
+        assertSame(rules, result.box.rules)
+    }
+
+    @Test
+    fun unchangedPaintPreservesLazyRulesThatCreateFreshPlacementsOnEachRead() {
+        val rules = object : AbstractList<MathRulePlacement>() {
+            override val size = 2
+            override fun get(index: Int) = MathRulePlacement(
+                0f, -8f, 10f, 2f, SourceRange(0, 1),
+                paintColor = MathPaintColor(index, 2, 3),
+                paintLayer = if (index == 0) MathPaintLayer.Foreground else MathPaintLayer.Background,
+            )
+        }
+        val source = layoutResultOf(
+            MathBox(10f, 8f, 2f, MathRect(0f, -8f, 10f, 2f), emptyList(), rules, SourceRange(0, 1)),
+        )
+        val calls = mutableListOf<Call>()
+        val adapted = source.adaptAuthorColors({ color, role, backdrop ->
+            calls += Call(color, role, backdrop)
+            color
+        }, 0, -1)
+        assertSame(source, adapted)
+        assertSame(rules, adapted.box.rules)
+        val fill = MathPaintColor(1, 2, 3).argb
+        assertEquals(
+            listOf(
+                Call(fill, MathAuthorColorRole.AuthorBackground, 0),
+                Call(MathPaintColor(0, 2, 3).argb, MathAuthorColorRole.ForegroundOnAuthorBackground, fill),
+            ),
+            calls,
+        )
+    }
+
     private fun glyph(x: Float, paint: MathPaintColor?) = MathGlyphPlacement(
         glyphId = 1u,
         x = x,
