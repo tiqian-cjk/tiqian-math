@@ -79,42 +79,53 @@ class MathMacroExpander(
         input: List<MathToken>,
         resourceLimits: MathResourceLimits = MathResourceLimits.Default,
     ): MacroExpansionResult {
-        val effectiveMaximum = minOf(
-            limits?.maximumOutputTokens ?: resourceLimits.maximumTokenCount,
-            resourceLimits.maximumTokenCount,
-        )
-        return expand(
-            input = input,
-            maximumOutputTokens = effectiveMaximum,
+        // Public callers can supply an unframed stream or embed End tokens.
+        val state = newState(resourceLimits)
+        expandTokens(input.filterNot { it.kind == MathTokenKind.End }, state)
+        val end = input.lastOrNull()?.range?.endExclusive ?: 0
+        return state.finish(MathToken(MathTokenKind.End, "", SourceRange(end, end)))
+    }
+
+    /**
+     * The tokenizer supplies exactly one trailing End. Reuse its stream unchanged (null)
+     * until a host macro or a tighter output budget actually requires expansion.
+     */
+    internal fun expandTokenizedOrNull(
+        input: List<MathToken>,
+        resourceLimits: MathResourceLimits,
+    ): MacroExpansionResult? {
+        val count = input.lastIndex
+        val limit = minOf(count, maximumOutputTokens(resourceLimits))
+        var prefix = if (macros.isEmpty()) limit else 0
+        while (prefix < limit && macroFor(input[prefix]) == null) prefix++
+        if (prefix == count) return null
+        // The next token may be a macro with empty output, even at the exact limit.
+        val state = newState(resourceLimits)
+        if (prefix > 0) state.output.addAll(input.subList(0, prefix))
+        expandTokens(input.subList(prefix, count), state)
+        return state.finish(input[count])
+    }
+
+    private fun macroFor(token: MathToken): HostMacro? =
+        if (token.kind == MathTokenKind.ControlWord) macros[token.text] else null
+
+    private fun maximumOutputTokens(resourceLimits: MathResourceLimits) =
+        minOf(limits?.maximumOutputTokens ?: resourceLimits.maximumTokenCount, resourceLimits.maximumTokenCount)
+
+    private fun newState(resourceLimits: MathResourceLimits) =
+        ExpansionState(
             maximumDepth = minOf(
                 limits?.maximumDepth ?: resourceLimits.maximumRecursionDepth,
                 resourceLimits.maximumRecursionDepth,
             ),
-            outputDiagnosticCode = if (limits == null || resourceLimits.maximumTokenCount < limits.maximumOutputTokens) {
+            maximumOutputTokens = maximumOutputTokens(resourceLimits),
+            maximumIntermediateWork = hostReplacementTokenizationLimits.maximumTokenCount.toLong(),
+            diagnosticCode = if (limits == null || resourceLimits.maximumTokenCount < limits.maximumOutputTokens) {
                 DiagnosticCode.TokenCountLimitExceeded
             } else {
                 DiagnosticCode.MacroExpansionBudgetExceeded
             },
         )
-    }
-
-    private fun expand(
-        input: List<MathToken>,
-        maximumOutputTokens: Int,
-        maximumDepth: Int,
-        outputDiagnosticCode: DiagnosticCode,
-    ): MacroExpansionResult {
-        val state = ExpansionState(
-            maximumDepth = maximumDepth,
-            maximumOutputTokens = maximumOutputTokens,
-            maximumIntermediateWork = hostReplacementTokenizationLimits.maximumTokenCount.toLong(),
-            diagnosticCode = outputDiagnosticCode,
-        )
-        expandTokens(input.filterNot { it.kind == MathTokenKind.End }, state)
-        val endRange = input.lastOrNull()?.range ?: SourceRange.Empty
-        state.output += MathToken(MathTokenKind.End, "", SourceRange(endRange.endExclusive, endRange.endExclusive))
-        return MacroExpansionResult(state.output, state.diagnostics)
-    }
 
     // Each frame consumes only its own input. An argument cannot extend into
     // the parent frame's unconsumed suffix.
@@ -133,7 +144,7 @@ class MathMacroExpander(
         var index = 0
         while (index < input.size && !state.exhausted) {
             val token = input[index]
-            val macro = if (token.kind == MathTokenKind.ControlWord) macros[token.text] else null
+            val macro = macroFor(token)
             if (macro == null) {
                 if (!state.emit(token)) break
                 index++
@@ -256,6 +267,11 @@ class MathMacroExpander(
         private var intermediateWork = 0L
         var exhausted: Boolean = false
             private set
+
+        fun finish(end: MathToken): MacroExpansionResult {
+            output += end
+            return MacroExpansionResult(output, diagnostics)
+        }
 
         // Keep the common single-level call allocation-free. Deeper calls are
         // unique on an active path, so one ordered set serves lookup and tracing.

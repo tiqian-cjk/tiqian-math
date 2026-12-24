@@ -14,11 +14,10 @@ class MathParser(
     expansionLimits: MacroExpansionLimits? = null,
 ) : MathFormulaParser {
     private val tokenizer = MathTokenizer()
-    private val hasMacros = macros.isNotEmpty()
 
     // Without host macros or a separate output budget the tokenizer already supplies the
     // complete, bounded token stream, including its single trailing End.
-    private val macroExpander = if (!hasMacros && expansionLimits == null) {
+    private val macroExpander = if (macros.isEmpty() && expansionLimits == null) {
         null
     } else {
         MathMacroExpander(macros, expansionLimits)
@@ -30,21 +29,20 @@ class MathParser(
             return rejectedParseResult(source, tokenized.diagnostics, diagnostic)
         }
         val diagnostics = tokenized.diagnostics.toMutableList()
-        val tokens = macroExpander?.let { expander ->
-            val expanded = expander.expand(tokenized.tokens, resourceLimits)
+        val expanded = macroExpander?.expandTokenizedOrNull(tokenized.tokens, resourceLimits)
+        if (expanded != null) {
             diagnostics += expanded.diagnostics
             expanded.diagnostics.firstOrNull { it.code.isResourceLimitCode() }?.let { diagnostic ->
                 return rejectedParseResult(source, diagnostics, diagnostic)
             }
-            expanded.tokens
-        } ?: tokenized.tokens
+        }
         return try {
             val result = ParserState(
                 source = source,
-                tokens = tokens,
+                tokens = expanded?.tokens ?: tokenized.tokens,
                 diagnostics = diagnostics,
                 resourceLimits = resourceLimits,
-                hasMacros = hasMacros,
+                hasMacros = expanded != null,
             ).parse()
             inspectMathAstResources(result.root, resourceLimits)?.let { diagnostic ->
                 rejectedParseResult(source, result.diagnostics, diagnostic)
