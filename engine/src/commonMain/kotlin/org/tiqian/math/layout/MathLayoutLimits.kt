@@ -110,38 +110,34 @@ private fun MathLayoutPass.layoutScriptsWithOperatorLimits(
             MathLimitsPolicy.NoLimits
         }
     }
-    val reason = when {
-        semantics.explicit -> "explicit-postfix-modifier"
-        semantics.declaredPolicy == MathLimitsPolicy.Auto && style.level == MathStyleLevel.Display -> "auto-display"
-        semantics.declaredPolicy == MathLimitsPolicy.Auto -> "auto-non-display"
-        else -> "plain-tex-operator-default"
+    decisionLog.record("TeXOperatorLimitsPolicy", node.range, capacity = 9) {
+        val reason = when {
+            semantics.explicit -> "explicit-postfix-modifier"
+            semantics.declaredPolicy == MathLimitsPolicy.Auto && style.level == MathStyleLevel.Display -> "auto-display"
+            semantics.declaredPolicy == MathLimitsPolicy.Auto -> "auto-non-display"
+            else -> "plain-tex-operator-default"
+        }
+        putDetail("identity", semantics.identity)
+        putDetail("declaredPolicy", semantics.declaredPolicy)
+        putDetail("effectivePolicy", effectivePolicy)
+        putDetail("explicit", semantics.explicit)
+        putDetail("modifierRange", semantics.modifierRange)
+        putDetail("style", style)
+        putDetail("reason", reason)
+        putDetail("upperPresent", node.superscript != null)
+        putDetail("lowerPresent", node.subscript != null)
     }
-    decision(
-        "TeXOperatorLimitsPolicy",
-        node.range,
-        "identity" to semantics.identity,
-        "declaredPolicy" to semantics.declaredPolicy,
-        "effectivePolicy" to effectivePolicy,
-        "explicit" to semantics.explicit,
-        "modifierRange" to semantics.modifierRange,
-        "style" to style,
-        "reason" to reason,
-        "upperPresent" to (node.superscript != null),
-        "lowerPresent" to (node.subscript != null),
-    )
     return if (effectivePolicy == MathLimitsPolicy.Limits) {
         layoutStackedOperatorLimits(node, base, style, alphabetOverride)
     } else {
-        decision(
-            "TeXOperatorSideScripts",
-            node.range,
-            "identity" to semantics.identity,
-            "style" to style,
-            "geometry" to semantics.sideScriptGeometry,
-            "italicCorrectionDeltaPx" to base.italicCorrectionPx,
-            "subscriptPresent" to (node.subscript != null),
-            "makeOpWidthReductionPx" to if (node.subscript != null) base.italicCorrectionPx else 0f,
-        )
+        decisionLog.record("TeXOperatorSideScripts", node.range, capacity = 6) {
+            putDetail("identity", semantics.identity)
+            putDetail("style", style)
+            putDetail("geometry", semantics.sideScriptGeometry)
+            putDetail("italicCorrectionDeltaPx", base.italicCorrectionPx)
+            putDetail("subscriptPresent", node.subscript != null)
+            putDetail("makeOpWidthReductionPx", if (node.subscript != null) base.italicCorrectionPx else 0f)
+        }
         layoutScriptsWithBase(
             node,
             base,
@@ -150,6 +146,21 @@ private fun MathLayoutPass.layoutScriptsWithOperatorLimits(
             semantics.sideScriptHorizontalPolicy,
         )
     }
+}
+
+private fun MutableMap<String, String>.putLimitConstraints(placement: StackedLimitsPlacement) {
+    putDetail("upperLimitGapMinPx", placement.upperGapMin)
+    putDetail("upperLimitBaselineRiseMinPx", placement.upperBaselineRiseMin)
+    putDetail("lowerLimitGapMinPx", placement.lowerGapMin)
+    putDetail("lowerLimitBaselineDropMinPx", placement.lowerBaselineDropMin)
+}
+
+private fun MutableMap<String, String>.putLimitPaddingAndShifts(placement: StackedLimitsPlacement) {
+    putDetail("upperOuterPaddingPx", placement.upperOuterPadding)
+    putDetail("lowerOuterPaddingPx", placement.lowerOuterPadding)
+    putDetail("outerLimitPaddingPolicy", "XeTeXBigOpSpacing5FromOpenTypeMATHStackGapMin")
+    putDetail("upperShiftPx", placement.upperShift)
+    putDetail("lowerShiftPx", placement.lowerShift)
 }
 
 private fun MathLayoutPass.layoutStackedOperatorLimits(
@@ -166,37 +177,28 @@ private fun MathLayoutPass.layoutStackedOperatorLimits(
         ?.let { layoutNode(it, style.subscript(), alphabetOverride) }
         ?.completedTeXMathField()
     val placement = placeStackedLimits(base, upper, lower, style, base.italicCorrectionPx, node.range)
-    decision(
-        "OpenTypeMathOperatorLimits",
-        node.range,
-        "style" to style,
-        "upperStyle" to upper?.style,
-        "lowerStyle" to lower?.style,
-        "upperLimitGapMinPx" to placement.upperGapMin,
-        "upperLimitBaselineRiseMinPx" to placement.upperBaselineRiseMin,
-        "lowerLimitGapMinPx" to placement.lowerGapMin,
-        "lowerLimitBaselineDropMinPx" to placement.lowerBaselineDropMin,
-        "upperOuterPaddingPx" to placement.upperOuterPadding,
-        "lowerOuterPaddingPx" to placement.lowerOuterPadding,
-        "outerLimitPaddingPolicy" to "XeTeXBigOpSpacing5FromOpenTypeMATHStackGapMin",
-        "upperShiftPx" to placement.upperShift,
-        "lowerShiftPx" to placement.lowerShift,
-        "actualUpperGapPx" to placement.actualUpperGap,
-        "actualUpperBaselineRisePx" to placement.actualUpperRise,
-        "actualLowerGapPx" to placement.actualLowerGap,
-        "actualLowerBaselineDropPx" to placement.actualLowerDrop,
-        "operatorItalicCorrectionPx" to base.italicCorrectionPx,
-        "upperCenterOffsetPx" to placement.halfItalicCorrection,
-        "lowerCenterOffsetPx" to -placement.halfItalicCorrection,
-        "logicalWidthPx" to placement.logicalWidth,
-        "logicalWidthPolicy" to "max-unskewed-operator-and-limits",
-        "operatorWidthPx" to base.box.width,
-        "upperWidthPx" to upper?.box?.width,
-        "lowerWidthPx" to lower?.box?.width,
-        "operatorX" to placement.baseX,
-        "upperX" to placement.upperX,
-        "lowerX" to placement.lowerX,
-    )
+    decisionLog.record("OpenTypeMathOperatorLimits", node.range, capacity = 27) {
+        putDetail("style", style)
+        putDetail("upperStyle", upper?.style)
+        putDetail("lowerStyle", lower?.style)
+        putLimitConstraints(placement)
+        putLimitPaddingAndShifts(placement)
+        putDetail("actualUpperGapPx", placement.actualUpperGap)
+        putDetail("actualUpperBaselineRisePx", placement.actualUpperRise)
+        putDetail("actualLowerGapPx", placement.actualLowerGap)
+        putDetail("actualLowerBaselineDropPx", placement.actualLowerDrop)
+        putDetail("operatorItalicCorrectionPx", base.italicCorrectionPx)
+        putDetail("upperCenterOffsetPx", placement.halfItalicCorrection)
+        putDetail("lowerCenterOffsetPx", -placement.halfItalicCorrection)
+        putDetail("logicalWidthPx", placement.logicalWidth)
+        putDetail("logicalWidthPolicy", "max-unskewed-operator-and-limits")
+        putDetail("operatorWidthPx", base.box.width)
+        putDetail("upperWidthPx", upper?.box?.width)
+        putDetail("lowerWidthPx", lower?.box?.width)
+        putDetail("operatorX", placement.baseX)
+        putDetail("upperX", placement.upperX)
+        putDetail("lowerX", placement.lowerX)
+    }
     return LaidNode(
         node = node,
         box = placement.box,
@@ -225,39 +227,30 @@ internal fun MathLayoutPass.layoutOverUnder(
     // amsmath overset/underset suppress operator slant; stackrel retains TeX mathop skew.
     val italicCorrection = if (node.kind == MathOverUnderKind.StackRel) base.italicCorrectionPx else 0f
     val placement = placeStackedLimits(base, upper, lower, style, italicCorrection, node.range)
-    decision(
-        "TeXOverUnderNoad",
-        node.range,
-        "kind" to node.kind,
-        "atomClass" to node.atomClass,
-        "style" to style,
-        "annotationStyle" to annotationStyle,
-        "commandRange" to node.commandRange,
-        "baseRange" to node.base.range,
-        "annotationRange" to node.annotation.range,
-        "upperLimitGapMinPx" to placement.upperGapMin,
-        "upperLimitBaselineRiseMinPx" to placement.upperBaselineRiseMin,
-        "lowerLimitGapMinPx" to placement.lowerGapMin,
-        "lowerLimitBaselineDropMinPx" to placement.lowerBaselineDropMin,
-        "upperOuterPaddingPx" to placement.upperOuterPadding,
-        "lowerOuterPaddingPx" to placement.lowerOuterPadding,
-        "outerLimitPaddingPolicy" to "XeTeXBigOpSpacing5FromOpenTypeMATHStackGapMin",
-        "upperShiftPx" to placement.upperShift,
-        "lowerShiftPx" to placement.lowerShift,
-        "actualUpperGapPx" to placement.actualUpperGap,
-        "actualLowerGapPx" to placement.actualLowerGap,
-        "baseItalicCorrectionPx" to base.italicCorrectionPx,
-        "usedItalicCorrectionPx" to italicCorrection,
-        "logicalWidthPx" to placement.logicalWidth,
-        "baseX" to placement.baseX,
-        "annotationX" to (placement.upperX ?: placement.lowerX),
-        "geometryKernel" to "OpenTypeMathUpperLowerLimitConstants",
-        "baseShiftPolicy" to if (node.kind == MathOverUnderKind.StackRel) {
+    decisionLog.record("TeXOverUnderNoad", node.range, capacity = 25) {
+        putDetail("kind", node.kind)
+        putDetail("atomClass", node.atomClass)
+        putDetail("style", style)
+        putDetail("annotationStyle", annotationStyle)
+        putDetail("commandRange", node.commandRange)
+        putDetail("baseRange", node.base.range)
+        putDetail("annotationRange", node.annotation.range)
+        putLimitConstraints(placement)
+        putLimitPaddingAndShifts(placement)
+        putDetail("actualUpperGapPx", placement.actualUpperGap)
+        putDetail("actualLowerGapPx", placement.actualLowerGap)
+        putDetail("baseItalicCorrectionPx", base.italicCorrectionPx)
+        putDetail("usedItalicCorrectionPx", italicCorrection)
+        putDetail("logicalWidthPx", placement.logicalWidth)
+        putDetail("baseX", placement.baseX)
+        putDetail("annotationX", placement.upperX ?: placement.lowerX)
+        putDetail("geometryKernel", "OpenTypeMathUpperLowerLimitConstants")
+        putDetail("baseShiftPolicy", if (node.kind == MathOverUnderKind.StackRel) {
             "TeXMathOpRelationBase"
         } else {
             "AmsmathSuppressBaseShift"
-        },
-    )
+        })
+    }
     return LaidNode(
         node = node,
         box = placement.box,
@@ -304,9 +297,8 @@ private fun MathLayoutPass.layoutArrow(
     // decisions or construction ownership into the production result.
     val measuredUpper = measurements.measure(this, node.above, alphabetOverride)
     val measuredLower = node.below?.let { measurements.measure(this, it, alphabetOverride) }
-    (measuredUpper.diagnostics + measuredLower?.diagnostics.orEmpty()).forEach { diagnostic ->
-        if (diagnostic !in diagnostics) diagnostics += diagnostic
-    }
+    for (diagnostic in measuredUpper.diagnostics) if (diagnostic !in diagnostics) diagnostics += diagnostic
+    for (diagnostic in measuredLower?.diagnostics.orEmpty()) if (diagnostic !in diagnostics) diagnostics += diagnostic
 
     val arrowStyle = MathStyle.Display
     val arrowSize = fontSize(arrowStyle)
@@ -488,65 +480,66 @@ private fun MathLayoutPass.layoutArrow(
     val paddedUpper = paddedLimit(upper, upperStyle)
     val paddedLower = paddedLimit(lower, lowerStyle)
     val placement = placeStackedLimits(arrowBase, paddedUpper, paddedLower, style, 0f, node.range)
-    if (decisionLog.recording) decision(
-        "AmsmathXeTeXExtensibleArrow",
-        node.range,
-        "identity" to node.identity,
-        "atomClass" to node.atomClass,
-        "style" to style,
-        "arrowMeasurementStyle" to arrowStyle,
-        "labelMeasurementStyle" to MathStyle.Script,
-        "upperStyle" to upperStyle,
-        "lowerStyle" to if (lower == null) null else lowerStyle,
-        "commandRange" to node.commandRange,
-        "upperRange" to node.above.range,
-        "lowerRange" to node.belowRange,
-        "arrowFontSizePx" to arrowSize,
-        "faceId" to faceEvidence.faceId,
-        "arrowHeadScalar" to unicodeLabel(node.identity.arrowHeadScalar),
-        "arrowHeadGlyphId" to headGlyph.glyphId,
-        "relbarScalar" to "U+2212",
-        "relbarGlyphId" to relbarGlyph.glyphId,
-        "measuredUpperWidthPx" to measuredUpper.width,
-        "measuredLowerWidthPx" to measuredLower?.width,
-        "measuredUpperGlyphs" to measuredUpper.glyphs,
-        "measurementScriptPlacements" to
-            (measuredUpper.scriptPlacements + measuredLower?.scriptPlacements.orEmpty()).joinToString("|"),
-        "measurementMuPx" to measurementMu,
-        "measurementLeftPaddingMu" to measureLeftMu,
-        "measurementRightPaddingMu" to measureRightMu,
-        "labelTargetWidthPx" to labelTargetWidth,
-        "naturalFillWidthPx" to naturalFillWidth,
-        "targetWidthPx" to targetWidth,
-        "targetPolicy" to "AmsmathExtArrowMeasureScriptLabelsAndDisplayArrowFill",
-        "fillMuPx" to fillMu,
-        "endpointOverlapMu" to 7,
-        "leaderInnerOverlapMu" to 2,
-        "leaderBoxWidthPx" to leaderBoxWidth,
-        "leaderGlueWidthPx" to leaderGlueWidth,
-        "leaderCount" to leaderCount,
-        "leaderCenteredRemainderPx" to centeredLeaderRemainder,
-        "leaderOriginsPx" to arrowGlyphs.subList(1, arrowGlyphs.lastIndex).joinToString(",") { it.x.toString() },
-        "rightEndpointOriginPx" to rightOrigin,
-        "fillPolicy" to "AmsmathArrowfillCLeadersRelbar",
-        "relbarVerticalPolicy" to "AmsmathMathSmash",
-        "upperLimitGapMinPx" to placement.upperGapMin,
-        "lowerLimitGapMinPx" to placement.lowerGapMin,
-        "upperBaselineRiseMinPx" to placement.upperBaselineRiseMin,
-        "lowerBaselineDropMinPx" to placement.lowerBaselineDropMin,
-        "upperOuterPaddingPx" to placement.upperOuterPadding,
-        "lowerOuterPaddingPx" to placement.lowerOuterPadding,
-        "outerLimitPaddingPolicy" to "XeTeXBigOpSpacing5FromOpenTypeMATHStackGapMin",
-        "upperShiftPx" to placement.upperShift,
-        "lowerShiftPx" to placement.lowerShift,
-        "upperX" to placement.upperX,
-        "lowerX" to placement.lowerX,
-        "logicalWidthPx" to placement.box.width,
-        "logicalAscentPx" to placement.box.ascent,
-        "logicalDescentPx" to placement.box.descent,
-        "paintGroupId" to group.id,
-        "outlineReplayable" to outlinesReplayable,
-    )
+    decisionLog.record("AmsmathXeTeXExtensibleArrow", node.range, capacity = 54) {
+        putDetail("identity", node.identity)
+        putDetail("atomClass", node.atomClass)
+        putDetail("style", style)
+        putDetail("arrowMeasurementStyle", arrowStyle)
+        putDetail("labelMeasurementStyle", MathStyle.Script)
+        putDetail("upperStyle", upperStyle)
+        putDetail("lowerStyle", if (lower == null) null else lowerStyle)
+        putDetail("commandRange", node.commandRange)
+        putDetail("upperRange", node.above.range)
+        putDetail("lowerRange", node.belowRange)
+        putDetail("arrowFontSizePx", arrowSize)
+        putDetail("faceId", faceEvidence.faceId)
+        putDetail("arrowHeadScalar", unicodeLabel(node.identity.arrowHeadScalar))
+        putDetail("arrowHeadGlyphId", headGlyph.glyphId)
+        putDetail("relbarScalar", "U+2212")
+        putDetail("relbarGlyphId", relbarGlyph.glyphId)
+        putDetail("measuredUpperWidthPx", measuredUpper.width)
+        putDetail("measuredLowerWidthPx", measuredLower?.width)
+        putDetail("measuredUpperGlyphs", measuredUpper.glyphs)
+        val upperScripts = measuredUpper.scriptPlacements
+        val lowerScripts = measuredLower?.scriptPlacements.orEmpty()
+        val scripts = when {
+            lowerScripts.isEmpty() -> upperScripts
+            upperScripts.isEmpty() -> lowerScripts
+            else -> upperScripts + lowerScripts
+        }
+        putDetail("measurementScriptPlacements", scripts.joinToString("|"))
+        putDetail("measurementMuPx", measurementMu)
+        putDetail("measurementLeftPaddingMu", measureLeftMu)
+        putDetail("measurementRightPaddingMu", measureRightMu)
+        putDetail("labelTargetWidthPx", labelTargetWidth)
+        putDetail("naturalFillWidthPx", naturalFillWidth)
+        putDetail("targetWidthPx", targetWidth)
+        putDetail("targetPolicy", "AmsmathExtArrowMeasureScriptLabelsAndDisplayArrowFill")
+        putDetail("fillMuPx", fillMu)
+        putDetail("endpointOverlapMu", 7)
+        putDetail("leaderInnerOverlapMu", 2)
+        putDetail("leaderBoxWidthPx", leaderBoxWidth)
+        putDetail("leaderGlueWidthPx", leaderGlueWidth)
+        putDetail("leaderCount", leaderCount)
+        putDetail("leaderCenteredRemainderPx", centeredLeaderRemainder)
+        val leaders = arrowGlyphs.subList(1, arrowGlyphs.lastIndex)
+        putDetail("leaderOriginsPx", leaders.joinToString(",") { it.x.toString() })
+        putDetail("rightEndpointOriginPx", rightOrigin)
+        putDetail("fillPolicy", "AmsmathArrowfillCLeadersRelbar")
+        putDetail("relbarVerticalPolicy", "AmsmathMathSmash")
+        putDetail("upperLimitGapMinPx", placement.upperGapMin)
+        putDetail("lowerLimitGapMinPx", placement.lowerGapMin)
+        putDetail("upperBaselineRiseMinPx", placement.upperBaselineRiseMin)
+        putDetail("lowerBaselineDropMinPx", placement.lowerBaselineDropMin)
+        putLimitPaddingAndShifts(placement)
+        putDetail("upperX", placement.upperX)
+        putDetail("lowerX", placement.lowerX)
+        putDetail("logicalWidthPx", placement.box.width)
+        putDetail("logicalAscentPx", placement.box.ascent)
+        putDetail("logicalDescentPx", placement.box.descent)
+        putDetail("paintGroupId", group.id)
+        putDetail("outlineReplayable", outlinesReplayable)
+    }
     return LaidNode(
         node = node,
         box = placement.box,

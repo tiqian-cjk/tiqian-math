@@ -36,6 +36,16 @@ internal class LayoutDecisionLog {
         record { MathLayoutDecision(name, range, fields(details)) }
     }
 
+    /** Write large explanations directly in replay order, only for the final layout. */
+    inline fun record(
+        name: String,
+        range: SourceRange,
+        capacity: Int,
+        write: MutableMap<String, String>.() -> Unit,
+    ) {
+        record { MathLayoutDecision(name, range, buildMap(capacity, write)) }
+    }
+
     /** Width-only probes never build the script explanation or evaluate its fields. */
     inline fun scriptPlacement(
         range: SourceRange,

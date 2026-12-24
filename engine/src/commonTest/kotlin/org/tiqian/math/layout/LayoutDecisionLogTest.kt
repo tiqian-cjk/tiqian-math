@@ -35,6 +35,25 @@ class LayoutDecisionLogTest {
     }
 
     @Test
+    fun largeDecisionsAreLazyAndKeepTheirOriginalFieldOrder() {
+        val log = LayoutDecisionLog()
+        val range = SourceRange(0, 2)
+        log.measuring(mutableListOf()) {
+            log.record("unused", range, capacity = 8) { error("Only script fields are needed") }
+        }
+        log.record("limits", range, capacity = 3) {
+            putDetail("upper", -0f)
+            putDetail("lower", null)
+            putDetail("style", "display")
+        }
+        val entry = log.entries.single()
+        assertEquals("limits", entry.name)
+        assertEquals(range, entry.range)
+        assertEquals(listOf("upper", "lower", "style"), entry.details.keys.toList())
+        assertEquals(listOf((-0f).toString(), "null", "display"), entry.details.values.toList())
+    }
+
+    @Test
     fun failedMeasurementsRestoreTheEnclosingDestination() {
         val log = LayoutDecisionLog()
         val range = SourceRange(0, 1)
