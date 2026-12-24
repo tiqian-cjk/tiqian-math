@@ -16,14 +16,7 @@ class ResponsiveAbsorptionTest {
     fun uniformlyOverwideSegmentsCanBeJoinedInLinearReads() {
         for ((width, viewport) in listOf(30f to 9f, 1_000f to 110f)) {
             val items = List(641) { fragment(it, width) }
-            val counted = object : AbstractList<MathInlineFragment>() {
-                var reads = 0
-                override val size get() = items.size
-                override fun get(index: Int): MathInlineFragment {
-                    reads++
-                    return items[index]
-                }
-            }
+            val counted = CountingFragments(items)
             val lines = select(counted, viewport)
             assertEquals(listOf(ResponsiveSelectedLine(items.indices, null)), lines)
             // A suffix walk per start visits over 200,000 fragments even before replay.
@@ -34,17 +27,36 @@ class ResponsiveAbsorptionTest {
     @Test
     fun aFittingPrefixDoesNotForceASearchFromEveryOverwideSuffix() {
         val items = List(1024) { fragment(it, if (it == 0) 5f else 30f) }
-        val counted = object : AbstractList<MathInlineFragment>() {
-            var reads = 0
-            override val size get() = items.size
-            override fun get(index: Int): MathInlineFragment {
-                reads++
-                return items[index]
-            }
-        }
+        val counted = CountingFragments(items)
         val actual = select(counted, 10f)
         assertEquals(listOf(0..0, 1..items.lastIndex), actual.map { it.range })
         assertTrue(counted.reads < 12 * items.size, "unexpected fragment reads: ${counted.reads}")
+    }
+
+    @Test
+    fun shortClosingTermsDoNotRestartTheSearchInsideAnOverflowRun() {
+        val items = List(1024) { fragment(it, if (it == 0 || it == 1023) 5f else 30f) }
+        val counted = CountingFragments(items)
+        val actual = select(counted, 10f)
+        assertEquals(listOf(0..0, 1..1022, 1023..1023), actual.map { it.range })
+        assertTrue(counted.reads < 12 * items.size, "unexpected fragment reads: ${counted.reads}")
+    }
+
+    @Test
+    fun theClosingTermStillParticipatesInIndentFallback() {
+        val items = List(32) { index -> fragment(index, if (index == 31) 5f else 30f) }
+        val boundaries = responsiveBoundaries(items)
+        val plan = selectResponsiveLines(
+            items, boundaries, 10f, requestedAnchorWithinBlock = 6f, defaultContinuationIndentPx = 0f,
+        )
+        assertEquals(ResponsiveContinuationIndentTier.DefaultIndent, plan.indentTier)
+        assertEquals(listOf(0..30, 31..31), plan.lines.map { it.range })
+        // The overhang disappears into the preceding advance. This is no longer a
+        // guaranteed logical overflow at the last segment of the run.
+        val overhang = items.toMutableList()
+        overhang[30] = fragment(30, 2f, ink = MathRect(-11f, -8f, 2f, 2f))
+        assertEquals(null, ResponsiveRangeWidths(overhang, boundaries, 10f).overflowRun())
+        assertMatchesSearch(overhang, 10f, "ink-only overflow")
     }
 
     @Test
@@ -65,6 +77,8 @@ class ResponsiveAbsorptionTest {
                 )
             }
             assertMatchesSearch(items, viewport, "mixed trial=$trial")
+            val closing = List(1 + trial % 5) { fragment(size + it, viewport * 0.375f) }
+            assertMatchesSearch(items + closing, viewport, "interior trial=$trial")
         }
         for (glue in listOf(989f, 990f, 991f)) {
             assertMatchesSearch(
@@ -132,6 +146,15 @@ class ResponsiveAbsorptionTest {
         }
         // At this scale accumulated rounding can erode the cost of one extra break.
         assertMatchesSearch(List(641) { fragment(it, 65_000f) }, 9f, "large advances")
+    }
+
+    private class CountingFragments(private val items: List<MathInlineFragment>) : AbstractList<MathInlineFragment>() {
+        var reads = 0
+        override val size get() = items.size
+        override fun get(index: Int): MathInlineFragment {
+            reads++
+            return items[index]
+        }
     }
 
     private fun assertMatchesSearch(items: List<MathInlineFragment>, viewport: Float, label: String) {

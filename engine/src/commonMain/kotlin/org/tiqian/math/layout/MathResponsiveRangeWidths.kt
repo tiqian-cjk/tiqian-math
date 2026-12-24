@@ -25,7 +25,7 @@ internal class ResponsiveRangeWidths(
     private val segmentMinimums = FloatArray(boundaries.lastIndex)
     private val lastOverflowEnd: Int
     private val movesForward: Boolean
-    private val overflowTailStart: Int
+    private val overflowRunStart: Int
     private val overflowAdvance: Float
     private val overflowRightFromViewport: Float
 
@@ -36,7 +36,8 @@ internal class ResponsiveRangeWidths(
         var forward = true
         var lastOverflow = 0
         var overflowCount = 0
-        var tailStart = 0
+        var runStart = 0
+        var afterLastFittingAdvance = 0
         var smallestAdvance = Float.POSITIVE_INFINITY
         var smallestRight = Float.POSITIVE_INFINITY
         for (start in segmentMinimums.indices) {
@@ -59,12 +60,13 @@ internal class ResponsiveRangeWidths(
                 shiftedX += advance
                 previousGlue = fragment.trailingGlue.minimumPx
             }) { _, minimum, _ -> segmentMinimums[start] = minimum }
-            // A tail segment must still overflow when reached from an earlier line start.
+            // A run segment must still overflow when reached from an earlier line start.
             // Its forward logical advance guarantees this even when its ink overhangs left.
-            if (widthPx(segmentAdvance) <= maxWidthPx + GEOMETRY_EPSILON_PX) tailStart = start + 1
+            if (widthPx(segmentAdvance) <= maxWidthPx + GEOMETRY_EPSILON_PX) afterLastFittingAdvance = start + 1
             if (segmentMinimums[start] > maxWidthPx + GEOMETRY_EPSILON_PX) {
                 overflowCount++
                 lastOverflow = start + 1
+                runStart = afterLastFittingAdvance
                 smallestAdvance = minOf(smallestAdvance, largestStep)
                 smallestRight = minOf(smallestRight, shiftedX)
             }
@@ -72,11 +74,11 @@ internal class ResponsiveRangeWidths(
         naturalAnchor = anchor.request()
         lastOverflowEnd = lastOverflow
         movesForward = forward
-        overflowTailStart = when {
+        overflowRunStart = when {
             !forward -> segmentMinimums.size
             // For the entire formula only the first segment of each line has to overflow.
             overflowCount == segmentMinimums.size -> 0
-            else -> tailStart
+            else -> runStart
         }
         // Every indivisible overflow contains at least this much advance in one step.
         // Adding an entire segment's width would double-count overhang or change rounding.
@@ -114,29 +116,33 @@ internal class ResponsiveRangeWidths(
     }
 
     /**
-     * Every line touching this suffix overflows. Measure the actual unbroken candidate
-     * and the suffix pen in the same walk. Exclude the glue just before the suffix.
+     * Every line touching this run overflows. Its last segment is the final indivisible
+     * overflow in the formula. Measure the candidate from zero to that boundary and
+     * the run's pen in one walk, excluding the glue just before the run.
      */
-    fun overflowTail(): OverflowTail? {
-        if (overflowTailStart >= segmentMinimums.lastIndex) return null
-        val first = boundaries[overflowTailStart].position
+    fun overflowRun(): OverflowRun? {
+        if (overflowRunStart + 1 >= lastOverflowEnd) return null
+        val first = boundaries[overflowRunStart].position
         var prefix = 0f
         var advance = 0f
         var largestGlue = 0f
-        measureRow(0, boundaries.lastIndex, observeStep = { index, fragment, _, pen ->
+        measureRow(0, lastOverflowEnd, observeStep = { index, fragment, _, pen ->
             if (index == first - 1) prefix = pen + fragment.trailingGlue.minimumPx
             advance = pen
             largestGlue = maxOf(largestGlue, fragment.trailingGlue.minimumPx)
         }) { end, minimum, natural ->
-            if (end == boundaries.lastIndex && natural.isFinite()) {
-                return OverflowTail(overflowTailStart, minimum, advance.toDouble() - prefix, largestGlue, fragments.size)
+            if (end == lastOverflowEnd && natural.isFinite()) {
+                return OverflowRun(
+                    overflowRunStart, end, minimum, advance.toDouble() - prefix, largestGlue, boundaries[end].position,
+                )
             }
         }
         return null
     }
 
-    class OverflowTail(
+    class OverflowRun(
         val start: Int,
+        val end: Int,
         val width: Float,
         val advance: Double,
         val largestGlue: Float,

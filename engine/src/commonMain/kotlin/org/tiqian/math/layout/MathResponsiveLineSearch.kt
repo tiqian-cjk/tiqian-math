@@ -10,6 +10,7 @@ internal class ResponsiveLineSearch(
     private val rangeWidths: ResponsiveRangeWidths,
     private val maxWidthPx: Float,
     private val lastStart: Int = boundaries.lastIndex - 1,
+    private val interiorRun: ResponsiveRangeWidths.OverflowRun? = null,
 ) {
     private val costs = FloatArray(boundaries.size)
     // A selected continuation needs only its overflow reason, not a retained width.
@@ -18,10 +19,42 @@ internal class ResponsiveLineSearch(
     fun selectAt(anchorPx: Float): ResponsiveLineSelection {
         val nextBoundary = IntArray(lastStart + 1)
         val last = boundaries.lastIndex
-        // Interior starts in a proven overflow tail are unreachable. The final boundary
-        // remains a legal end, as does every break up to and including the tail start.
-        if (lastStart + 1 < last) costs.fill(Float.POSITIVE_INFINITY, lastStart + 1, last)
-        for (from in lastStart downTo 0) {
+        val run = interiorRun
+        if (run == null) {
+            if (lastStart + 1 < last) costs.fill(Float.POSITIVE_INFINITY, lastStart + 1, last)
+            fillCosts(0, lastStart, anchorPx, nextBoundary)
+        } else {
+            // No later segment can absorb the overflow. Price the continuation at this
+            // indent before deciding whether a split inside the run could ever win.
+            fillCosts(run.end, lastStart, anchorPx, nextBoundary)
+            val penalty = responsiveBreakPenalty(boundaries[run.end])
+            val skip = run.cheaperThanSplitting(maxWidthPx, penalty, costs[run.end])
+            if (skip) costs.fill(Float.POSITIVE_INFINITY, run.start + 1, run.end)
+            fillCosts(0, if (skip) run.start else run.end - 1, anchorPx, nextBoundary)
+        }
+
+        // Check only continuations on the winning path. Rejected indent tiers never
+        // allocate a list of lines or fragment ranges.
+        var hasIndentInducedOverflow = false
+        var hasInherentOperatorOverflow = false
+        var lineCount = 1
+        var index = nextBoundary[0]
+        while (index < boundaries.lastIndex) {
+            lineCount++
+            when (overflow[index]) {
+                INHERENT_OVERFLOW -> hasInherentOperatorOverflow = true
+                INDENT_OVERFLOW -> hasIndentInducedOverflow = true
+            }
+            index = nextBoundary[index]
+        }
+        return ResponsiveLineSelection(
+            boundaries, nextBoundary, lineCount, hasIndentInducedOverflow, hasInherentOperatorOverflow,
+        )
+    }
+
+    private fun fillCosts(first: Int, lastStart: Int, anchorPx: Float, nextBoundary: IntArray) {
+        val last = boundaries.lastIndex
+        for (from in lastStart downTo first) {
             costs[from] = Float.POSITIVE_INFINITY
             nextBoundary[from] = from + 1
             val start = boundaries[from].position
@@ -79,24 +112,6 @@ internal class ResponsiveLineSearch(
                 else -> NO_OVERFLOW
             }
         }
-
-        // Check only continuations on the winning path. Rejected indent tiers never
-        // allocate a list of lines or fragment ranges.
-        var hasIndentInducedOverflow = false
-        var hasInherentOperatorOverflow = false
-        var lineCount = 1
-        var index = nextBoundary[0]
-        while (index < boundaries.lastIndex) {
-            lineCount++
-            when (overflow[index]) {
-                INHERENT_OVERFLOW -> hasInherentOperatorOverflow = true
-                INDENT_OVERFLOW -> hasIndentInducedOverflow = true
-            }
-            index = nextBoundary[index]
-        }
-        return ResponsiveLineSelection(
-            boundaries, nextBoundary, lineCount, hasIndentInducedOverflow, hasInherentOperatorOverflow,
-        )
     }
 }
 
@@ -105,14 +120,20 @@ private const val INHERENT_OVERFLOW: Byte = 1
 private const val INDENT_OVERFLOW: Byte = 2
 
 /**
- * Each line touching the tail pays P + W * (width / viewport - 1). For k such lines their
- * widths sum to at least the tail pen advance minus k-1 discarded glues,
+ * Each line touching the run pays P + W * (width / viewport - 1). For k such lines their
+ * widths sum to at least the run pen advance minus k-1 discarded glues,
  * apart from rounding. Ignore any earlier prefix, ink, raggedness and break penalties on
  * the split side only. If each extra break still increases this lower bound,
  * it is enough to beat the two-line bound. A tie always goes to the search.
  */
-internal fun ResponsiveRangeWidths.OverflowTail.cheaperThanSplitting(viewport: Float): Boolean {
-    val whole = responsiveOverflowCost(width, viewport)
+internal fun ResponsiveRangeWidths.OverflowRun.cheaperThanSplitting(
+    viewport: Float,
+    breakPenalty: Float = 0f,
+    continuationCost: Float = 0f,
+): Boolean {
+    // The unindented first line reaches the end of the run with zero raggedness.
+    // Charge the continuation only to this candidate, in the same order as fillCosts.
+    val whole = responsiveOverflowCost(width, viewport) + breakPenalty + continuationCost
     if (!whole.isFinite() || !advance.isFinite()) return false
     val weight = RESPONSIVE_OVERFLOW_EXCESS_WEIGHT.toDouble()
     val price = weight / viewport
