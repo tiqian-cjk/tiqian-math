@@ -179,30 +179,29 @@ internal fun ParserState.parseTextArgument(
     role: String,
     requestedWeight: MathFontWeight? = null,
 ): ParsedTextArgument = withResourceRecursion(command.range) {
-    parseTextArgumentUnchecked(command, role, requestedWeight)
+    val segments = TextSegments(this)
+    val ranges = collectTextArgument(command, role, requestedWeight, segments)
+    ParsedTextArgument(segments.finish(), ranges.content, ranges.total)
 }
 
-private fun ParserState.parseTextArgumentUnchecked(
+private data class TextArgumentRanges(val content: SourceRange, val total: SourceRange)
+
+private fun ParserState.collectTextArgument(
     command: MathToken,
     role: String,
     requestedWeight: MathFontWeight?,
-): ParsedTextArgument {
+    segments: TextSegments,
+): TextArgumentRanges {
     skipIgnored()
     val opening = peek()
     if (opening.kind != MathTokenKind.OpenGroup) {
         if (!opening.isArgumentBoundary()) {
             val token = advance()
-            val text = when (token.kind) {
-                MathTokenKind.ControlSymbol -> textControlSymbols[token.text]
-                MathTokenKind.Symbol, MathTokenKind.Space -> sourceSlice(token.range)
-                else -> null
-            }
-            if (text != null) {
-                return ParsedTextArgument(
-                    segments = listOf(MathTextSegment(text, token.range, requestedWeight)),
-                    contentRange = token.range,
-                    totalRange = token.range,
-                )
+            val decoded = if (token.kind == MathTokenKind.ControlSymbol) textControlSymbols[token.text] else null
+            if (decoded != null || token.kind == MathTokenKind.Symbol || token.kind == MathTokenKind.Space) {
+                // A single, unbraced ~ is literal. Only a braced text run decodes it as NBSP.
+                segments.append(token.range, requestedWeight, decoded)
+                return TextArgumentRanges(token.range, token.range)
             }
         }
         diagnostics += MathDiagnostic(
@@ -211,15 +210,9 @@ private fun ParserState.parseTextArgumentUnchecked(
             command.range,
         )
         val insertion = SourceRange(command.range.endExclusive, command.range.endExclusive)
-        return ParsedTextArgument(emptyList(), insertion, insertion)
+        return TextArgumentRanges(insertion, insertion)
     }
     advance()
-    val segments = mutableListOf<MathTextSegment>()
-    fun appendText(text: String, range: SourceRange, weight: MathFontWeight? = requestedWeight) {
-        if (text.isEmpty()) return
-        // Coalesce once after scanning. Rebuilding a growing String for every token is quadratic.
-        segments += MathTextSegment(text, range, weight)
-    }
     var depth = 1
     var closing: MathToken? = null
     var lastContentEnd = opening.range.endExclusive
@@ -255,11 +248,10 @@ private fun ParserState.parseTextArgumentUnchecked(
             MathTokenKind.ControlWord -> {
                 advance()
                 if (token.text == "textbf") {
-                    val nested = parseTextArgument(token, "bold text content", MathFontWeight.Bold)
-                    nested.segments.forEach { segment ->
-                        appendText(segment.text, segment.range, segment.requestedWeight)
+                    val nested = withResourceRecursion(token.range) {
+                        collectTextArgument(token, "bold text content", MathFontWeight.Bold, segments)
                     }
-                    lastContentEnd = nested.totalRange.endExclusive
+                    lastContentEnd = nested.total.endExclusive
                 } else {
                     diagnostics += MathDiagnostic(
                         DiagnosticCode.UnsupportedCommand,
@@ -279,18 +271,14 @@ private fun ParserState.parseTextArgumentUnchecked(
                         token.range,
                     )
                 } else {
-                    appendText(decoded, token.range)
+                    segments.append(token.range, requestedWeight, decoded)
                 }
                 lastContentEnd = token.range.endExclusive
             }
             else -> {
                 advance()
-                val rendered = if (token.kind == MathTokenKind.Symbol && token.text == "~") {
-                    "\u00A0"
-                } else {
-                    sourceSlice(token.range)
-                }
-                appendText(rendered, token.range)
+                val decoded = if (token.kind == MathTokenKind.Symbol && token.text == "~") "\u00A0" else null
+                segments.append(token.range, requestedWeight, decoded)
                 lastContentEnd = token.range.endExclusive
             }
         }
@@ -298,34 +286,50 @@ private fun ParserState.parseTextArgumentUnchecked(
     val contentEnd = closing?.range?.start ?: lastContentEnd
     val contentRange = SourceRange(opening.range.endExclusive, contentEnd.coerceAtLeast(opening.range.endExclusive))
     val totalRange = closing?.let { opening.range.cover(it.range) } ?: opening.range.cover(contentRange)
-    return ParsedTextArgument(coalesceTextSegments(segments), contentRange, totalRange)
+    return TextArgumentRanges(contentRange, totalRange)
 }
 
-private fun coalesceTextSegments(segments: List<MathTextSegment>): List<MathTextSegment> {
-    if (segments.size < 2) return segments
-    val result = mutableListOf<MathTextSegment>()
-    var range = segments.first().range
-    var weight = segments.first().requestedWeight
-    var text = StringBuilder(segments.first().text)
+/**
+ * Nested text commands contribute directly to the enclosing argument. Adjacent source
+ * spans with the same weight form one segment, even after macro substitution.
+ * Keep plain text as a source span and allocate a builder only when decoding an escape.
+ */
+private class TextSegments(private val parser: ParserState) {
+    private val result = mutableListOf<MathTextSegment>()
+    private var start = -1
+    private var end = -1
+    private var weight: MathFontWeight? = null
+    private var decodedText: StringBuilder? = null
+    private var literalStart = -1
 
-    fun flush() {
-        result += MathTextSegment(text.toString(), range, weight)
-    }
-
-    for (index in 1 until segments.size) {
-        val segment = segments[index]
-        if (range.endExclusive == segment.range.start && weight == segment.requestedWeight) {
-            text.append(segment.text)
-            range = range.cover(segment.range)
-        } else {
+    fun append(range: SourceRange, requestedWeight: MathFontWeight?, decoded: String?) {
+        if (end != range.start || weight != requestedWeight) {
             flush()
-            range = segment.range
-            weight = segment.requestedWeight
-            text = StringBuilder(segment.text)
+            start = range.start
+            literalStart = start
+            weight = requestedWeight
         }
+        if (decoded != null) {
+            val text = decodedText ?: StringBuilder().also { decodedText = it }
+            text.appendRange(parser.source, literalStart, range.start)
+            text.append(decoded)
+            literalStart = range.endExclusive
+        }
+        end = range.endExclusive
     }
-    flush()
-    return result
+
+    private fun flush() {
+        if (start < 0) return
+        val range = SourceRange(start, end)
+        val text = decodedText?.appendRange(parser.source, literalStart, end)?.toString() ?: parser.sourceSlice(range)
+        result += MathTextSegment(text, range, weight)
+        decodedText = null
+    }
+
+    fun finish(): List<MathTextSegment> {
+        flush()
+        return result
+    }
 }
 
 internal fun ParserState.parseRequiredArgument(command: MathToken, role: String): MathNode {
