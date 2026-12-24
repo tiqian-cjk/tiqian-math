@@ -13,15 +13,6 @@ internal fun unicodeLabel(scalar: Int): String = "U+${scalar.toString(16).upperc
 internal const val RADICAL_SIGN = "\u221A"
 internal const val AMSMATH_RELBAR = "\u2212"
 
-internal fun scalarString(scalar: Int): String = if (scalar <= 0xFFFF) {
-    scalar.toChar().toString()
-} else {
-    val adjusted = scalar - 0x10000
-    charArrayOf(
-        ((adjusted ushr 10) + 0xD800).toChar(),
-        ((adjusted and 0x3FF) + 0xDC00).toChar(),
-    ).concatToString()
-}
 
 internal enum class ScriptBaseKind {
     Character,

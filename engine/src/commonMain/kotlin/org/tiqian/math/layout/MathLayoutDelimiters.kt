@@ -351,7 +351,7 @@ internal fun MathLayoutPass.layoutDelimiter(
     }
 
     val size = fontSize(style)
-    val text = scalarString(checkNotNull(identity.scalar))
+    val text = unicodeScalarString(checkNotNull(identity.scalar))
     val delimiterCandidates = constructionBaseCandidates(text, size, spec.range)
         .mapNotNull { measurement ->
             val glyph = measurement.run.glyphs.singleOrNull() ?: return@mapNotNull null

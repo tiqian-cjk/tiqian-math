@@ -23,16 +23,12 @@ import org.tiqian.math.font.MathConstructionOutlineUnavailableReason
 import org.tiqian.math.font.MathConstructionTopStroke
 import org.tiqian.math.font.MathFontFace
 import org.tiqian.math.font.MathGlyphBoundsSource
-import org.tiqian.math.font.MathOperatorGlyphRequest
 import org.tiqian.math.font.MathReplayableFontFace
-import org.tiqian.math.font.MathSymbolGlyphRequest
 import org.tiqian.math.font.MeasuredMathGlyph
 import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.MeasuredOutlineConstructionRun
-import org.tiqian.math.font.ResolvedMathOperator
-import org.tiqian.math.font.ResolvedMathSymbol
 import org.tiqian.math.font.opentype.OpenTypeMathFont
-import org.tiqian.math.font.resolveBackendScalar
+import org.tiqian.math.font.openTypeScriptLevel
 import org.tiqian.math.layout.MathConstructionPaintIndex
 import java.util.LinkedHashMap
 import kotlin.math.max
@@ -129,40 +125,6 @@ class SkiaMathFontFace(
         } ?: Rect.makeWH(0f, 0f)
     }
 
-    override fun resolveSymbol(
-        request: MathSymbolGlyphRequest,
-        fontSizePx: Float,
-    ): ResolvedMathSymbol {
-        val selection = request.resolveBackendScalar()
-        return ResolvedMathSymbol(
-            run = shape(
-                unicodeScalarString(selection.scalar),
-                fontSizePx,
-                request.style,
-                request.sourceRange,
-            ),
-            backendScalar = selection.scalar,
-            supported = selection.supported,
-        )
-    }
-
-    override fun resolveOperator(
-        request: MathOperatorGlyphRequest,
-        fontSizePx: Float,
-    ): ResolvedMathOperator {
-        val backendScalar = request.identity.baseScalar
-        val backendText = unicodeScalarString(backendScalar)
-        return ResolvedMathOperator(
-            run = shape(backendText, fontSizePx, request.style, request.sourceRange),
-            backendScalar = backendScalar,
-            constructionBaseGlyphId = shapeConstructionBase(
-                backendText,
-                fontSizePx,
-                request.sourceRange,
-            ).glyphs.singleOrNull()?.glyphId,
-        )
-    }
-
     override fun shape(
         text: String,
         fontSizePx: Float,
@@ -202,11 +164,8 @@ class SkiaMathFontFace(
             val font = font(fontSizePx)
             try {
                 val collector = GlyphCollector()
-                val features = when (style.level) {
-                    MathStyleLevel.Script -> "ssty=1"
-                    MathStyleLevel.ScriptScript -> "ssty=2"
-                    MathStyleLevel.Display, MathStyleLevel.Text -> null
-                }
+                val scriptLevel = style.openTypeScriptLevel
+                val features = if (scriptLevel == 0) null else "ssty=$scriptLevel"
                 shaper.shape(
                     text,
                     TrivialFontRunIterator(text, font),

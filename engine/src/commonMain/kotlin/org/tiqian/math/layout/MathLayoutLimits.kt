@@ -320,7 +320,7 @@ private fun MathLayoutPass.layoutArrow(
     val labelTargetWidth = measuredLabelWidth + (measureLeftMu + measureRightMu) * measurementMu
 
     val arrowHeadCandidates = constructionBaseCandidates(
-        scalarString(node.identity.arrowHeadScalar), arrowSize, node.commandRange,
+        unicodeScalarString(node.identity.arrowHeadScalar), arrowSize, node.commandRange,
     )
     val relbarCandidates = constructionBaseCandidates(AMSMATH_RELBAR, arrowSize, node.commandRange)
     val faceEvidence = arrowHeadCandidates.firstNotNullOfOrNull { head ->

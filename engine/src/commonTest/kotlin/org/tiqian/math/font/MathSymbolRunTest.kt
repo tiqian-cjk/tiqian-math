@@ -2,7 +2,9 @@ package org.tiqian.math.font
 
 import org.tiqian.math.core.MathAlphabet
 import org.tiqian.math.core.MathFamily
+import org.tiqian.math.core.MathLargeOperatorIdentity
 import org.tiqian.math.core.MathRect
+import org.tiqian.math.core.MathResourceLimits
 import org.tiqian.math.core.MathStyle
 import org.tiqian.math.core.MathSymbolIdentity
 import org.tiqian.math.core.SourceRange
@@ -13,6 +15,49 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertSame
 
 class MathSymbolRunTest {
+    @Test
+    fun singleSymbolKeepsSelectionSupportAndTheOriginalRequest() {
+        val range = SourceRange(7, 11)
+        val run = MeasuredMathRun(emptyList(), 2f, 1f, 0f, true)
+        val texts = mutableListOf<String>()
+        val face = ShapeProbe { text, size, style, source ->
+            texts += text
+            assertEquals(18f, size)
+            assertEquals(MathStyle.Script, style)
+            assertEquals(range, source)
+            run
+        }
+        assertEquals(ResolvedMathSymbol(run, 0x1D400, true), face.resolveSymbol(request('A', range), 18f))
+        assertEquals(ResolvedMathSymbol(run, '?'.code, false), face.resolveSymbol(request('?', range), 18f))
+        assertEquals(listOf("\uD835\uDC00", "?"), texts)
+    }
+
+    @Test
+    fun operatorKeepsStyledRunAndUsesTheSeparateConstructionGlyph() {
+        val range = SourceRange(4, 8)
+        val glyph = MeasuredMathGlyph(42u, 0f, 5f, MathRect(0f, -1f, 1f, 0f))
+        val run = MeasuredMathRun(listOf(glyph), 5f, 1f, 0f, false)
+        val styles = mutableListOf<MathStyle>()
+        val face = ShapeProbe { text, size, style, source ->
+            assertEquals("∑", text)
+            assertEquals(16f, size)
+            assertEquals(range, source)
+            styles += style
+            if (style == MathStyle.Text) run.copy(glyphs = listOf(glyph.copy(glyphId = 99u))) else run
+        }
+        val request = MathOperatorGlyphRequest(
+            MathLargeOperatorIdentity.Sum, MathStyle.ScriptCramped, range, MathResourceLimits.Default,
+        )
+        val resolved = face.resolveOperator(request, 16f)
+        assertSame(run, resolved.run)
+        assertEquals(99u.toUShort(), resolved.constructionBaseGlyphId)
+        assertEquals(listOf(MathStyle.ScriptCramped, MathStyle.Text), styles)
+        assertEquals(0, MathStyle.DisplayCramped.openTypeScriptLevel)
+        assertEquals(0, MathStyle.Text.openTypeScriptLevel)
+        assertEquals(1, MathStyle.ScriptCramped.openTypeScriptLevel)
+        assertEquals(2, MathStyle.ScriptScript.openTypeScriptLevel)
+    }
+
     @Test
     fun mapsReorderedRepeatedAndOutOfRangeClustersInTheShapedText() {
         val a = SourceRange(5, 6)
@@ -82,11 +127,6 @@ class MathSymbolRunTest {
             measure(text, fontSizePx, style, sourceRange)
 
         override val mathFont: OpenTypeMathFont get() = error("unused")
-        override fun resolveSymbol(request: MathSymbolGlyphRequest, fontSizePx: Float): ResolvedMathSymbol =
-            error("unused")
-
-        override fun resolveOperator(request: MathOperatorGlyphRequest, fontSizePx: Float): ResolvedMathOperator =
-            error("unused")
 
         override fun measureGlyph(
             glyphId: UShort, fontSizePx: Float, style: MathStyle, sourceRange: SourceRange,

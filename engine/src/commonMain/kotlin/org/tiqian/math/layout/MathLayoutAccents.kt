@@ -55,7 +55,7 @@ internal fun MathLayoutPass.layoutAccent(
     val base = layoutNode(node.base, nucleusStyle, alphabetOverride)
         .withNativeOutlineBoxForSideScriptPlacement()
     val size = fontSize(style)
-    val accentText = scalarString(node.identity.scalar)
+    val accentText = unicodeScalarString(node.identity.scalar)
     val normal = glyphSource.shapeConstructionBase(accentText, size, node.commandRange)
     val normalGlyph = normal.glyphs.singleOrNull()
     if (normal.missingGlyph || normalGlyph == null) {

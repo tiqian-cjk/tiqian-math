@@ -15,25 +15,20 @@ import org.tiqian.math.core.MathReplayFaceOwnership
 import org.tiqian.math.core.MathStyle
 import org.tiqian.math.core.MathStyleLevel
 import org.tiqian.math.core.SourceRange
-import org.tiqian.math.core.unicodeScalarString
 import org.tiqian.math.font.MathConstructionOutlineCapability
 import org.tiqian.math.font.MathConstructionOutlineEvidence
 import org.tiqian.math.font.MathConstructionOutlineUnavailableReason
 import org.tiqian.math.font.MathGlyphBoundsSource
-import org.tiqian.math.font.MathOperatorGlyphRequest
 import org.tiqian.math.font.MathReplayableFontFace
-import org.tiqian.math.font.MathSymbolGlyphRequest
 import org.tiqian.math.font.MeasuredMathGlyph
 import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.MeasuredOutlineConstructionRun
-import org.tiqian.math.font.ResolvedMathOperator
-import org.tiqian.math.font.ResolvedMathSymbol
 import org.tiqian.math.font.opentype.OpenTypeGlyphReplayFont
 import org.tiqian.math.font.opentype.OpenTypeMathFont
 import org.tiqian.math.font.opentype.OpenTypeMathReader
 import org.tiqian.math.font.opentype.VerifiedOpenTypeMathSnapshotLoader
 import org.tiqian.math.font.opentype.mathGlyphReplayScalar
-import org.tiqian.math.font.resolveBackendScalar
+import org.tiqian.math.font.openTypeScriptLevel
 import org.tiqian.math.layout.MathConstructionPaintIndex
 import java.io.File
 import java.util.LinkedHashMap
@@ -74,40 +69,6 @@ class AndroidMathFontFace private constructor(
     private val outlineEvidenceCache =
         AndroidMeasurementCache<OutlineProbeKey, OutlineProbe>(MAX_GLYPH_MEASUREMENT_CACHE_ENTRIES)
 
-    override fun resolveSymbol(
-        request: MathSymbolGlyphRequest,
-        fontSizePx: Float,
-    ): ResolvedMathSymbol {
-        val selection = request.resolveBackendScalar()
-        return ResolvedMathSymbol(
-            run = shape(
-                unicodeScalarString(selection.scalar),
-                fontSizePx,
-                request.style,
-                request.sourceRange,
-            ),
-            backendScalar = selection.scalar,
-            supported = selection.supported,
-        )
-    }
-
-    override fun resolveOperator(
-        request: MathOperatorGlyphRequest,
-        fontSizePx: Float,
-    ): ResolvedMathOperator {
-        val scalar = request.identity.baseScalar
-        val text = unicodeScalarString(scalar)
-        return ResolvedMathOperator(
-            run = shape(text, fontSizePx, request.style, request.sourceRange),
-            backendScalar = scalar,
-            constructionBaseGlyphId = shapeConstructionBase(
-                text,
-                fontSizePx,
-                request.sourceRange,
-            ).glyphs.singleOrNull()?.glyphId,
-        )
-    }
-
     override fun shape(
         text: String,
         fontSizePx: Float,
@@ -118,15 +79,24 @@ class AndroidMathFontFace private constructor(
         if (text.isEmpty()) return MeasuredMathRun(emptyList(), 0f, 0f, 0f, false)
         val key = ShapeCacheKey(text, fontSizePx.toRawBits(), style.level)
         return shapedRunCache.getOrPut(key) {
-            val glyphs = mutableListOf<MeasuredMathGlyph>()
+            // This run has one face and size. Reuse unpositioned metrics only within
+            // the run, including glyph zero, without retaining a native path per glyph.
+            val multiple = text.length > Character.charCount(Character.codePointAt(text, 0))
+            val byGlyph = if (multiple) HashMap<UShort, MeasuredMathGlyph>() else null
+            val paint = replayPaint(fontSizePx)
+            val path = Path()
+            val bounds = RectF()
+            val styleLevel = style.openTypeScriptLevel
+            val glyphs = ArrayList<MeasuredMathGlyph>(text.length)
             var penX = 0f
             var ascent = 0f
             var descent = 0f
             var missing = false
             text.forEachUnicodeScalar { scalar, scalarOffset ->
-                val glyphId = mathFont.glyphForScalar(scalar, style.nativeStyleLevel()) ?: 0.toUShort()
-                val measured = measuredGlyph(glyphId, fontSizePx)
-                glyphs += measured.copy(x = penX, textCluster = scalarOffset)
+                val glyphId = mathFont.glyphForScalar(scalar, styleLevel) ?: 0.toUShort()
+                val measured = byGlyph?.get(glyphId)
+                    ?: measuredGlyph(glyphId, paint, path, bounds).also { byGlyph?.put(glyphId, it) }
+                glyphs += if (scalarOffset == 0) measured else measured.copy(x = penX, textCluster = scalarOffset)
                 penX += measured.advance
                 ascent = max(ascent, -measured.inkBounds.top)
                 descent = max(descent, measured.inkBounds.bottom)
@@ -152,7 +122,7 @@ class AndroidMathFontFace private constructor(
         check(!closed) { "Android math font face is closed" }
         val key = GlyphMeasurementCacheKey(glyphId, fontSizePx.toRawBits())
         return glyphMeasurementCache.getOrPut(key) {
-            val glyph = measuredGlyph(glyphId, fontSizePx)
+            val glyph = measuredGlyph(glyphId, replayPaint(fontSizePx))
             MeasuredMathRun(
                 glyphs = listOf(glyph),
                 width = glyph.advance,
@@ -231,19 +201,23 @@ class AndroidMathFontFace private constructor(
 
     override fun constructionFace(faceId: MathFaceId): AndroidMathFontFace? = if (faceId == this.faceId) this else null
 
-    private fun measuredGlyph(glyphId: UShort, fontSizePx: Float): MeasuredMathGlyph {
+    private fun measuredGlyph(
+        glyphId: UShort,
+        paint: TextPaint,
+        path: Path = Path(),
+        bounds: RectF = RectF(),
+    ): MeasuredMathGlyph {
         val text = replayText(glyphId)
-        val paint = replayPaint(fontSizePx)
         val advance = paint.getRunAdvance(text, 0, text.length, 0, text.length, false, text.length)
-        val path = Path()
+        path.rewind()
         paint.getTextPath(text, 0, text.length, 0f, 0f, path)
-        val bounds = RectF()
-        if (!path.isEmpty) path.computeBounds(bounds, true)
+        val empty = path.isEmpty
+        if (!empty) path.computeBounds(bounds, true)
         return MeasuredMathGlyph(
             glyphId = glyphId,
             x = 0f,
             advance = advance,
-            inkBounds = if (path.isEmpty) MathRect(0f, 0f, 0f, 0f)
+            inkBounds = if (empty) MathRect(0f, 0f, 0f, 0f)
             else MathRect(bounds.left, bounds.top, bounds.right, bounds.bottom),
             faceId = faceId,
             fontClass = fontClass,
@@ -364,12 +338,6 @@ class AndroidMathFontFace private constructor(
                 weight = MathFontWeight.Regular,
             )
     }
-}
-
-internal fun MathStyle.nativeStyleLevel(): Int = when (level) {
-    MathStyleLevel.Display, MathStyleLevel.Text -> 0
-    MathStyleLevel.Script -> 1
-    MathStyleLevel.ScriptScript -> 2
 }
 
 internal class NativeGlyphPathCache(private val maximumEntries: Int) {

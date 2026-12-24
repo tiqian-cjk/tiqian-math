@@ -134,6 +134,46 @@ class AndroidMathBackendInstrumentedTest {
     }
 
     @Test
+    fun repeatedGlyphsShareLocalMetricsButKeepTheirPositionsClustersAndMissingEvidence() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val face = AndroidMathFontFace.loadLete(context)
+        val missing = String(Character.toChars(0x10FFFF))
+        val text = "x$missing x${missing}x"
+        val range = SourceRange(0, text.length)
+        face.use {
+            assertTrue(face.shape("", 32f, MathStyle.Text, SourceRange.Empty).glyphs.isEmpty())
+            val run = face.shape(text, 32f, MathStyle.Text, range)
+            assertTrue(run.missingGlyph)
+            assertEquals(listOf(0, 1, 3, 4, 5, 7), run.glyphs.map { it.textCluster })
+            assertEquals(0.toUShort(), run.glyphs[1].glyphId)
+            assertSame(run.glyphs[0].inkBounds, run.glyphs[3].inkBounds)
+            assertSame(run.glyphs[0].inkBounds, run.glyphs[5].inkBounds)
+            assertSame(run.glyphs[1].inkBounds, run.glyphs[4].inkBounds)
+            assertSame(run, face.shape(text, 32f, MathStyle.Text, SourceRange(20, 20 + text.length)))
+            assertEquals(0, face.measurementCacheStats().glyphMeasurements.entries)
+
+            var pen = 0f
+            var ascent = 0f
+            var descent = 0f
+            for (glyph in run.glyphs) {
+                val scalar = Character.codePointAt(text, glyph.textCluster)
+                val glyphId = face.mathFont.glyphForScalar(scalar) ?: 0.toUShort()
+                val direct = face.measureGlyph(glyphId, 32f, MathStyle.Text, range).glyphs.single()
+                assertEquals(direct.copy(x = pen, textCluster = glyph.textCluster), glyph)
+                pen += direct.advance
+                ascent = maxOf(ascent, -direct.inkBounds.top)
+                descent = maxOf(descent, direct.inkBounds.bottom)
+            }
+            assertEquals(pen, run.width)
+            assertEquals(ascent, run.ascent)
+            assertEquals(descent, run.descent)
+            assertEquals(1, face.shape(missing, 32f, MathStyle.Text, SourceRange(0, 2)).glyphs.size)
+        }
+        assertEquals(0, face.measurementCacheStats().shapedRuns.entries)
+        assertFailsWith<IllegalStateException> { face.shape(text, 32f, MathStyle.Text, range) }
+    }
+
+    @Test
     fun outlineEvidenceSurvivesMutationOfCallerOwnedPathsAndKeepsTheCurrentRun() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val face = AndroidMathFontFace.loadLete(context)
