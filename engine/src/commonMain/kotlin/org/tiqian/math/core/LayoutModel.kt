@@ -45,6 +45,7 @@ data class MathGlyphPlacement(
     /** Baseline position relative to the formula baseline; down is positive. */
     val baselineY: Float,
     val advance: Float,
+    /** Ink in the containing box. This already includes [x] and [baselineY]. */
     val inkBounds: MathRect,
     val fontSizePx: Float,
     val sourceRange: SourceRange,

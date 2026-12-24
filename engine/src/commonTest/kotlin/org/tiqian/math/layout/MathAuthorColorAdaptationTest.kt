@@ -158,12 +158,11 @@ class MathAuthorColorAdaptationTest {
             paintLayer = MathPaintLayer.Background,
             paintRole = MathRulePaintRole.BackgroundFill,
         )
-        val radicalGlyph = glyph(x = 10f, paint = null).copy(
+        // Place both the baseline and its ink in the box, as the layout pass does.
+        val radicalGlyph = glyph(x = 0f, paint = null).copy(
             constructionGroupId = 7,
-            // Baseline below the fill; ink extends far above it, its union center inside the fill.
-            baselineY = 20f,
             inkBounds = MathRect(0f, -48f, 10f, 0f),
-        )
+        ).translated(10f, 20f)
         val box = MathBox(
             width = 100f, ascent = 20f, descent = 35f,
             inkBounds = MathRect(0f, -20f, 100f, 35f),
@@ -223,7 +222,7 @@ class MathAuthorColorAdaptationTest {
         val box = MathBox(
             width = 60f, ascent = 10f, descent = 5f, inkBounds = MathRect(0f, -10f, 60f, 5f),
             glyphs = listOf(10f, 15f, 20f, 30f, 50f).map { glyph(it - 5f, null) } +
-                glyph(20f, null).copy(baselineY = 20f),
+                glyph(20f, null).translated(0f, 20f),
             rules = rules, range = SourceRange(0, 1),
         )
         val adapter = MathAuthorColorAdapter { color, role, backdrop ->
@@ -361,7 +360,7 @@ class MathAuthorColorAdaptationTest {
         x = x,
         baselineY = 0f,
         advance = 10f,
-        inkBounds = MathRect(0f, -8f, 10f, 0f),
+        inkBounds = MathRect(x, -8f, x + 10f, 0f),
         fontSizePx = 20f,
         sourceRange = SourceRange(0, 1),
         style = MathStyle.Display,

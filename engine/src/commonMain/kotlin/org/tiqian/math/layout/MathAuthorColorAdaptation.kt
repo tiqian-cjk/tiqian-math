@@ -110,7 +110,7 @@ private class AuthorColorAdaptation(
             if (glyph.constructionGroupId != null) return@mapChanged glyph
             val fill = fills?.at(
                 glyph.x + glyph.advance / 2f,
-                glyph.baselineY + (glyph.inkBounds.top + glyph.inkBounds.bottom) / 2f,
+                (glyph.inkBounds.top + glyph.inkBounds.bottom) / 2f,
             )
             val paint = adaptedForeground(glyph.paintColor, fill)
             if (paint === glyph.paintColor) glyph else glyph.copy(paintColor = paint)
@@ -202,10 +202,11 @@ private fun BackgroundFillIndex.beneathGroup(index: MathConstructionPaintIndex, 
     var top = Float.POSITIVE_INFINITY
     var bottom = Float.NEGATIVE_INFINITY
     for (glyph in index.glyphs(id)) {
-        left = minOf(left, glyph.x + glyph.inkBounds.left)
-        right = maxOf(right, glyph.x + glyph.inkBounds.right)
-        top = minOf(top, glyph.baselineY + glyph.inkBounds.top)
-        bottom = maxOf(bottom, glyph.baselineY + glyph.inkBounds.bottom)
+        val ink = glyph.inkBounds
+        left = minOf(left, ink.left)
+        right = maxOf(right, ink.right)
+        top = minOf(top, ink.top)
+        bottom = maxOf(bottom, ink.bottom)
     }
     for (rule in index.rules(id)) {
         left = minOf(left, rule.left)
