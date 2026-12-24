@@ -9,6 +9,7 @@ import org.tiqian.math.core.mathResourceLimitDiagnostic
 private const val ABSOLUTE_MAXIMUM_MACRO_EXPANSION_DEPTH = 512
 private const val ABSOLUTE_MAXIMUM_MACRO_OUTPUT_TOKENS = 250_000
 private const val MAX_CACHED_MESSAGES = 64
+private const val MAX_CACHED_TEMPLATES = 64
 
 /** Bound the number of distinct diagnostic spellings or call paths retained during one request. */
 internal inline fun <K> LinkedHashMap<K, String>.cachedDiagnosticMessage(key: K, message: () -> String): String =
@@ -213,6 +214,8 @@ class MathMacroExpander(
             val replacementRange = if (body.hasParameters) null else range
             if (state.depth == state.maximumDepth || body.isTerminal) {
                 state.emitReplacement(tokens, replacementRange)
+            } else if (replacementRange != null && state.depth == 0) {
+                state.expandLiteral(macro, replacementRange) { expandTokens(tokens, state, replacementRange) }
             } else {
                 state.withMacro(macro) { expandTokens(tokens, state, replacementRange) }
             }
@@ -350,6 +353,35 @@ class MathMacroExpander(
                     calls.active[macro.slot] = false
                     calls.path.removeAt(calls.path.lastIndex)
                 }
+            }
+        }
+
+        private class ExpandedLiteral(val start: Int, val end: Int, val nestedWork: Long)
+        private var literals: HashMap<HostMacro, ExpandedLiteral>? = null
+
+        /**
+         * Only a top-level template without parameter markers has an empty call path and
+         * a single source range. Reuse a successful expansion by indexing the append-only
+         * output. The caller already charged the literal tokens. If either remaining budget
+         * is tight, walk the nested calls normally to preserve partial output and error order.
+         */
+        inline fun expandLiteral(macro: HostMacro, range: SourceRange, expand: () -> Unit) {
+            val prior = literals?.get(macro)
+            if (prior != null && prior.nestedWork <= maximumIntermediateWork - intermediateWork &&
+                prior.end - prior.start <= maximumOutputTokens - output.size
+            ) {
+                intermediateWork += prior.nestedWork
+                for (i in prior.start until prior.end) output += output[i].copy(range = range)
+                return
+            }
+            val start = output.size
+            val work = intermediateWork
+            val errors = diagnostics.size
+            withMacro(macro, expand)
+            if (exhausted || diagnostics.size != errors || prior != null) return
+            val entries = literals ?: HashMap<HostMacro, ExpandedLiteral>().also { literals = it }
+            if (entries.size < MAX_CACHED_TEMPLATES) {
+                entries[macro] = ExpandedLiteral(start, output.size, intermediateWork - work)
             }
         }
 
