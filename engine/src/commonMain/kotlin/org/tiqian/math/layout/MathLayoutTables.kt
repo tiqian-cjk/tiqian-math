@@ -1,6 +1,7 @@
 package org.tiqian.math.layout
 
 import org.tiqian.math.core.*
+import org.tiqian.math.layout.MathLayoutPass.DelimiterTargetEvidence
 import org.tiqian.math.layout.MathLayoutPass.LaidNode
 import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
 
@@ -28,10 +29,8 @@ internal fun MathLayoutPass.layoutTable(
     val substack = node.environment == MathTableEnvironment.Substack
     val smallMatrix = node.environment == MathTableEnvironment.SmallMatrix
     val gathered = node.environment == MathTableEnvironment.Gathered
-    val preservesEntryStyle = node.environment in setOf(
-        MathTableEnvironment.Aligned,
-        MathTableEnvironment.Split,
-    )
+    val preservesEntryStyle = node.environment == MathTableEnvironment.Aligned ||
+        node.environment == MathTableEnvironment.Split
     // SingleRowAlignmentFlattensForResponsiveBreaking: a one-row align has nothing to align its
     // & against — the tab only fences the content into unbreakable cells. When the row cannot
     // fit the electronic viewport, the cells flatten into one list and take the responsive
@@ -128,7 +127,12 @@ internal fun MathLayoutPass.layoutTable(
             }
         }
     }
-    val rowTagLayouts = node.rows.map { row -> row.tag?.let { layoutEquationTagBox(it, style) } }
+    val hasTags = node.rows.any { it.tag != null }
+    val rowTagLayouts = if (hasTags) {
+        node.rows.map { row -> row.tag?.let { layoutEquationTagBox(it, style) } }
+    } else {
+        emptyList()
+    }
     val columnCount = maxOf(
         node.columnAlignments.size,
         rowLayouts.maxOfOrNull { it.size } ?: 0,
@@ -157,7 +161,7 @@ internal fun MathLayoutPass.layoutTable(
         maxOf(
             minimumRowAscent,
             row.maxOfOrNull { it.texCleanBoxMetrics.ascent } ?: 0f,
-            rowTagLayouts[rowIndex]?.texCleanBoxMetrics?.ascent ?: 0f,
+            rowTagLayouts.getOrNull(rowIndex)?.texCleanBoxMetrics?.ascent ?: 0f,
         )
     }
     val rowDescents = rowLayouts.mapIndexed { rowIndex, row ->
@@ -165,7 +169,7 @@ internal fun MathLayoutPass.layoutTable(
         maxOf(
             minimumRowDescent + optionalStrutExtension,
             row.maxOfOrNull { it.texCleanBoxMetrics.descent } ?: 0f,
-            rowTagLayouts[rowIndex]?.texCleanBoxMetrics?.descent ?: 0f,
+            rowTagLayouts.getOrNull(rowIndex)?.texCleanBoxMetrics?.descent ?: 0f,
         )
     }
     val arrayColumnSeparation = explicitArrayColumnSeparationPx ?: TEX_ARRAY_COLUMN_SEPARATION_EM * size
@@ -223,19 +227,18 @@ internal fun MathLayoutPass.layoutTable(
         else -> 0f
     }
     val bodyWidth = outerPadding * 2f + columnWidths.sum() + columnGaps.sum()
-    val bodyHeight = rowAscents.zip(rowDescents).sumOf { (ascent, descent) ->
-        (ascent + descent).toDouble()
+    val bodyHeight = rowAscents.indices.sumOf { row ->
+        (rowAscents[row] + rowDescents[row]).toDouble()
     }.toFloat() + rowGaps.sum() + trailingExplicitRowSpacing + horizontalRuleTotalHeight
     val axisHeight = scale(constants.axisHeight, style)
     val bodyTop = -axisHeight - bodyHeight / 2f
     var rowTop = bodyTop
-    val glyphs = mutableListOf<MathGlyphPlacement>()
-    val hostTextRuns = mutableListOf<MathHostTextPlacement>()
-    val rules = mutableListOf<MathRulePlacement>()
-    val paintGroups = mutableListOf<MathConstructionPaintGroup>()
-    val positionedChildren = mutableListOf<Pair<MathBox, Float>>()
-    val rowBaselines = mutableListOf<Float>()
-    val rowLogicalExtents = mutableListOf<ClosedFloatingPointRange<Float>>()
+    val glyphs = ArrayList<MathGlyphPlacement>(rowLayouts.sumOf { row -> row.sumOf { it.glyphs.size } })
+    val hostTextRuns = ArrayList<MathHostTextPlacement>()
+    val rules = ArrayList<MathRulePlacement>()
+    val paintGroups = ArrayList<MathConstructionPaintGroup>()
+    val rowBaselines = ArrayList<Float>(rowLayouts.size)
+    val rowLogicalExtents = if (hasTags) ArrayList<ClosedFloatingPointRange<Float>>(rowLayouts.size) else null
     fun placeHorizontalRules(boundaryIndex: Int) {
         horizontalRulesByBoundary[boundaryIndex].orEmpty().forEach { horizontalRule ->
             rules += MathRulePlacement(
@@ -275,20 +278,23 @@ internal fun MathLayoutPass.layoutTable(
                 MathTableColumnAlignment.Right -> columnWidths[column] - cell.width
             }
             val cellLeft = columnLeft + offset
-            rowLogicalLeft = minOf(rowLogicalLeft, cellLeft)
-            rowLogicalRight = maxOf(rowLogicalRight, cellLeft + cell.width)
-            val shifted = cell.translated(cellLeft, baselineY)
-            glyphs += shifted.glyphs
-            hostTextRuns += shifted.hostTextRuns
-            rules += shifted.rules
-            paintGroups += shifted.constructionPaintGroups
-            positionedChildren += cell to baselineY
+            if (hasTags) {
+                rowLogicalLeft = minOf(rowLogicalLeft, cellLeft)
+                rowLogicalRight = maxOf(rowLogicalRight, cellLeft + cell.width)
+            }
+            // Emit cells in row order so boundary rules remain interleaved with painted cell rules.
+            cell.glyphs.mapTo(glyphs) { it.translated(cellLeft, baselineY) }
+            cell.hostTextRuns.mapTo(hostTextRuns) { it.translated(cellLeft, baselineY) }
+            cell.rules.mapTo(rules) { it.translated(cellLeft, baselineY) }
+            if (cell.constructionPaintGroups.isNotEmpty()) paintGroups.addAll(cell.constructionPaintGroups)
             columnLeft += columnWidths[column] + columnGaps.getOrElse(column) { 0f }
         }
-        rowLogicalExtents += if (rowLogicalLeft.isFinite() && rowLogicalRight.isFinite()) {
-            rowLogicalLeft..rowLogicalRight
-        } else {
-            0f..0f
+        if (rowLogicalExtents != null) {
+            rowLogicalExtents += if (rowLogicalLeft.isFinite() && rowLogicalRight.isFinite()) {
+                rowLogicalLeft..rowLogicalRight
+            } else {
+                0f..0f
+            }
         }
         rowTop += rowAscents[rowIndex] + rowDescents[rowIndex] +
             rowGaps.getOrElse(rowIndex) { 0f }
@@ -310,8 +316,10 @@ internal fun MathLayoutPass.layoutTable(
             ascent = (-bodyTop).coerceAtLeast(0f),
             descent = bodyBottom.coerceAtLeast(0f),
             policy = MathTeXCleanBoxPolicy.CompletedLayoutBox,
-            evidence = positionedChildren.flatMap { it.first.texCleanBoxMetrics.evidence }.toSet() +
-                MathTeXCleanBoxEvidence.CompletedChildBox,
+            evidence = buildSet {
+                for (row in rowLayouts) for (cell in row) addAll(cell.texCleanBoxMetrics.evidence)
+                add(MathTeXCleanBoxEvidence.CompletedChildBox)
+            },
         ),
     )
     // Baseline exposure applies to the top-level inline line regardless of explicit style: the
@@ -354,7 +362,7 @@ internal fun MathLayoutPass.layoutTable(
         axisCenteredBodyBox
     }
     val fenced = wrapTableDelimiters(node, bodyBox, style)
-    val completed = if (node.rows.any { it.tag != null }) {
+    val completed = if (rowLogicalExtents != null) {
         completeTaggedRows(
             body = fenced,
             rows = node.rows,
@@ -784,8 +792,97 @@ internal fun MathLayoutPass.layoutTaggedEquation(
     )
 }
 
-/**
- * Automatic display wrapping is a Tiqian presentation extension, not TeX source rewriting.
- * Binary/relation operators begin continuation lines. An indivisible segment may still be wider
- * than the viewport and is left intact for overflow replay.
- */
+private fun MathLayoutPass.resolveTeXDimension(dimension: MathTeXDimension, emSizePx: Float): Float {
+    val unvalidatedPixels = when (dimension.unit) {
+        MathTeXDimensionUnit.Point -> dimension.value * TEX_POINT_TO_PX
+        MathTeXDimensionUnit.BigPoint -> dimension.value * BIG_POINT_TO_PX
+        MathTeXDimensionUnit.Em -> dimension.value * emSizePx
+        MathTeXDimensionUnit.Centimeter -> dimension.value * CSS_PIXELS_PER_INCH / CENTIMETERS_PER_INCH
+        MathTeXDimensionUnit.Millimeter -> dimension.value * CSS_PIXELS_PER_INCH / MILLIMETERS_PER_INCH
+        MathTeXDimensionUnit.Inch -> dimension.value * CSS_PIXELS_PER_INCH
+    }
+    decision(
+        "TeXExplicitRowSpacing",
+        dimension.range,
+        "sourceText" to dimension.sourceText,
+        "value" to dimension.value,
+        "unit" to dimension.unit.sourceName,
+        "emSizePx" to emSizePx,
+        "resolvedPx" to unvalidatedPixels,
+        "policy" to "TeXDimensionAt96CssPixelsPerInch",
+    )
+    return validatedResolvedDimension(
+        sourceText = dimension.sourceText,
+        resolvedPx = unvalidatedPixels,
+        range = dimension.range,
+    ) ?: 0f
+}
+
+private fun MathLayoutPass.wrapTableDelimiters(
+    node: MathTable,
+    body: MathBox,
+    style: MathStyle,
+): MathBox {
+    val environment = node.environment ?: return body
+    val leftIdentity = environment.leftDelimiter
+    val rightIdentity = environment.rightDelimiter
+    if (leftIdentity == null && rightIdentity == null) return body
+    val size = fontSize(style)
+    val axisHeight = glyphSource.mathFont.scaleDesignUnits(constants.axisHeight, size)
+    val maxAxisDistance = maxOf(body.descent + axisHeight, body.ascent - axisHeight).coerceAtLeast(0f)
+    val factorTarget = maxAxisDistance * delimiterFactor / 500f
+    val shortfallTarget = 2f * maxAxisDistance - delimiterShortfallPx
+    val target = DelimiterTargetEvidence(
+        innerCleanAscentPx = body.texCleanBoxMetrics.ascent,
+        innerCleanDescentPx = body.texCleanBoxMetrics.descent,
+        axisHeightPx = axisHeight,
+        maxAxisDistancePx = maxAxisDistance,
+        factor = delimiterFactor,
+        shortfallPx = delimiterShortfallPx,
+        factorTargetPx = factorTarget,
+        shortfallTargetPx = shortfallTarget,
+        targetPx = maxOf(factorTarget, shortfallTarget).coerceAtLeast(0f),
+    )
+    fun spec(identity: MathDelimiterIdentity, side: MathDelimiterSide): MathDelimiterSpec {
+        val range = if (side == MathDelimiterSide.Left) {
+            node.beginCommandRange.cover(node.beginNameRange)
+        } else {
+            node.endCommandRange?.let { command ->
+                node.endNameRange?.let(command::cover) ?: command
+            } ?: SourceRange(node.range.endExclusive, node.range.endExclusive)
+        }
+        return MathDelimiterSpec(
+            sourceText = node.environmentName,
+            identity = identity,
+            side = side,
+            commandRange = if (side == MathDelimiterSide.Left) node.beginCommandRange else node.endCommandRange ?: range,
+            delimiterRange = if (side == MathDelimiterSide.Left) node.beginNameRange else node.endNameRange ?: range,
+            range = range,
+        )
+    }
+    val left = leftIdentity?.let { layoutDelimiter(spec(it, MathDelimiterSide.Left), style, target) }
+    val right = rightIdentity?.let { layoutDelimiter(spec(it, MathDelimiterSide.Right), style, target) }
+    val boxes = listOfNotNull(left, body, right)
+    var x = 0f
+    val children = boxes.map { box ->
+        val child = LayoutChild(box, x)
+        x += box.width
+        child
+    }
+    val painted = children.placeChildren { glyphs, rules, hosts ->
+        geometryExtents(x, glyphs, rules, node.range, boxes.flatMap { it.constructionPaintGroups }, hosts)
+    }
+    return painted.copy(
+        ascent = boxes.maxOf { it.ascent },
+        descent = boxes.maxOf { it.descent },
+        texCleanBoxMetrics = MathTeXCleanBoxMetrics(
+            ascent = boxes.maxOf { it.texCleanBoxMetrics.ascent },
+            descent = boxes.maxOf { it.texCleanBoxMetrics.descent },
+            policy = MathTeXCleanBoxPolicy.CompletedLayoutBox,
+            evidence = buildSet {
+                for (box in boxes) addAll(box.texCleanBoxMetrics.evidence)
+                add(MathTeXCleanBoxEvidence.CompletedChildBox)
+            },
+        ),
+    )
+}

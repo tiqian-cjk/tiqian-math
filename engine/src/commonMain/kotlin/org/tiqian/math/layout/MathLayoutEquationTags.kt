@@ -1,7 +1,6 @@
 package org.tiqian.math.layout
 
 import org.tiqian.math.core.*
-import org.tiqian.math.layout.MathLayoutPass.DelimiterTargetEvidence
 import org.tiqian.math.layout.MathLayoutPass.LaidNode
 
 /**
@@ -98,73 +97,21 @@ internal fun MathLayoutPass.replayResponsiveDisplayBody(
     pinClausesToViewport: Boolean = false,
 ): MathBox {
     val firstBaseline = broken.lines.firstOrNull()?.baselineFromTop ?: return emptyBox(range)
-    val glyphs = mutableListOf<MathGlyphPlacement>()
-    val rules = mutableListOf<MathRulePlacement>()
-    val hostTextRuns = mutableListOf<MathHostTextPlacement>()
-    val groups = mutableListOf<MathConstructionPaintGroup>()
-    val children = mutableListOf<Pair<MathBox, Float>>()
-    broken.lines.forEach { line ->
-        // The pin decision is engine layout truth on the line; this replay only honors it when a
-        // tagged completion is in flight to anchor the clause.
-        val pinned = pinClausesToViewport && line.pinned
-        val lineOriginX = line.horizontalOffsetPx - line.visualLeft
+    val children = ArrayList<LayoutChild>(fragments.size)
+    for (line in broken.lines) {
         val baselineY = line.baselineFromTop - firstBaseline
-        if (pinned) {
-            val lineGlyphs = mutableListOf<MathGlyphPlacement>()
-            val lineRules = mutableListOf<MathRulePlacement>()
-            val lineHostRuns = mutableListOf<MathHostTextPlacement>()
-            val lineGroups = mutableListOf<MathConstructionPaintGroup>()
-            val lineChildren = mutableListOf<Pair<MathBox, Float>>()
-            line.fragments.forEach { placement ->
-                val fragment = fragments[placement.fragmentIndex]
-                val shifted = fragment.box.translated(placement.x - line.visualLeft, 0f)
-                lineGlyphs += shifted.glyphs
-                lineRules += shifted.rules
-                lineHostRuns += shifted.hostTextRuns
-                lineGroups += shifted.constructionPaintGroups
-                lineChildren += fragment.box to 0f
+        // A pinned clause uses its own coordinate system and is attached during tag completion.
+        if (pinClausesToViewport && line.pinned) {
+            pinResponsiveClause(fragments, line, viewportWidthPx, baselineY)
+        } else {
+            val lineOriginX = line.horizontalOffsetPx - line.visualLeft
+            for (placement in line.fragments) {
+                val box = fragments[placement.fragmentIndex].box
+                children.add(LayoutChild(box, lineOriginX + placement.x, baselineY))
             }
-            val sourceStart = line.fragments.minOf { fragments[it.fragmentIndex].sourceRange.start }
-            val sourceEnd = line.fragments.maxOf { fragments[it.fragmentIndex].sourceRange.endExclusive }
-            val clauseBox = geometryExtentsPreservingLogicalChildren(
-                width = line.width,
-                glyphs = lineGlyphs,
-                rules = lineRules,
-                range = SourceRange(sourceStart, sourceEnd),
-                children = lineChildren,
-                constructionPaintGroups = lineGroups,
-                hostTextRuns = lineHostRuns,
-            )
-            taggedDisplay.pinClause(
-                MathPinnedClauseReplay(
-                    box = clauseBox,
-                    sourceRange = SourceRange(sourceStart, sourceEnd),
-                    logicalX = (viewportWidthPx - line.width).coerceAtLeast(0f),
-                    baselineY = baselineY,
-                ),
-            )
-            return@forEach
-        }
-        line.fragments.forEach { placement ->
-            val fragment = fragments[placement.fragmentIndex]
-            val shifted = fragment.box.translated(lineOriginX + placement.x, baselineY)
-            glyphs += shifted.glyphs
-            rules += shifted.rules
-            hostTextRuns += shifted.hostTextRuns
-            groups += shifted.constructionPaintGroups
-            children += fragment.box to baselineY
         }
     }
-    val width = maxOf(viewportWidthPx, broken.width)
-    val geometry = geometryExtentsPreservingLogicalChildren(
-        width = width,
-        glyphs = glyphs,
-        rules = rules,
-        range = range,
-        children = children,
-        constructionPaintGroups = groups,
-        hostTextRuns = hostTextRuns,
-    )
+    val geometry = composeChildren(maxOf(viewportWidthPx, broken.width), range, children)
     val blockAscent = firstBaseline
     val blockDescent = (broken.height - firstBaseline).coerceAtLeast(0f)
     return geometry.copy(
@@ -173,8 +120,33 @@ internal fun MathLayoutPass.replayResponsiveDisplayBody(
         texCleanBoxMetrics = geometry.texCleanBoxMetrics.copy(
             ascent = maxOf(geometry.texCleanBoxMetrics.ascent, blockAscent),
             descent = maxOf(geometry.texCleanBoxMetrics.descent, blockDescent),
-            policy = MathTeXCleanBoxPolicy.CompletedLayoutBox,
-            evidence = geometry.texCleanBoxMetrics.evidence + MathTeXCleanBoxEvidence.CompletedChildBox,
+        ),
+    )
+}
+
+private fun MathLayoutPass.pinResponsiveClause(
+    fragments: List<MathInlineFragment>,
+    line: MathBrokenLine,
+    viewportWidthPx: Float,
+    baselineY: Float,
+) {
+    // Macro expansions can reorder source locations. Every fragment contributes to the range.
+    val children = ArrayList<LayoutChild>(line.fragments.size)
+    var sourceStart = Int.MAX_VALUE
+    var sourceEnd = Int.MIN_VALUE
+    for (placement in line.fragments) {
+        val fragment = fragments[placement.fragmentIndex]
+        children.add(LayoutChild(fragment.box, placement.x - line.visualLeft))
+        sourceStart = minOf(sourceStart, fragment.sourceRange.start)
+        sourceEnd = maxOf(sourceEnd, fragment.sourceRange.endExclusive)
+    }
+    val range = SourceRange(sourceStart, sourceEnd)
+    taggedDisplay.pinClause(
+        MathPinnedClauseReplay(
+            box = composeChildren(line.width, range, children),
+            sourceRange = range,
+            logicalX = (viewportWidthPx - line.width).coerceAtLeast(0f),
+            baselineY = baselineY,
         ),
     )
 }
@@ -226,12 +198,6 @@ internal fun MathLayoutPass.completeTaggedRows(
     val width = resolvedEquationTagDisplayWidth(range) ?: body.width
     val centeredBodyX = (width - body.width) / 2f
     val bodyX = if (body.width <= width) centeredBodyX else 0f
-    val shiftedBody = body.translated(bodyX, 0f)
-    val glyphs = shiftedBody.glyphs.toMutableList()
-    val hostTextRuns = shiftedBody.hostTextRuns.toMutableList()
-    val rules = shiftedBody.rules.toMutableList()
-    val groups = shiftedBody.constructionPaintGroups.toMutableList()
-    val children = mutableListOf(body to 0f)
     val tagReplays = mutableListOf<MathEquationTagReplay>()
     var nextShiftedTagBaseline = maxOf(body.descent, body.inkBounds.bottom)
     rows.forEachIndexed { index, row ->
@@ -283,12 +249,6 @@ internal fun MathLayoutPass.completeTaggedRows(
             tagBaselineY = baselineY,
             placement = placement.name,
         )
-        val shifted = tagBox.translated(tagX, baselineY)
-        glyphs += shifted.glyphs
-        hostTextRuns += shifted.hostTextRuns
-        rules += shifted.rules
-        groups += shifted.constructionPaintGroups
-        children += tagBox to baselineY
         tagReplays += MathEquationTagReplay(
             box = tagBox,
             sourceRange = tag.range,
@@ -314,23 +274,7 @@ internal fun MathLayoutPass.completeTaggedRows(
         viewportWidthPx = width,
         tags = tagReplays,
     )
-    if (taggedDisplay.complete(replay)) {
-        diagnostics += MathDiagnostic(
-            DiagnosticCode.MisplacedEquationTag,
-            "Only one tagged display body may complete per formula; an earlier tagged body's replay was replaced",
-            range,
-        )
-    }
-    taggedDisplayReplayDecision(range, replay, layoutRole)
-    return geometryExtentsPreservingLogicalChildren(
-        width.coerceAtLeast(0f),
-        glyphs,
-        rules,
-        range,
-        children,
-        groups,
-        hostTextRuns,
-    )
+    return completeTaggedReplay(replay, range, layoutRole)
 }
 
 internal fun MathLayoutPass.completeTaggedEquationBox(
@@ -420,8 +364,6 @@ internal fun MathLayoutPass.completeTaggedEquationBox(
             "policy" to "CompletedBodyToShiftedTagHalfEmMinimumWithOneEmBaselineFloor",
         )
     }
-    val shiftedBody = body.translated(bodyX, 0f)
-    val shiftedTag = tagBox.translated(tagX, tagBaselineY)
     equationTagDecision(
         tag,
         tagBox,
@@ -448,6 +390,15 @@ internal fun MathLayoutPass.completeTaggedEquationBox(
         ),
         pinnedClauses = pinnedClauses,
     )
+    return completeTaggedReplay(replay, range, layoutRole)
+}
+
+/** Use the replay's own offsets and layer order to assemble the completed display. */
+private fun MathLayoutPass.completeTaggedReplay(
+    replay: MathTaggedDisplayReplay,
+    range: SourceRange,
+    layoutRole: String,
+): MathBox {
     if (taggedDisplay.complete(replay)) {
         diagnostics += MathDiagnostic(
             DiagnosticCode.MisplacedEquationTag,
@@ -456,17 +407,12 @@ internal fun MathLayoutPass.completeTaggedEquationBox(
         )
     }
     taggedDisplayReplayDecision(range, replay, layoutRole)
-    val shiftedClauses = pinnedClauses.map { it.box.translated(it.logicalX, it.baselineY) }
-    return geometryExtentsPreservingLogicalChildren(
-        width,
-        shiftedBody.glyphs + shiftedClauses.flatMap { it.glyphs } + shiftedTag.glyphs,
-        shiftedBody.rules + shiftedClauses.flatMap { it.rules } + shiftedTag.rules,
-        range,
-        listOf(body to 0f) + pinnedClauses.map { it.box to it.baselineY } + listOf(tagBox to tagBaselineY),
-        shiftedBody.constructionPaintGroups + shiftedClauses.flatMap { it.constructionPaintGroups } +
-            shiftedTag.constructionPaintGroups,
-        shiftedBody.hostTextRuns + shiftedClauses.flatMap { it.hostTextRuns } + shiftedTag.hostTextRuns,
-    )
+    val children = buildList(1 + replay.pinnedClauses.size + replay.tags.size) {
+        add(LayoutChild(replay.body, replay.bodyLogicalX))
+        for (clause in replay.pinnedClauses) add(LayoutChild(clause.box, clause.logicalX, clause.baselineY))
+        for (tag in replay.tags) add(LayoutChild(tag.box, tag.logicalX, tag.baselineY))
+    }
+    return composeChildren(replay.viewportWidthPx, range, children)
 }
 
 private fun MathLayoutPass.equationTagBaselineBelow(): Float =
@@ -603,105 +549,3 @@ private fun MathLayoutPass.equationTagDecision(
         else -> "AmsmathOverfullEquationBodyPreservedTagShiftedBelowRight"
     },
 )
-
-internal fun MathLayoutPass.resolveTeXDimension(dimension: MathTeXDimension, emSizePx: Float): Float {
-    val unvalidatedPixels = when (dimension.unit) {
-        MathTeXDimensionUnit.Point -> dimension.value * TEX_POINT_TO_PX
-        MathTeXDimensionUnit.BigPoint -> dimension.value * BIG_POINT_TO_PX
-        MathTeXDimensionUnit.Em -> dimension.value * emSizePx
-        MathTeXDimensionUnit.Centimeter -> dimension.value * CSS_PIXELS_PER_INCH / CENTIMETERS_PER_INCH
-        MathTeXDimensionUnit.Millimeter -> dimension.value * CSS_PIXELS_PER_INCH / MILLIMETERS_PER_INCH
-        MathTeXDimensionUnit.Inch -> dimension.value * CSS_PIXELS_PER_INCH
-    }
-    decision(
-        "TeXExplicitRowSpacing",
-        dimension.range,
-        "sourceText" to dimension.sourceText,
-        "value" to dimension.value,
-        "unit" to dimension.unit.sourceName,
-        "emSizePx" to emSizePx,
-        "resolvedPx" to unvalidatedPixels,
-        "policy" to "TeXDimensionAt96CssPixelsPerInch",
-    )
-    return validatedResolvedDimension(
-        sourceText = dimension.sourceText,
-        resolvedPx = unvalidatedPixels,
-        range = dimension.range,
-    ) ?: 0f
-}
-
-internal fun MathLayoutPass.wrapTableDelimiters(
-    node: MathTable,
-    body: MathBox,
-    style: MathStyle,
-): MathBox {
-    val environment = node.environment ?: return body
-    val leftIdentity = environment.leftDelimiter
-    val rightIdentity = environment.rightDelimiter
-    if (leftIdentity == null && rightIdentity == null) return body
-    val size = fontSize(style)
-    val axisHeight = glyphSource.mathFont.scaleDesignUnits(constants.axisHeight, size)
-    val maxAxisDistance = maxOf(body.descent + axisHeight, body.ascent - axisHeight).coerceAtLeast(0f)
-    val factorTarget = maxAxisDistance * delimiterFactor / 500f
-    val shortfallTarget = 2f * maxAxisDistance - delimiterShortfallPx
-    val target = DelimiterTargetEvidence(
-        innerCleanAscentPx = body.texCleanBoxMetrics.ascent,
-        innerCleanDescentPx = body.texCleanBoxMetrics.descent,
-        axisHeightPx = axisHeight,
-        maxAxisDistancePx = maxAxisDistance,
-        factor = delimiterFactor,
-        shortfallPx = delimiterShortfallPx,
-        factorTargetPx = factorTarget,
-        shortfallTargetPx = shortfallTarget,
-        targetPx = maxOf(factorTarget, shortfallTarget).coerceAtLeast(0f),
-    )
-    fun spec(identity: MathDelimiterIdentity, side: MathDelimiterSide): MathDelimiterSpec {
-        val range = if (side == MathDelimiterSide.Left) {
-            node.beginCommandRange.cover(node.beginNameRange)
-        } else {
-            node.endCommandRange?.let { command ->
-                node.endNameRange?.let(command::cover) ?: command
-            } ?: SourceRange(node.range.endExclusive, node.range.endExclusive)
-        }
-        return MathDelimiterSpec(
-            sourceText = node.environmentName,
-            identity = identity,
-            side = side,
-            commandRange = if (side == MathDelimiterSide.Left) node.beginCommandRange else node.endCommandRange ?: range,
-            delimiterRange = if (side == MathDelimiterSide.Left) node.beginNameRange else node.endNameRange ?: range,
-            range = range,
-        )
-    }
-    val left = leftIdentity?.let { layoutDelimiter(spec(it, MathDelimiterSide.Left), style, target) }
-    val right = rightIdentity?.let { layoutDelimiter(spec(it, MathDelimiterSide.Right), style, target) }
-    var x = 0f
-    val glyphs = mutableListOf<MathGlyphPlacement>()
-    val hostTextRuns = mutableListOf<MathHostTextPlacement>()
-    val rules = mutableListOf<MathRulePlacement>()
-    val groups = mutableListOf<MathConstructionPaintGroup>()
-    fun append(box: MathBox?) {
-        if (box == null) return
-        val shifted = box.translated(x, 0f)
-        glyphs += shifted.glyphs
-        hostTextRuns += shifted.hostTextRuns
-        rules += shifted.rules
-        groups += shifted.constructionPaintGroups
-        x += box.width
-    }
-    append(left)
-    append(body)
-    append(right)
-    val painted = geometryExtents(x, glyphs, rules, node.range, groups, hostTextRuns)
-    val children = listOfNotNull(left, body, right)
-    return painted.copy(
-        ascent = children.maxOfOrNull { it.ascent } ?: 0f,
-        descent = children.maxOfOrNull { it.descent } ?: 0f,
-        texCleanBoxMetrics = MathTeXCleanBoxMetrics(
-            ascent = children.maxOfOrNull { it.texCleanBoxMetrics.ascent } ?: 0f,
-            descent = children.maxOfOrNull { it.texCleanBoxMetrics.descent } ?: 0f,
-            policy = MathTeXCleanBoxPolicy.CompletedLayoutBox,
-            evidence = children.flatMap { it.texCleanBoxMetrics.evidence }.toSet() +
-                MathTeXCleanBoxEvidence.CompletedChildBox,
-        ),
-    )
-}
