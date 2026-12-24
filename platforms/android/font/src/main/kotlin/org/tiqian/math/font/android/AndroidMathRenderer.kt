@@ -5,8 +5,9 @@ import android.graphics.Paint
 import org.tiqian.math.core.MathBox
 import org.tiqian.math.core.MathPaintColor
 import org.tiqian.math.core.MathPaintLayer
-import org.tiqian.math.core.MathRulePaintRole
 import org.tiqian.math.core.MathReplayFaceOwnership
+import org.tiqian.math.core.MathRulePaintRole
+import org.tiqian.math.core.MathRulePlacement
 import org.tiqian.math.layout.MathConstructionPaintIndex
 import org.tiqian.math.layout.MathPositionedBox
 import org.tiqian.math.layout.MathRenderPlan
@@ -46,9 +47,7 @@ class AndroidMathRenderer(
             style = Paint.Style.FILL
         }
 
-        box.rules.filter {
-            it.constructionGroupId == null && it.paintLayer == MathPaintLayer.Background
-        }.forEach { rule ->
+        fun drawRect(rule: MathRulePlacement) {
             paint.color = resolvedMathPaintArgb(rule.paintColor, color)
             canvas.drawRect(
                 originX + rule.left,
@@ -59,7 +58,12 @@ class AndroidMathRenderer(
             )
         }
 
-        box.glyphs.filter { it.constructionGroupId == null }.forEach { glyph ->
+        for (rule in box.rules) {
+            if (rule.constructionGroupId == null && rule.paintLayer == MathPaintLayer.Background) drawRect(rule)
+        }
+
+        for (glyph in box.glyphs) {
+            if (glyph.constructionGroupId != null) continue
             check(faces.replayFaceOwnership(glyph.faceId) != MathReplayFaceOwnership.Conflict) {
                 "Replay face ownership conflict for ${glyph.faceId}"
             }
@@ -73,18 +77,9 @@ class AndroidMathRenderer(
             canvas.drawPath(path, paint)
         }
         drawHostText?.invoke()
-        box.rules.filter {
-            it.constructionGroupId == null && it.paintLayer == MathPaintLayer.Foreground &&
-                it.paintRole != MathRulePaintRole.Border && it.lineSegment == null
-        }.forEach { rule ->
-            paint.color = resolvedMathPaintArgb(rule.paintColor, color)
-            canvas.drawRect(
-                originX + rule.left,
-                baselineFromTop + rule.top,
-                originX + rule.right,
-                baselineFromTop + rule.bottom,
-                paint,
-            )
+        for (rule in box.rules) {
+            if (rule.constructionGroupId != null || rule.paintLayer != MathPaintLayer.Foreground) continue
+            if (rule.paintRole != MathRulePaintRole.Border && rule.lineSegment == null) drawRect(rule)
         }
 
         val constructions = MathConstructionPaintIndex(box)
@@ -108,11 +103,9 @@ class AndroidMathRenderer(
                     throw AndroidMathConstructionPathUnavailableException(construction)
             }
         }
-        box.rules.filter {
-            it.constructionGroupId == null && it.paintLayer == MathPaintLayer.Foreground &&
-                it.lineSegment != null
-        }.forEach { rule ->
-            val line = checkNotNull(rule.lineSegment)
+        for (rule in box.rules) {
+            if (rule.constructionGroupId != null || rule.paintLayer != MathPaintLayer.Foreground) continue
+            val line = rule.lineSegment ?: continue
             paint.color = resolvedMathPaintArgb(rule.paintColor, color)
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = line.thickness
@@ -125,18 +118,9 @@ class AndroidMathRenderer(
             )
             paint.style = Paint.Style.FILL
         }
-        box.rules.filter {
-            it.constructionGroupId == null && it.paintLayer == MathPaintLayer.Foreground &&
-                it.paintRole == MathRulePaintRole.Border
-        }.forEach { rule ->
-            paint.color = resolvedMathPaintArgb(rule.paintColor, color)
-            canvas.drawRect(
-                originX + rule.left,
-                baselineFromTop + rule.top,
-                originX + rule.right,
-                baselineFromTop + rule.bottom,
-                paint,
-            )
+        for (rule in box.rules) {
+            if (rule.constructionGroupId != null || rule.paintLayer != MathPaintLayer.Foreground) continue
+            if (rule.paintRole == MathRulePaintRole.Border) drawRect(rule)
         }
     }
 }
