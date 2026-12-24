@@ -1,0 +1,120 @@
+package org.tiqian.math.layout
+
+import org.tiqian.math.core.MathAdjustmentPriority
+import org.tiqian.math.core.MathAtomClass
+import org.tiqian.math.core.MathBox
+import org.tiqian.math.core.MathGlueAdjustment
+import org.tiqian.math.core.MathGlueKind
+import org.tiqian.math.core.MathInlineFragment
+import org.tiqian.math.core.MathRect
+import org.tiqian.math.core.SourceRange
+import kotlin.math.abs
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class LineFitterTest {
+    @Test
+    fun zeroCapacityStillCountsInTheFirstShareAtTheStoppingThreshold() {
+        val fixed = glue(4f, 4f, 4f, MathAdjustmentPriority.Relation)
+        val flexible = glue(4f, 0f, 9f, MathAdjustmentPriority.Relation)
+        val items = List(4) { fragment(it, if (it == 0) fixed else flexible) }
+        val line = adjustedLineGeometry(items, items.indices, 52.03f, stretch = true)
+        // One share remains undistributed, but that share is already below the stop threshold.
+        val expected = Float.fromBits((4f + (52.03f - 52f) / 3f).toBits())
+        assertEquals(listOf(4f, expected, expected, 0f), line.placements.map { it.resolvedTrailingAdvancePx })
+    }
+
+    @Test
+    fun unbrokenFitStillPlacesTheLineInOnePass() {
+        val items = List(200) { fragment(it, MathGlueAdjustment.Zero) }
+        var reads = 0
+        val counted = object : AbstractList<MathInlineFragment>() {
+            override val size get() = items.size
+            override fun get(index: Int): MathInlineFragment {
+                reads++
+                return items[index]
+            }
+        }
+        val line = LineFitter(counted).fit(items.indices, 2500f, stretch = false)
+        assertEquals(items.size, reads)
+        assertEquals(2000f, line.visualWidth)
+    }
+
+    @Test
+    fun reusedBuffersMatchFreshNaturalReplayAndOrderedGlueRounds() {
+        val random = Random(802)
+        val items = List(80) { index ->
+            val natural = random.nextFloat() * 6f
+            val minimum = if (random.nextBoolean()) natural else 0f
+            val priority = MathAdjustmentPriority.entries.random(random)
+            val item = fragment(index, glue(natural, minimum, natural + random.nextFloat() * 4f, priority))
+            val ink = if (index % 5 == 0) MathRect(0f, 0f, 0f, 0f) else MathRect(-3f, -8f, 12f, 1f)
+            item.copy(
+                box = item.box.copy(inkBounds = ink),
+                leadingKernPx = random.nextFloat() * 5f - 3f,
+                trailingItalicCorrectionPx = random.nextFloat(),
+            )
+        }
+        val fitter = LineFitter(items)
+        val ranges = listOf(2..6, 50..73, 76..79, 0..0, items.indices, 79..79, 17..19)
+        val expected = mutableListOf<LineGeometry>()
+        val actual = mutableListOf<LineGeometry>()
+        for (range in ranges) {
+            val width = geometry(items, range).visualWidth
+            for (target in listOf(width, width + 0.01f, width + 7.25f, width - 5.1f, 1f)) {
+                for (stretch in listOf(false, true)) {
+                    expected += referenceFit(items, range, target, stretch)
+                    actual += fitter.fit(range, target, stretch)
+                }
+            }
+        }
+        // Check after all calls, including the final short range after the largest buffer.
+        expected.forEachIndexed { index, line -> assertEquals(line, actual[index], "case $index") }
+    }
+
+    private fun referenceFit(
+        items: List<MathInlineFragment>,
+        range: IntRange,
+        target: Float,
+        stretch: Boolean,
+    ): LineGeometry {
+        val natural = geometry(items, range)
+        if (!stretch && natural.visualWidth <= target + GEOMETRY_EPSILON_PX) return natural
+        val overhang = natural.visualWidth - natural.logicalWidth
+        var remaining = (target - overhang).coerceAtLeast(0f) - natural.logicalWidth
+        if (abs(remaining) <= GEOMETRY_EPSILON_PX || range.first == range.last) return natural
+        val resolved = internalGlue(items, range) { it.naturalPx }
+        for (priority in MathAdjustmentPriority.entries.sortedBy { it.order }) {
+            if (priority == MathAdjustmentPriority.None) continue
+            var active = (0 until resolved.lastIndex).filter { items[range.first + it].trailingGlue.priority == priority }
+            while (active.isNotEmpty() && abs(remaining) > GEOMETRY_EPSILON_PX) {
+                val share = remaining / active.size
+                active = active.filter { index ->
+                    val glue = items[range.first + index].trailingGlue
+                    val capacity = if (remaining > 0f) glue.maximumPx - resolved[index] else resolved[index] - glue.minimumPx
+                    val applied = if (remaining > 0f) minOf(share, capacity) else maxOf(share, -capacity)
+                    resolved[index] += applied
+                    remaining -= applied
+                    capacity - abs(applied) > GEOMETRY_EPSILON_PX
+                }
+            }
+        }
+        return geometry(items, range, resolved)
+    }
+
+    private fun glue(natural: Float, minimum: Float, maximum: Float, priority: MathAdjustmentPriority) =
+        MathGlueAdjustment(MathGlueKind.Thick, natural, minimum, maximum, natural - minimum, maximum - natural, priority)
+
+    private fun fragment(index: Int, glue: MathGlueAdjustment): MathInlineFragment {
+        val range = SourceRange(index, index + 1)
+        return MathInlineFragment(
+            index, range, MathAtomClass.Ordinary,
+            MathBox(10f, 8f, 2f, MathRect(0f, -8f, 10f, 2f), emptyList(), emptyList(), range),
+            leadingKernPx = 0f,
+            trailingItalicCorrectionPx = 0f,
+            trailingGlue = glue,
+            breakAfter = null,
+        )
+    }
+}

@@ -22,7 +22,8 @@ internal class LineMeasure {
     private var inkRight = 0f
     private var inkBottom = 0f
     private var hasInk = false
-    private var logicalWidth = 0f
+    var logicalWidth = 0f
+        private set
     val visualLeft get() = if (hasInk) minOf(0f, inkLeft) else 0f
     private val visualRight get() = maxOf(logicalWidth, if (hasInk) inkRight else 0f)
     val visualWidth get() = visualRight - visualLeft
@@ -91,52 +92,86 @@ internal fun adjustedLineGeometry(
     range: IntRange,
     availableWidth: Float,
     stretch: Boolean,
-): LineGeometry {
-    val natural = geometry(fragments, range)
-    if (!stretch && natural.visualWidth <= availableWidth + GEOMETRY_EPSILON_PX) return natural
-    val overhang = natural.visualWidth - natural.logicalWidth
-    val target = (availableWidth - overhang).coerceAtLeast(0f)
-    val difference = target - natural.logicalWidth
-    if (abs(difference) <= GEOMETRY_EPSILON_PX || range.first == range.last) return natural
-
-    val resolved = internalGlue(fragments, range) { it.naturalPx }
-    distributeGlue(fragments, range.first, resolved, difference)
-    return geometry(fragments, range, resolved)
-}
+): LineGeometry = LineFitter(fragments).fit(range, availableWidth, stretch)
 
 private val adjustmentPriorities = MathAdjustmentPriority.entries
     .filterNot { it == MathAdjustmentPriority.None }
     .sortedBy { it.order }
+    .toTypedArray()
 
-private fun distributeGlue(
-    fragments: List<MathInlineFragment>,
-    start: Int,
-    resolved: FloatArray,
-    difference: Float,
-) {
-    var remaining = difference
-    // Compact the still-adjustable offsets in place, preserving source order between rounds.
-    val eligible = IntArray(resolved.lastIndex)
-    for (priority in adjustmentPriorities) {
-        if (abs(remaining) <= GEOMETRY_EPSILON_PX) break
-        var count = 0
-        for (offset in 0 until resolved.lastIndex) {
-            if (fragments[start + offset].trailingGlue.priority == priority) eligible[count++] = offset
+/** One per break request. Only scalar placement values escape the reusable glue buffers. */
+internal class LineFitter(private val fragments: List<MathInlineFragment>) {
+    private var resolved = EmptyGlue
+    private var eligible = EmptyOffsets
+
+    fun fit(range: IntRange, availableWidth: Float, stretch: Boolean): LineGeometry {
+        if (range.first >= range.last) return geometry(fragments, range)
+        // A wide unbroken formula usually fits. Keep its single replay and allocate no buffers.
+        val natural = if (!stretch && range.first == 0 && range.last == fragments.lastIndex) {
+            geometry(fragments, range)
+        } else {
+            null
         }
-        while (count > 0 && abs(remaining) > GEOMETRY_EPSILON_PX) {
-            val share = remaining / count
-            var retained = 0
-            for (slot in 0 until count) {
-                val index = eligible[slot]
-                val glue = fragments[start + index].trailingGlue
-                val capacity = if (remaining > 0f) glue.maximumPx - resolved[index] else resolved[index] - glue.minimumPx
-                val applied = if (remaining > 0f) minOf(share, capacity) else maxOf(share, -capacity)
-                resolved[index] += applied
-                remaining -= applied
-                if (capacity - abs(applied) > GEOMETRY_EPSILON_PX) eligible[retained++] = index
+        if (natural != null && natural.visualWidth <= availableWidth + GEOMETRY_EPSILON_PX) return natural
+
+        // For selected lines, measure and gather glue together, deferring placements until the
+        // final advances are known. The terminal glue never participates in distribution.
+        val length = range.last - range.first
+        if (resolved.size < length) resolved = FloatArray(maxOf(length, resolved.size * 2))
+        val measure = if (natural == null) LineMeasure() else null
+        var priorities = 0
+        for (offset in 0 until length) {
+            val fragment = fragments[range.first + offset]
+            val glue = fragment.trailingGlue
+            // Natural measurement precedes FloatArray rounding on Kotlin/JS.
+            measure?.append(fragment, glue.naturalPx)
+            resolved[offset] = glue.naturalPx
+            priorities = priorities or (1 shl glue.priority.ordinal)
+        }
+        measure?.append(fragments[range.last], 0f)
+        val visual = natural?.visualWidth ?: checkNotNull(measure).visualWidth
+        val logical = natural?.logicalWidth ?: checkNotNull(measure).logicalWidth
+        val overhang = visual - logical
+        val difference = (availableWidth - overhang).coerceAtLeast(0f) - logical
+        if ((!stretch && visual <= availableWidth + GEOMETRY_EPSILON_PX) || abs(difference) <= GEOMETRY_EPSILON_PX) {
+            return natural ?: geometry(fragments, range)
+        }
+        distributeGlue(range.first, length, priorities, difference)
+        return geometry(fragments, range, resolved)
+    }
+
+    private fun distributeGlue(start: Int, length: Int, priorities: Int, difference: Float) {
+        var remaining = difference
+        if (eligible.size < length) eligible = IntArray(resolved.size)
+        for (priority in adjustmentPriorities) {
+            if (abs(remaining) <= GEOMETRY_EPSILON_PX) break
+            if (priorities and (1 shl priority.ordinal) == 0) continue
+            var count = 0
+            for (offset in 0 until length) {
+                // Even a zero-capacity member contributes to the first round's divisor.
+                if (fragments[start + offset].trailingGlue.priority == priority) eligible[count++] = offset
             }
-            count = retained
+            while (count > 0 && abs(remaining) > GEOMETRY_EPSILON_PX) {
+                val share = remaining / count
+                // Compact in place, preserving source order between rounds.
+                var retained = 0
+                for (slot in 0 until count) {
+                    val index = eligible[slot]
+                    val glue = fragments[start + index].trailingGlue
+                    val capacity = if (remaining > 0f) glue.maximumPx - resolved[index] else resolved[index] - glue.minimumPx
+                    val applied = if (remaining > 0f) minOf(share, capacity) else maxOf(share, -capacity)
+                    resolved[index] += applied
+                    remaining -= applied
+                    if (capacity - abs(applied) > GEOMETRY_EPSILON_PX) eligible[retained++] = index
+                }
+                count = retained
+            }
         }
+    }
+
+    private companion object {
+        val EmptyGlue = FloatArray(0)
+        val EmptyOffsets = IntArray(0)
     }
 }
 

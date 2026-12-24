@@ -112,6 +112,7 @@ internal fun resolveResponsiveDisplayBreak(
     // operator as painted. Updated from the first line's resolved geometry below; shrink-only,
     // and clamped to the tier anchor, so every tier fit check stays valid.
     var paintedAnchorWithinBlock = continuationAnchorWithinBlock
+    val fitter = LineFitter(fragments)
     val lines = selected.mapIndexedTo(ArrayList(selected.size)) { lineIndex, line ->
         val (range, startingBoundary) = line
         val relativeHorizontalOffset = if (lineIndex == 0 || startingBoundary.startsClause()) {
@@ -120,8 +121,8 @@ internal fun resolveResponsiveDisplayBreak(
             responsiveContinuationLineOffset(fragments[range.first], paintedAnchorWithinBlock)
         }
         val availableWidth = (maxWidthPx - relativeHorizontalOffset).coerceAtLeast(0f)
-        val lineGeometry = adjustedLineGeometry(
-            fragments, range, availableWidth,
+        val lineGeometry = fitter.fit(
+            range, availableWidth,
             stretch = adjustmentMode == MathLineAdjustmentMode.Justify && lineIndex != selected.lastIndex,
         )
         if (lineIndex == 0 &&

@@ -104,9 +104,10 @@ private fun breakMathFragments(
     if (fragments.isEmpty()) return MathBrokenLayout(emptyList(), 0f, 0f)
 
     var top = 0f
+    val fitter = LineFitter(fragments)
     val lines = inlineLineRanges(fragments, maxWidthPx).map { range ->
-        val geometry = adjustedLineGeometry(
-            fragments, range, maxWidthPx,
+        val geometry = fitter.fit(
+            range, maxWidthPx,
             stretch = adjustmentMode == MathLineAdjustmentMode.Justify && range.last != fragments.lastIndex,
         )
         val line = geometry.brokenLine(lineMetrics, top, maxWidthPx)
