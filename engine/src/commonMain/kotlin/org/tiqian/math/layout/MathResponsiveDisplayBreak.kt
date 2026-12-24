@@ -106,15 +106,14 @@ internal fun resolveResponsiveDisplayBreak(
     val selected = plan.lines
     val continuationAnchorWithinBlock = plan.resolvedIndentPx
 
-    var top = 0f
     // PaintedAnchorFollowsResolvedFirstLine: Fit may shrink the first line's glue, moving the
     // anchor operator left of its naturally measured position; continuations must align to the
     // operator as painted. Updated from the first line's resolved geometry below; shrink-only,
     // and clamped to the tier anchor, so every tier fit check stays valid.
     var paintedAnchorWithinBlock = continuationAnchorWithinBlock
     val fitter = LineFitter(fragments)
-    val lines = selected.mapIndexedTo(ArrayList(selected.size)) { lineIndex, line ->
-        val (range, startingBoundary) = line
+    val fitted = Array(selected.size) { lineIndex ->
+        val (range, startingBoundary) = selected[lineIndex]
         val relativeHorizontalOffset = if (lineIndex == 0 || startingBoundary.startsClause()) {
             0f
         } else {
@@ -136,28 +135,40 @@ internal fun resolveResponsiveDisplayBreak(
                     lineGeometry.visualLeft
                 ).coerceIn(0f, continuationAnchorWithinBlock)
         }
+        FittedResponsiveLine(lineGeometry, relativeHorizontalOffset, startingBoundary)
+    }
+
+    // A line's placement, height and overflow become final only after the block is aligned.
+    // PinnedClauseLikeTag: fitting clauses pin to the viewport when a sibling must scroll.
+    val blockOrigin = alignResponsiveLines(fitted, maxWidthPx)
+    val pinFittingClauses = fitted.any { it.right > maxWidthPx + GEOMETRY_EPSILON_PX }
+    var top = 0f
+    var width = Float.NEGATIVE_INFINITY
+    val lines = ArrayList<MathBrokenLine>(fitted.size)
+    for (index in fitted.indices) {
+        val line = fitted[index]
         // Include TeX's \jot in non-final descents so frontends restack the same baselines.
-        val broken = lineGeometry.brokenLine(
+        val broken = line.geometry.brokenLine(
             metrics = lineMetrics,
             top = top,
             maxWidthPx = maxWidthPx,
-            extraDescent = if (lineIndex == selected.lastIndex) 0f else displayRowJotPx,
-            offset = relativeHorizontalOffset,
-            breakKind = startingBoundary?.kind,
-            isClause = lineIndex > 0 && startingBoundary.startsClause(),
+            extraDescent = if (index == fitted.lastIndex) 0f else displayRowJotPx,
+            offset = line.offset,
+            breakKind = line.boundary?.kind,
+            isClause = line.isClause,
+            pinFittingClauses = pinFittingClauses,
         )
+        lines += broken
         top = broken.baselineFromTop + broken.descent
-        broken
+        width = maxOf(width, line.right)
     }
-    val blockOrigin = alignResponsiveLines(lines, maxWidthPx)
     return ResponsiveDisplayBreakResolution(
         continuationFenceDepths = List(selected.lastIndex) { selected[it + 1].startingBoundary?.fenceDepth ?: 0 },
         layout = MathBrokenLayout(
             lines = lines,
             // Sub-epsilon float noise from block centering must not round up into a phantom
             // scrollable pixel: a block that fits reports exactly the viewport width or less.
-            width = lines.maxOf { it.horizontalOffsetPx + it.width }
-                .let { if (it <= maxWidthPx + GEOMETRY_EPSILON_PX) minOf(it, maxWidthPx) else it },
+            width = if (width <= maxWidthPx + GEOMETRY_EPSILON_PX) minOf(width, maxWidthPx) else width,
             height = top,
             policy = MathLineBreakPolicy.ResponsiveDisplayLeadingOperators,
             targetWidthPx = maxWidthPx,
@@ -172,41 +183,39 @@ internal fun resolveResponsiveDisplayBreak(
     )
 }
 
-/** Finish the private line list in place before publishing the immutable line values. */
-private fun alignResponsiveLines(lines: MutableList<MathBrokenLine>, maxWidthPx: Float): Float {
-    val hasClauses = lines.any { it.isClause }
+/** Private alignment state. The resolved geometry and its placements are never copied. */
+private class FittedResponsiveLine(
+    val geometry: LineGeometry,
+    var offset: Float,
+    val boundary: ResponsiveBoundary?,
+) {
+    val isClause = boundary.startsClause()
+    val right get() = offset + geometry.visualWidth
+}
+
+private fun alignResponsiveLines(lines: Array<FittedResponsiveLine>, maxWidthPx: Float): Float {
+    var hasClauses = false
+    var width = Float.NEGATIVE_INFINITY
+    for (line in lines) {
+        if (line.isClause) hasClauses = true
+        width = maxOf(width, if (line.isClause) 0f else line.right)
+    }
     if (hasClauses) {
         // ClauseContinuationRightAligned: align punctuation continuations to the other lines'
         // right edge, bounded by the viewport. Wider clauses stay flush left.
-        val rightEdge = lines.maxOf { if (it.isClause) 0f else it.horizontalOffsetPx + it.width }
-            .coerceAtMost(maxWidthPx)
-        for (index in lines.indices) {
-            val line = lines[index]
-            if (line.isClause) lines[index] = line.atOffset((rightEdge - line.width).coerceAtLeast(0f), maxWidthPx)
+        val rightEdge = width.coerceAtMost(maxWidthPx)
+        for (line in lines) {
+            if (!line.isClause) continue
+            line.offset = (rightEdge - line.geometry.visualWidth).coerceAtLeast(0f)
+            width = maxOf(width, line.right)
         }
     }
-    val width = lines.maxOf { it.horizontalOffsetPx + it.width }
     val origin = ((maxWidthPx - width) / 2f).coerceAtLeast(0f)
     if (origin > 0f) {
-        for (index in lines.indices) {
-            val line = lines[index]
-            lines[index] = line.atOffset(line.horizontalOffsetPx + origin, maxWidthPx)
-        }
-    }
-    // PinnedClauseLikeTag: fitting clauses pin to the viewport when a sibling must scroll.
-    if (hasClauses && lines.any { it.unbreakableOverflow }) {
-        for (index in lines.indices) {
-            val line = lines[index]
-            if (line.isClause && !line.unbreakableOverflow) lines[index] = line.copy(pinned = true)
-        }
+        for (line in lines) line.offset += origin
     }
     return origin
 }
-
-private fun MathBrokenLine.atOffset(offset: Float, maxWidthPx: Float): MathBrokenLine = copy(
-    horizontalOffsetPx = offset,
-    unbreakableOverflow = offset + width > maxWidthPx + GEOMETRY_EPSILON_PX,
-)
 
 private fun rejectedResponsiveResolution(
     fragments: List<MathInlineFragment>,

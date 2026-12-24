@@ -42,6 +42,32 @@ class LineFitterTest {
     }
 
     @Test
+    fun switchingBetweenOverhangingEmptyAndOrdinaryLinesClearsOnlyScratchState() {
+        val ordinary = fragment(0, MathGlueAdjustment.Zero)
+        val overhang = ordinary.copy(box = ordinary.box.copy(inkBounds = MathRect(-4f, -25f, 30f, 9f)))
+        val blank = fragment(1, MathGlueAdjustment.Zero).let {
+            it.copy(box = it.box.copy(inkBounds = MathRect(0f, 0f, 0f, 0f)), leadingKernPx = -2f)
+        }
+        val items = listOf(overhang, blank, fragment(2, MathGlueAdjustment.Zero))
+        val fitter = LineFitter(items)
+        val first = fitter.fit(0..0, 10f, stretch = false)
+        val second = fitter.fit(1..1, 10f, stretch = false)
+        val empty = fitter.fit(IntRange.EMPTY, 10f, stretch = false)
+        val last = fitter.fit(2..2, 10f, stretch = false)
+
+        assertEquals(MathRect(-4f, -25f, 30f, 9f), first.inkBounds)
+        assertEquals(34f, first.visualWidth)
+        assertEquals(-2f, second.placements.single().x)
+        assertEquals(8f, second.visualWidth)
+        assertEquals(MathRect(0f, 0f, 0f, 0f), second.inkBounds)
+        assertEquals(0f, empty.logicalWidth)
+        assertEquals(0f, empty.visualWidth)
+        assertEquals(emptyList(), empty.placements)
+        assertEquals(ordinary.box.inkBounds, last.inkBounds)
+        assertEquals(0f, last.placements.single().x)
+    }
+
+    @Test
     fun reusedBuffersMatchFreshNaturalReplayAndOrderedGlueRounds() {
         val random = Random(802)
         val items = List(80) { index ->

@@ -5,10 +5,16 @@ import org.tiqian.math.core.MathAtomClass
 import org.tiqian.math.core.MathBox
 import org.tiqian.math.core.MathBreakKind
 import org.tiqian.math.core.MathBreakOpportunity
+import org.tiqian.math.core.MathFormulaLineMetrics
 import org.tiqian.math.core.MathGlueAdjustment
 import org.tiqian.math.core.MathGlueKind
 import org.tiqian.math.core.MathInlineFragment
+import org.tiqian.math.core.MathLayoutResult
+import org.tiqian.math.core.MathLineAdjustmentMode
+import org.tiqian.math.core.MathMode
 import org.tiqian.math.core.MathRect
+import org.tiqian.math.core.MathResourceLimits
+import org.tiqian.math.core.MathStyle
 import org.tiqian.math.core.SourceRange
 import kotlin.random.Random
 import kotlin.test.Test
@@ -67,6 +73,36 @@ class InlineLineBreakTest {
             expected += start..items.lastIndex
             assertEquals(expected, inlineLineRanges(items, width))
         }
+    }
+
+    @Test
+    fun inlineReplayUsesFreshOriginsAndDiscardsEveryTerminalGlue() {
+        val items = List(6) { index ->
+            val item = fragment(index, breakAfter = index % 2 == 1)
+            if (index == 2) item.copy(leadingKernPx = -2f) else item
+        }
+        val layout = MathLayoutResult(
+            source = "abcdef",
+            mode = MathMode.Inline,
+            initialStyle = MathStyle.Text,
+            box = items.first().box,
+            fragments = items,
+            breakOpportunities = items.mapNotNull { it.breakAfter },
+            diagnostics = emptyList(),
+            lineMetrics = MathFormulaLineMetrics(8f, 2f, 0f, 0f, 8f, 2f, 8f, 2f),
+            decisions = emptyList(),
+            debugDumpRenderer = { "" },
+            fontSizePx = 20f,
+            resourceLimits = MathResourceLimits.Default,
+        )
+        val broken = layout.breakIntoLines(25f, MathLineAdjustmentMode.Justify)
+        assertEquals(25f, broken.width)
+        assertEquals(30f, broken.height)
+        assertEquals(listOf(8f, 18f, 28f), broken.lines.map { it.baselineFromTop })
+        assertEquals(listOf(0f, -2f, 0f), broken.lines.map { it.fragments.first().x })
+        assertEquals(listOf(5f, 5f, 4f), broken.lines.map { it.fragments.first().resolvedTrailingAdvancePx })
+        assertTrue(broken.lines.all { it.fragments.last().resolvedTrailingAdvancePx == 0f })
+        assertEquals(items.indices.toList(), broken.lines.flatMap { line -> line.fragments.map { it.fragmentIndex } })
     }
 
     @Test

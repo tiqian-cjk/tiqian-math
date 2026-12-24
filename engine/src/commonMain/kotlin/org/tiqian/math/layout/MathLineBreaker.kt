@@ -2,6 +2,7 @@ package org.tiqian.math.layout
 
 import org.tiqian.math.core.DiagnosticCode
 import org.tiqian.math.core.MathBrokenLayout
+import org.tiqian.math.core.MathBrokenLine
 import org.tiqian.math.core.MathDiagnostic
 import org.tiqian.math.core.MathFormulaLineMetrics
 import org.tiqian.math.core.MathInlineFragment
@@ -105,22 +106,29 @@ private fun breakMathFragments(
 
     var top = 0f
     val fitter = LineFitter(fragments)
-    val lines = inlineLineRanges(fragments, maxWidthPx).map { range ->
+    val lines = ArrayList<MathBrokenLine>()
+    var width = Float.NEGATIVE_INFINITY
+    forEachInlineLineRange(fragments, maxWidthPx) { range ->
         val geometry = fitter.fit(
             range, maxWidthPx,
             stretch = adjustmentMode == MathLineAdjustmentMode.Justify && range.last != fragments.lastIndex,
         )
         val line = geometry.brokenLine(lineMetrics, top, maxWidthPx)
         top = line.baselineFromTop + line.descent
-        line
+        width = maxOf(width, line.width)
+        lines += line
     }
     return MathBrokenLayout(
         lines = lines,
-        width = lines.maxOf { it.width },
+        width = width,
         height = top,
         policy = MathLineBreakPolicy.InlineTrailingOperators,
         targetWidthPx = maxWidthPx,
     )
+}
+
+internal fun inlineLineRanges(fragments: List<MathInlineFragment>, maxWidthPx: Float): List<IntRange> = buildList {
+    forEachInlineLineRange(fragments, maxWidthPx) { add(it) }
 }
 
 /**
@@ -128,27 +136,31 @@ private fun breakMathFragments(
  * rejected segment keeps its kern and loses the preceding glue. Each fragment is probed
  * at most twice. A single indivisible segment always stays intact, even if it overflows.
  */
-internal fun inlineLineRanges(fragments: List<MathInlineFragment>, maxWidthPx: Float): List<IntRange> = buildList {
+private inline fun forEachInlineLineRange(
+    fragments: List<MathInlineFragment>,
+    maxWidthPx: Float,
+    emit: (IntRange) -> Unit,
+) {
     var start = 0
     var lastBreak = -1
-    var measure = LineMeasure()
+    val measure = LineMeasure()
     var index = 0
     while (index < fragments.size) {
         val fragment = fragments[index]
         measure.append(fragment, fragment.trailingGlue.minimumPx)
         if (fragment.breakAfter != null || index == fragments.lastIndex) {
             if (lastBreak >= start && measure.visualWidth > maxWidthPx + GEOMETRY_EPSILON_PX) {
-                add(start..lastBreak)
+                emit(start..lastBreak)
                 start = lastBreak + 1
                 index = start
-                measure = LineMeasure()
+                measure.reset()
                 continue
             }
             lastBreak = index
         }
         index++
     }
-    if (start < fragments.size) add(start..fragments.lastIndex)
+    if (start < fragments.size) emit(start..fragments.lastIndex)
 }
 
 internal fun resourceRejectedUnbrokenLayout(

@@ -28,6 +28,13 @@ internal class LineMeasure {
     private val visualRight get() = maxOf(logicalWidth, if (hasInk) inkRight else 0f)
     val visualWidth get() = visualRight - visualLeft
 
+    /** The first non-empty ink replaces every edge. No placement refers to this scratch state. */
+    fun reset() {
+        nextX = 0f
+        logicalWidth = 0f
+        hasInk = false
+    }
+
     /** Returns the origin of the appended fragment, including its leading kern. */
     fun append(fragment: MathInlineFragment, gluePx: Float): Float {
         val x = nextX + fragment.leadingKernPx
@@ -74,16 +81,22 @@ internal fun geometry(
     fragments: List<MathInlineFragment>,
     range: IntRange,
     resolvedGlue: FloatArray? = null,
+): LineGeometry = LineMeasure().replay(fragments, range, resolvedGlue)
+
+private fun LineMeasure.replay(
+    fragments: List<MathInlineFragment>,
+    range: IntRange,
+    resolvedGlue: FloatArray? = null,
 ): LineGeometry {
-    val measure = LineMeasure()
+    reset()
     val placements = ArrayList<MathLineFragmentPlacement>(range.last - range.first + 1)
     for (index in range) {
         val fragment = fragments[index]
         val glue = if (index == range.last) 0f else resolvedGlue?.get(index - range.first) ?: fragment.trailingGlue.naturalPx
-        val x = measure.append(fragment, glue)
+        val x = append(fragment, glue)
         placements += MathLineFragmentPlacement(index, x, glue)
     }
-    return measure.geometry(placements)
+    return geometry(placements)
 }
 
 /** Both breakers fit ink overhangs before distributing finite glue. Never stretch the final line. */
@@ -101,14 +114,15 @@ private val adjustmentPriorities = MathAdjustmentPriority.entries
 
 /** One per break request. Only scalar placement values escape the reusable glue buffers. */
 internal class LineFitter(private val fragments: List<MathInlineFragment>) {
+    private val measure = LineMeasure()
     private var resolved = EmptyGlue
     private var eligible = EmptyOffsets
 
     fun fit(range: IntRange, availableWidth: Float, stretch: Boolean): LineGeometry {
-        if (range.first >= range.last) return geometry(fragments, range)
+        if (range.first >= range.last) return measure.replay(fragments, range)
         // A wide unbroken formula usually fits. Keep its single replay and allocate no buffers.
         val natural = if (!stretch && range.first == 0 && range.last == fragments.lastIndex) {
-            geometry(fragments, range)
+            measure.replay(fragments, range)
         } else {
             null
         }
@@ -118,26 +132,26 @@ internal class LineFitter(private val fragments: List<MathInlineFragment>) {
         // final advances are known. The terminal glue never participates in distribution.
         val length = range.last - range.first
         if (resolved.size < length) resolved = FloatArray(maxOf(length, resolved.size * 2))
-        val measure = if (natural == null) LineMeasure() else null
+        if (natural == null) measure.reset()
         var priorities = 0
         for (offset in 0 until length) {
             val fragment = fragments[range.first + offset]
             val glue = fragment.trailingGlue
             // Natural measurement precedes FloatArray rounding on Kotlin/JS.
-            measure?.append(fragment, glue.naturalPx)
+            if (natural == null) measure.append(fragment, glue.naturalPx)
             resolved[offset] = glue.naturalPx
             priorities = priorities or (1 shl glue.priority.ordinal)
         }
-        measure?.append(fragments[range.last], 0f)
-        val visual = natural?.visualWidth ?: checkNotNull(measure).visualWidth
-        val logical = natural?.logicalWidth ?: checkNotNull(measure).logicalWidth
+        if (natural == null) measure.append(fragments[range.last], 0f)
+        val visual = natural?.visualWidth ?: measure.visualWidth
+        val logical = natural?.logicalWidth ?: measure.logicalWidth
         val overhang = visual - logical
         val difference = (availableWidth - overhang).coerceAtLeast(0f) - logical
         if ((!stretch && visual <= availableWidth + GEOMETRY_EPSILON_PX) || abs(difference) <= GEOMETRY_EPSILON_PX) {
-            return natural ?: geometry(fragments, range)
+            return natural ?: measure.replay(fragments, range)
         }
         distributeGlue(range.first, length, priorities, difference)
-        return geometry(fragments, range, resolved)
+        return measure.replay(fragments, range, resolved)
     }
 
     private fun distributeGlue(start: Int, length: Int, priorities: Int, difference: Float) {
@@ -193,7 +207,9 @@ internal data class LineGeometry(
         offset: Float = 0f,
         breakKind: MathBreakKind? = null,
         isClause: Boolean = false,
+        pinFittingClauses: Boolean = false,
     ): MathBrokenLine {
+        val overflow = offset + visualWidth > maxWidthPx + GEOMETRY_EPSILON_PX
         val safe = metrics.forInk(inkAscent, inkDescent)
         return MathBrokenLine(
             fragments = placements,
@@ -207,10 +223,11 @@ internal data class LineGeometry(
             ascent = safe.logicalAscentPx,
             descent = safe.logicalDescentPx + extraDescent,
             baselineFromTop = top + safe.logicalAscentPx,
-            unbreakableOverflow = offset + visualWidth > maxWidthPx + GEOMETRY_EPSILON_PX,
+            unbreakableOverflow = overflow,
             horizontalOffsetPx = offset,
             breakKind = breakKind,
             isClause = isClause,
+            pinned = pinFittingClauses && isClause && !overflow,
         )
     }
 }
