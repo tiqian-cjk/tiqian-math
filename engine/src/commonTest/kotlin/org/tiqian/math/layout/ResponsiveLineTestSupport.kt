@@ -7,6 +7,6 @@ internal data class ResponsiveSelectedLine(
 )
 
 internal fun ResponsiveLineSelection.lines(): List<ResponsiveSelectedLine> =
-    mapLines { _, range, boundary -> ResponsiveSelectedLine(range, boundary) }.asList()
+    mapLines { _, first, last, boundary -> ResponsiveSelectedLine(first..last, boundary) }.asList()
 
 internal val ResponsiveLinePlan.lines: List<ResponsiveSelectedLine> get() = selection.lines()

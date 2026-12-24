@@ -18,7 +18,7 @@ internal data class ResponsiveLinePlan(
     val maximumCommonFeasibleIndentPx: Float,
 )
 
-/** Keep only the chosen path. Materialize each range directly into its consumer's result. */
+/** Keep only the chosen path. Pass its inclusive endpoints directly to each consumer. */
 internal class ResponsiveLineSelection(
     private val boundaries: List<ResponsiveBoundary>,
     private val nextBoundary: IntArray? = null,
@@ -26,14 +26,15 @@ internal class ResponsiveLineSelection(
     val hasIndentInducedOverflow: Boolean = false,
     val hasInherentOperatorOverflow: Boolean = false,
 ) {
-    inline fun <reified T> mapLines(transform: (Int, IntRange, ResponsiveBoundary?) -> T): Array<T> {
+    inline fun <reified T> mapLines(
+        transform: (line: Int, first: Int, last: Int, boundary: ResponsiveBoundary?) -> T,
+    ): Array<T> {
         var index = 0
         return Array(lineCount) { line ->
             val start = boundaries[index]
             val next = nextBoundary?.get(index) ?: boundaries.lastIndex
-            val range = start.position until boundaries[next].position
             index = next
-            transform(line, range, start.takeUnless { line == 0 })
+            transform(line, start.position, boundaries[next].position - 1, start.takeUnless { line == 0 })
         }
     }
 }

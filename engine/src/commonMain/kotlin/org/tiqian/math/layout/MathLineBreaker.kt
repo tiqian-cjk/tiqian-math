@@ -114,10 +114,10 @@ private fun breakMathFragments(
     val fitter = LineFitter(fragments)
     val lines = ArrayList<MathBrokenLine>()
     var width = Float.NEGATIVE_INFINITY
-    forEachInlineLineRange(fragments, maxWidthPx) { range ->
+    forEachInlineLineRange(fragments, maxWidthPx) { first, last ->
         val geometry = fitter.fit(
-            range, maxWidthPx,
-            stretch = adjustmentMode == MathLineAdjustmentMode.Justify && range.last != fragments.lastIndex,
+            first, last, maxWidthPx,
+            stretch = adjustmentMode == MathLineAdjustmentMode.Justify && last != fragments.lastIndex,
         )
         val line = geometry.brokenLine(lineMetrics, top, maxWidthPx)
         top = line.baselineFromTop + line.descent
@@ -134,7 +134,7 @@ private fun breakMathFragments(
 }
 
 internal fun inlineLineRanges(fragments: List<MathInlineFragment>, maxWidthPx: Float): List<IntRange> = buildList {
-    forEachInlineLineRange(fragments, maxWidthPx) { add(it) }
+    forEachInlineLineRange(fragments, maxWidthPx) { first, last -> add(first..last) }
 }
 
 /**
@@ -145,7 +145,7 @@ internal fun inlineLineRanges(fragments: List<MathInlineFragment>, maxWidthPx: F
 private inline fun forEachInlineLineRange(
     fragments: List<MathInlineFragment>,
     maxWidthPx: Float,
-    emit: (IntRange) -> Unit,
+    emit: (first: Int, last: Int) -> Unit,
 ) {
     var start = 0
     var lastBreak = -1
@@ -156,7 +156,7 @@ private inline fun forEachInlineLineRange(
         measure.append(fragment, fragment.trailingGlue.minimumPx)
         if (fragment.breakAfter != null || index == fragments.lastIndex) {
             if (lastBreak >= start && measure.visualWidth > maxWidthPx + GEOMETRY_EPSILON_PX) {
-                emit(start..lastBreak)
+                emit(start, lastBreak)
                 start = lastBreak + 1
                 index = start
                 measure.reset()
@@ -166,7 +166,7 @@ private inline fun forEachInlineLineRange(
         }
         index++
     }
-    if (start < fragments.size) emit(start..fragments.lastIndex)
+    if (start < fragments.size) emit(start, fragments.lastIndex)
 }
 
 internal fun resourceRejectedUnbrokenLayout(

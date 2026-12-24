@@ -108,22 +108,22 @@ internal fun resolveResponsiveDisplayBreak(
     // and clamped to the tier anchor, so every tier fit check stays valid.
     var paintedAnchorWithinBlock = continuationAnchorWithinBlock
     val fitter = LineFitter(fragments)
-    val fitted = selected.mapLines { lineIndex, range, startingBoundary ->
+    val fitted = selected.mapLines { lineIndex, first, last, startingBoundary ->
         val relativeHorizontalOffset = if (lineIndex == 0 || startingBoundary.startsClause()) {
             0f
         } else {
-            responsiveContinuationLineOffset(fragments[range.first], paintedAnchorWithinBlock)
+            responsiveContinuationLineOffset(fragments[first], paintedAnchorWithinBlock)
         }
         val availableWidth = (maxWidthPx - relativeHorizontalOffset).coerceAtLeast(0f)
         val lineGeometry = fitter.fit(
-            range, availableWidth,
+            first, last, availableWidth,
             stretch = adjustmentMode == MathLineAdjustmentMode.Justify && lineIndex != selected.lineCount - 1,
         )
         if (lineIndex == 0 &&
             plan.indentTier == ResponsiveContinuationIndentTier.SemanticOperatorAnchor &&
-            anchorRequest.anchorFragmentIndex in range
+            anchorRequest.anchorFragmentIndex in first..last
         ) {
-            val anchorPlacement = lineGeometry.placements[anchorRequest.anchorFragmentIndex - range.first]
+            val anchorPlacement = lineGeometry.placements[anchorRequest.anchorFragmentIndex - first]
             paintedAnchorWithinBlock = (
                 anchorPlacement.x +
                     fragments[anchorRequest.anchorFragmentIndex].box.inkBounds.left -

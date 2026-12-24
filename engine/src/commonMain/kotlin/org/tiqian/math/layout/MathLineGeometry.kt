@@ -78,21 +78,30 @@ internal fun geometry(
     fragments: List<MathInlineFragment>,
     range: IntRange,
     resolvedGlue: FloatArray? = null,
-): LineGeometry = LineMeasure().replay(fragments, range, resolvedGlue)
+): LineGeometry = LineMeasure().replay(fragments, range.first, range.last, resolvedGlue)
 
-private inline fun LineMeasure.replay(
+private fun LineMeasure.replay(
     fragments: List<MathInlineFragment>,
-    range: IntRange,
+    first: Int,
+    last: Int,
     resolvedGlue: FloatArray? = null,
-    observeNaturalGlue: (MathGlueAdjustment) -> Unit = {},
+): LineGeometry = replayWithGlue(fragments, first, last, resolvedGlue) {}
+
+/** The observer sees only internal, unresolved glue. Both endpoints are inclusive. */
+private inline fun LineMeasure.replayWithGlue(
+    fragments: List<MathInlineFragment>,
+    first: Int,
+    last: Int,
+    resolvedGlue: FloatArray? = null,
+    observeNaturalGlue: (MathGlueAdjustment) -> Unit,
 ): LineGeometry {
     reset()
-    val placements = ArrayList<MathLineFragmentPlacement>(range.last - range.first + 1)
-    for (index in range) {
+    val placements = ArrayList<MathLineFragmentPlacement>(last - first + 1)
+    for (index in first..last) {
         val fragment = fragments[index]
         val glue = when {
-            index == range.last -> 0f
-            resolvedGlue != null -> resolvedGlue[index - range.first]
+            index == last -> 0f
+            resolvedGlue != null -> resolvedGlue[index - first]
             else -> fragment.trailingGlue.also(observeNaturalGlue).naturalPx
         }
         val x = append(fragment, glue)
@@ -120,13 +129,17 @@ internal class LineFitter(private val fragments: List<MathInlineFragment>) {
     private var resolved = EmptyGlue
     private var eligible = EmptyOffsets
 
-    fun fit(range: IntRange, availableWidth: Float, stretch: Boolean): LineGeometry {
-        if (range.first >= range.last) return measure.replay(fragments, range)
+    fun fit(range: IntRange, availableWidth: Float, stretch: Boolean): LineGeometry =
+        fit(range.first, range.last, availableWidth, stretch)
+
+    /** Breakers pass inclusive indices directly, even when nearly every fragment starts a line. */
+    fun fit(first: Int, last: Int, availableWidth: Float, stretch: Boolean): LineGeometry {
+        if (first >= last) return measure.replay(fragments, first, last)
         // Preserve the first replay even for an overwide, indivisible run with no internal glue.
         // A fixed nonzero advance may still need FloatArray rounding on JS.
-        val natural = if (!stretch && range.first == 0 && range.last == fragments.lastIndex) {
+        val natural = if (!stretch && first == 0 && last == fragments.lastIndex) {
             var hasGlue = false
-            val line = measure.replay(fragments, range) { glue ->
+            val line = measure.replayWithGlue(fragments, first, last) { glue ->
                 if (glue.naturalPx != 0f || glue.priority != MathAdjustmentPriority.None) hasGlue = true
             }
             if (!hasGlue || line.visualWidth <= availableWidth + GEOMETRY_EPSILON_PX) return line
@@ -137,28 +150,28 @@ internal class LineFitter(private val fragments: List<MathInlineFragment>) {
 
         // For selected lines, measure and gather glue together, deferring placements until the
         // final advances are known. The terminal glue never participates in distribution.
-        val length = range.last - range.first
+        val length = last - first
         if (resolved.size < length) resolved = FloatArray(maxOf(length, resolved.size * 2))
         if (natural == null) measure.reset()
         var priorities = 0
         for (offset in 0 until length) {
-            val fragment = fragments[range.first + offset]
+            val fragment = fragments[first + offset]
             val glue = fragment.trailingGlue
             // Natural measurement precedes FloatArray rounding on Kotlin/JS.
             if (natural == null) measure.append(fragment, glue.naturalPx)
             resolved[offset] = glue.naturalPx
             priorities = priorities or (1 shl glue.priority.ordinal)
         }
-        if (natural == null) measure.append(fragments[range.last], 0f)
+        if (natural == null) measure.append(fragments[last], 0f)
         val visual = natural?.visualWidth ?: measure.visualWidth
         val logical = natural?.logicalWidth ?: measure.logicalWidth
         val overhang = visual - logical
         val difference = (availableWidth - overhang).coerceAtLeast(0f) - logical
         if ((!stretch && visual <= availableWidth + GEOMETRY_EPSILON_PX) || abs(difference) <= GEOMETRY_EPSILON_PX) {
-            return natural ?: measure.replay(fragments, range)
+            return natural ?: measure.replay(fragments, first, last)
         }
-        distributeGlue(range.first, length, priorities, difference)
-        return measure.replay(fragments, range, resolved)
+        distributeGlue(first, length, priorities, difference)
+        return measure.replay(fragments, first, last, resolved)
     }
 
     private fun distributeGlue(start: Int, length: Int, priorities: Int, difference: Float) {
