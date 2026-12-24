@@ -23,6 +23,9 @@ import org.tiqian.math.core.MathMode
 import org.tiqian.math.core.MathStyle
 import org.tiqian.math.core.MathSymbolIdentity
 import org.tiqian.math.core.SourceRange
+import org.tiqian.math.font.MathConstructionOutlineCapability
+import org.tiqian.math.font.MathConstructionOutlineEvidence
+import org.tiqian.math.font.MathConstructionOutlineUnavailableReason
 import org.tiqian.math.font.MathGlyphBoundsSource
 import org.tiqian.math.font.MathSymbolGlyphRequest
 import org.tiqian.math.font.MathTextRunProvider
@@ -127,6 +130,59 @@ class AndroidMathBackendInstrumentedTest {
             assertEquals(1, stats.glyphMeasurements.entries)
             assertEquals(1, stats.glyphMeasurements.hits)
             assertEquals(1, stats.glyphMeasurements.misses)
+        }
+    }
+
+    @Test
+    fun outlineEvidenceSurvivesMutationOfCallerOwnedPathsAndKeepsTheCurrentRun() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val face = AndroidMathFontFace.loadLete(context)
+        val range = SourceRange(0, 1)
+        try {
+            val first = face.shapeOutlineConstructionBase("√", 32f, range)
+            val glyph = first.run.glyphs.single().glyphId
+            val later = SourceRange(8, 9)
+            val originalPath = assertNotNull(face.glyphPath(glyph, 32f))
+            originalPath.reset()
+            val repeated = face.shapeOutlineConstructionBase("√", 32f, later)
+            val measured = face.measureOutlineConstructionGlyph(glyph, 32f, MathStyle.Script, later)
+
+            assertTrue(!assertNotNull(face.glyphPath(glyph, 32f)).isEmpty)
+            assertSame(first.evidence, repeated.evidence)
+            assertSame(first.evidence, measured.evidence)
+            assertSame(face.measureGlyphOutlineBounds(glyph, 32f, MathStyle.Text, range), measured.run)
+            assertEquals(MathConstructionOutlineCapability.Replayable, measured.outlineCapability)
+            assertEquals(AndroidMeasuredRunCacheStats(1, 2, 1), face.measurementCacheStats().outlineEvidence)
+
+            val adjacentSize = Float.fromBits(32f.toRawBits() + 1)
+            face.measureOutlineConstructionGlyph(glyph, adjacentSize, MathStyle.Text, range)
+            face.shapeOutlineConstructionBase("(", 32f, range)
+            val multiple = face.shapeOutlineConstructionBase("√√", 32f, SourceRange(0, 2))
+            assertEquals(
+                MathConstructionOutlineUnavailableReason.ExpectedSingleGlyphRun,
+                assertIs<MathConstructionOutlineEvidence.Unavailable>(multiple.evidence).reason,
+            )
+            assertEquals(AndroidMeasuredRunCacheStats(3, 2, 3), face.measurementCacheStats().outlineEvidence)
+        } finally {
+            face.close()
+        }
+        face.close()
+        assertEquals(0, face.measurementCacheStats().outlineEvidence.entries)
+        assertFailsWith<IllegalStateException> { face.shapeOutlineConstructionBase("√", 32f, range) }
+    }
+
+    @Test
+    fun blankGlyphCachesItsMissingOutlineWithoutInventingAReplayablePath() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        AndroidMathFontFace.loadLete(context).use { face ->
+            val space = checkNotNull(face.mathFont.glyphForScalar(' '.code))
+            repeat(2) {
+                val measured = face.measureOutlineConstructionGlyph(space, 32f, MathStyle.Text, SourceRange(0, 1))
+                val reason = MathConstructionOutlineUnavailableReason.GlyphOutlineUnavailable
+                assertEquals(MathConstructionOutlineEvidence.Unavailable(reason), measured.evidence)
+                assertEquals(MathConstructionOutlineCapability.Unavailable(reason), measured.outlineCapability)
+            }
+            assertEquals(AndroidMeasuredRunCacheStats(1, 1, 1), face.measurementCacheStats().outlineEvidence)
         }
     }
 

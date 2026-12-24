@@ -68,9 +68,11 @@ class AndroidMathFontFace private constructor(
     @Volatile private var closed = false
     private val glyphPathCache = NativeGlyphPathCache(maximumEntries = 512)
     private val constructionPathCache = AndroidMathConstructionPathCache(this)
-    private val shapedRunCache = AndroidMeasuredRunCache<ShapeCacheKey>(MAX_SHAPED_RUN_CACHE_ENTRIES)
+    private val shapedRunCache = AndroidMeasurementCache<ShapeCacheKey, MeasuredMathRun>(MAX_SHAPED_RUN_CACHE_ENTRIES)
     private val glyphMeasurementCache =
-        AndroidMeasuredRunCache<GlyphMeasurementCacheKey>(MAX_GLYPH_MEASUREMENT_CACHE_ENTRIES)
+        AndroidMeasurementCache<GlyphMeasurementCacheKey, MeasuredMathRun>(MAX_GLYPH_MEASUREMENT_CACHE_ENTRIES)
+    private val outlineEvidenceCache =
+        AndroidMeasurementCache<OutlineProbeKey, OutlineProbe>(MAX_GLYPH_MEASUREMENT_CACHE_ENTRIES)
 
     override fun resolveSymbol(
         request: MathSymbolGlyphRequest,
@@ -220,6 +222,7 @@ class AndroidMathFontFace private constructor(
     internal fun measurementCacheStats(): AndroidMathMeasurementCacheStats = AndroidMathMeasurementCacheStats(
         shapedRuns = shapedRunCache.stats(),
         glyphMeasurements = glyphMeasurementCache.stats(),
+        outlineEvidence = outlineEvidenceCache.stats(),
     )
 
     fun nativeVersions(): String = "Android Typeface"
@@ -269,39 +272,36 @@ class AndroidMathFontFace private constructor(
                     MathConstructionOutlineUnavailableReason.ExpectedSingleGlyphRun,
                 ),
             )
-        val path = glyphPath(glyph.glyphId, fontSizePx)
-            ?: return MeasuredOutlineConstructionRun(
-                run,
-                MathConstructionOutlineEvidence.Unavailable(
-                    MathConstructionOutlineUnavailableReason.GlyphOutlineUnavailable,
+        // The sampled right edge includes glyph.x. Shaping and direct measurement can
+        // share this evidence while keeping their own advances, clusters and face decisions.
+        val key = OutlineProbeKey(glyph.glyphId, fontSizePx.toRawBits(), glyph.x.toRawBits())
+        val probe = outlineEvidenceCache.getOrPut(key) {
+            val path = glyphPath(glyph.glyphId, fontSizePx) ?: return@getOrPut OutlineProbe.Missing
+            OutlineProbe(
+                path.radicalTopStrokeEvidence(
+                    fontSizePx = fontSizePx,
+                    unitsPerEm = mathFont.unitsPerEm,
+                    ruleThicknessPx = mathFont.scaleDesignUnits(
+                        mathFont.constants.radicalRuleThickness,
+                        fontSizePx,
+                    ),
+                    glyphX = glyph.x,
                 ),
-                MathConstructionOutlineCapability.Unavailable(
-                    MathConstructionOutlineUnavailableReason.GlyphOutlineUnavailable,
-                ),
+                MathConstructionOutlineCapability.Replayable,
             )
-        val evidence = path.radicalTopStrokeEvidence(
-            fontSizePx = fontSizePx,
-            unitsPerEm = mathFont.unitsPerEm,
-            ruleThicknessPx = mathFont.scaleDesignUnits(
-                mathFont.constants.radicalRuleThickness,
-                fontSizePx,
-            ),
-            glyphX = glyph.x,
-        )
-        return MeasuredOutlineConstructionRun(
-            run = run,
-            evidence = evidence,
-            outlineCapability = MathConstructionOutlineCapability.Replayable,
-        )
+        }
+        return MeasuredOutlineConstructionRun(run, probe.evidence, probe.capability)
     }
 
+    @Synchronized
     override fun close() {
         if (closed) return
         closed = true
+        outlineEvidenceCache.close()
         constructionPathCache.clear()
         synchronized(glyphPathCache) { glyphPathCache.clear() }
-        shapedRunCache.clear()
-        glyphMeasurementCache.clear()
+        shapedRunCache.close()
+        glyphMeasurementCache.close()
     }
 
     companion object {
@@ -390,6 +390,7 @@ private data class GlyphPathKey(val glyphId: UShort, val fontSizePx: Float)
 internal data class AndroidMathMeasurementCacheStats(
     val shapedRuns: AndroidMeasuredRunCacheStats,
     val glyphMeasurements: AndroidMeasuredRunCacheStats,
+    val outlineEvidence: AndroidMeasuredRunCacheStats,
 )
 
 internal data class AndroidMeasuredRunCacheStats(
@@ -409,18 +410,37 @@ private data class GlyphMeasurementCacheKey(
     val fontSizeBits: Int,
 )
 
-private class AndroidMeasuredRunCache<K>(
+private data class OutlineProbeKey(val glyphId: UShort, val fontSizeBits: Int, val glyphXBits: Int)
+
+/** A path may be replayable even when its top stroke cannot be sampled. */
+private class OutlineProbe(
+    val evidence: MathConstructionOutlineEvidence,
+    val capability: MathConstructionOutlineCapability,
+) {
+    companion object {
+        val Missing = MathConstructionOutlineUnavailableReason.GlyphOutlineUnavailable.let { reason ->
+            OutlineProbe(
+                MathConstructionOutlineEvidence.Unavailable(reason),
+                MathConstructionOutlineCapability.Unavailable(reason),
+            )
+        }
+    }
+}
+
+private class AndroidMeasurementCache<K, V : Any>(
     private val maximumEntries: Int,
 ) {
-    private val entries = object : LinkedHashMap<K, MeasuredMathRun>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, MeasuredMathRun>?): Boolean =
+    private val entries = object : LinkedHashMap<K, V>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>?): Boolean =
             size > maximumEntries
     }
     private var hits = 0L
     private var misses = 0L
+    private var closed = false
 
     @Synchronized
-    fun getOrPut(key: K, produce: () -> MeasuredMathRun): MeasuredMathRun {
+    fun getOrPut(key: K, produce: () -> V): V {
+        check(!closed) { "Android math font face is closed" }
         entries[key]?.let {
             hits += 1
             return it
@@ -433,7 +453,10 @@ private class AndroidMeasuredRunCache<K>(
     fun stats(): AndroidMeasuredRunCacheStats = AndroidMeasuredRunCacheStats(entries.size, hits, misses)
 
     @Synchronized
-    fun clear() = entries.clear()
+    fun close() {
+        closed = true
+        entries.clear()
+    }
 }
 
 private const val MAX_SHAPED_RUN_CACHE_ENTRIES = 256

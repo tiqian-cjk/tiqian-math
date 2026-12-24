@@ -98,12 +98,15 @@ class SkiaMathFontFace(
     override val requestedWeight: MathFontWeight = resolvedWeight,
 ) : MathReplayableFontFace, SkiaReplayFace, SkiaReplayCatalog, AutoCloseable {
     val typeface: Typeface
+    @Volatile private var closed = false
     private val shaper = Shaper.makeShaperDrivenWrapper()
     private val constructionOutlineCache = MathConstructionOutlineCache(this)
     private val shapedRunCache = BoundedMeasurementCache<ShapeCacheKey, MeasuredMathRun>(MAX_SHAPED_RUN_CACHE_ENTRIES)
     private val glyphMeasurementCache =
         BoundedMeasurementCache<GlyphMeasurementCacheKey, MeasuredMathRun>(MAX_GLYPH_MEASUREMENT_CACHE_ENTRIES)
     private val outlineBoundsCache = BoundedMeasurementCache<Short, Rect>(MAX_GLYPH_MEASUREMENT_CACHE_ENTRIES)
+    private val outlineEvidenceCache =
+        BoundedMeasurementCache<OutlineProbeKey, OutlineProbe>(MAX_GLYPH_MEASUREMENT_CACHE_ENTRIES)
 
     init {
         val data = Data.makeFromBytes(mathFont.bytes)
@@ -192,6 +195,7 @@ class SkiaMathFontFace(
         style: MathStyle,
         boundsSource: MathGlyphBoundsSource,
     ): MeasuredMathRun {
+        checkOpen()
         if (text.isEmpty()) return MeasuredMathRun(emptyList(), 0f, 0f, 0f, false)
         val key = ShapeCacheKey(text, fontSizePx.toRawBits(), style.level, boundsSource)
         return shapedRunCache.getOrPut(key) {
@@ -268,6 +272,7 @@ class SkiaMathFontFace(
         fontSizePx: Float,
         boundsSource: MathGlyphBoundsSource,
     ): MeasuredMathRun {
+        checkOpen()
         val key = GlyphMeasurementCacheKey(glyphId, fontSizePx.toRawBits(), boundsSource)
         return glyphMeasurementCache.getOrPut(key) {
             val font = font(fontSizePx)
@@ -292,16 +297,19 @@ class SkiaMathFontFace(
      * shaper quantizes [RunInfo.advanceX] to whole device pixels even though the selected glyph's
      * OpenType advance remains fractional, which moves following noads at phase-dependent sizes.
      */
-    override fun font(fontSizePx: Float): Font = Font(typeface, fontSizePx).apply {
-        isSubpixel = true
+    override fun font(fontSizePx: Float): Font {
+        checkOpen()
+        return Font(typeface, fontSizePx).apply { isSubpixel = true }
     }
 
     override fun glyphPath(glyphId: UShort, fontSizePx: Float): Path? = font(fontSizePx).use { font ->
         font.getPath(glyphId.toShort())
     }
 
-    override fun canReplayGlyph(glyphId: UShort): Boolean =
-        glyphId.toInt() != 0 && glyphId.toInt() < typeface.glyphsCount
+    override fun canReplayGlyph(glyphId: UShort): Boolean {
+        checkOpen()
+        return glyphId.toInt() != 0 && glyphId.toInt() < typeface.glyphsCount
+    }
 
     override fun replayFace(faceId: MathFaceId): SkiaReplayFace? = if (faceId == this.faceId) this else null
 
@@ -315,13 +323,17 @@ class SkiaMathFontFace(
     internal fun constructionOutline(
         index: MathConstructionPaintIndex,
         group: MathConstructionPaintGroup,
-    ): MathConstructionOutlineResult = constructionOutlineCache.outline(index, group)
+    ): MathConstructionOutlineResult {
+        checkOpen()
+        return constructionOutlineCache.outline(index, group)
+    }
 
     fun constructionOutlineCacheStats(): MathConstructionOutlineCacheStats = constructionOutlineCache.stats()
 
     internal fun measurementCacheStats(): SkiaMathMeasurementCacheStats = SkiaMathMeasurementCacheStats(
         shapedRuns = shapedRunCache.stats(),
         glyphMeasurements = glyphMeasurementCache.stats(),
+        outlineEvidence = outlineEvidenceCache.stats(),
     )
 
     private fun measuredRun(
@@ -393,34 +405,24 @@ class SkiaMathFontFace(
                 ),
             )
         }
-        var replayable = false
-        val evidence = font(fontSizePx).use { skiaFont ->
-            val outline = skiaFont.getPath(glyph.glyphId.toShort())
-            if (outline == null || outline.isEmpty) {
-                outline?.close()
-                MathConstructionOutlineEvidence.Unavailable(
-                    MathConstructionOutlineUnavailableReason.GlyphOutlineUnavailable,
-                )
-            } else {
-                replayable = true
-                try {
-                    outline.topStrokeEvidence(fontSizePx, glyph.x)
-                } finally {
-                    outline.close()
+        // The sampled right edge includes glyph.x. Shaping and direct measurement can
+        // share this evidence while keeping their own advances, clusters and face decisions.
+        val key = OutlineProbeKey(glyph.glyphId, fontSizePx.toRawBits(), glyph.x.toRawBits())
+        val probe = outlineEvidenceCache.getOrPut(key) {
+            font(fontSizePx).use { skiaFont ->
+                skiaFont.getPath(glyph.glyphId.toShort()).use { outline ->
+                    if (outline == null || outline.isEmpty) {
+                        OutlineProbe.Missing
+                    } else {
+                        OutlineProbe(
+                            outline.topStrokeEvidence(fontSizePx, glyph.x),
+                            MathConstructionOutlineCapability.Replayable,
+                        )
+                    }
                 }
             }
         }
-        return MeasuredOutlineConstructionRun(
-            run,
-            evidence,
-            if (replayable) {
-                MathConstructionOutlineCapability.Replayable
-            } else {
-                MathConstructionOutlineCapability.Unavailable(
-                    MathConstructionOutlineUnavailableReason.GlyphOutlineUnavailable,
-                )
-            },
-        )
+        return MeasuredOutlineConstructionRun(run, probe.evidence, probe.capability)
     }
 
     private fun Path.topStrokeEvidence(
@@ -484,10 +486,18 @@ class SkiaMathFontFace(
         }
     }
 
+    private fun checkOpen() {
+        check(!closed) { "Skia math font face is closed" }
+    }
+
+    @Synchronized
     override fun close() {
-        shapedRunCache.clear()
-        glyphMeasurementCache.clear()
-        outlineBoundsCache.clear()
+        if (closed) return
+        closed = true
+        shapedRunCache.close()
+        glyphMeasurementCache.close()
+        outlineBoundsCache.close()
+        outlineEvidenceCache.close()
         designFont.close()
         constructionOutlineCache.close()
         shaper.close()
@@ -530,6 +540,7 @@ class SkiaMathFontFace(
 internal data class SkiaMathMeasurementCacheStats(
     val shapedRuns: MathMeasuredRunCacheStats,
     val glyphMeasurements: MathMeasuredRunCacheStats,
+    val outlineEvidence: MathMeasuredRunCacheStats,
 )
 
 internal data class MathMeasuredRunCacheStats(
@@ -551,6 +562,23 @@ private data class GlyphMeasurementCacheKey(
     val boundsSource: MathGlyphBoundsSource,
 )
 
+private data class OutlineProbeKey(val glyphId: UShort, val fontSizeBits: Int, val glyphXBits: Int)
+
+/** A path may be replayable even when its top stroke cannot be sampled. */
+private class OutlineProbe(
+    val evidence: MathConstructionOutlineEvidence,
+    val capability: MathConstructionOutlineCapability,
+) {
+    companion object {
+        val Missing = MathConstructionOutlineUnavailableReason.GlyphOutlineUnavailable.let { reason ->
+            OutlineProbe(
+                MathConstructionOutlineEvidence.Unavailable(reason),
+                MathConstructionOutlineCapability.Unavailable(reason),
+            )
+        }
+    }
+}
+
 private class BoundedMeasurementCache<K, V : Any>(
     private val maximumEntries: Int,
 ) {
@@ -560,9 +588,11 @@ private class BoundedMeasurementCache<K, V : Any>(
     }
     private var hits = 0L
     private var misses = 0L
+    private var closed = false
 
     @Synchronized
     fun getOrPut(key: K, produce: () -> V): V {
+        check(!closed) { "Skia math font face is closed" }
         entries[key]?.let {
             hits += 1
             return it
@@ -575,7 +605,11 @@ private class BoundedMeasurementCache<K, V : Any>(
     fun stats(): MathMeasuredRunCacheStats = MathMeasuredRunCacheStats(entries.size, hits, misses)
 
     @Synchronized
-    fun clear() = entries.clear()
+    fun close() {
+        // A measurement waiting on this lock must not restart native work after teardown.
+        closed = true
+        entries.clear()
+    }
 }
 
 private const val MAX_SHAPED_RUN_CACHE_ENTRIES = 256
