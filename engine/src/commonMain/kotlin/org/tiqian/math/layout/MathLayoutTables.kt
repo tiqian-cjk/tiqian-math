@@ -4,6 +4,21 @@ import org.tiqian.math.core.*
 import org.tiqian.math.layout.MathLayoutPass.LaidNode
 import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
 
+/** Ragged rows omit trailing cells. A preamble can declare columns absent from every row. */
+internal fun tableColumnWidths(rows: List<List<MathBox>>, columnCount: Int): List<Float> {
+    val widths = MutableList(columnCount) { Float.NEGATIVE_INFINITY }
+    var commonColumns = if (rows.isEmpty()) 0 else columnCount
+    for (row in rows) {
+        commonColumns = minOf(commonColumns, row.size)
+        row.forEachIndexed { column, cell ->
+            widths[column] = maxOf(widths[column], cell.width)
+        }
+    }
+    // Only a missing cell contributes positive zero. Preserve a present cell's signed zero.
+    for (column in commonColumns until columnCount) widths[column] = maxOf(0f, widths[column])
+    return widths
+}
+
 internal fun MathLayoutPass.layoutTable(
     node: MathTable,
     style: MathStyle,
@@ -128,9 +143,7 @@ internal fun MathLayoutPass.layoutTable(
             else -> MathTableColumnAlignment.Center
         }
     }
-    val columnWidths = List(columnCount) { column ->
-        rowLayouts.maxOfOrNull { row -> row.getOrNull(column)?.width ?: 0f } ?: 0f
-    }
+    val columnWidths = tableColumnWidths(rowLayouts, columnCount)
     val size = fontSize(cellStyle)
     val cases = node.environment == MathTableEnvironment.Cases
     val strutAscentEm = if (cases) TEX_CASES_STRUT_ASCENT_EM else TEX_ARRAY_STRUT_ASCENT_EM
