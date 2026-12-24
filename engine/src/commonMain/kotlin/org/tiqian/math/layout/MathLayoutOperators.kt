@@ -176,16 +176,23 @@ internal fun MathLayoutPass.layoutModulo(
             x += right.width
         }
     }
-    val glyphs = children.flatMap { (box, offset) -> box.translated(offset, 0f).glyphs }
-    val rules = children.flatMap { (box, offset) -> box.translated(offset, 0f).rules }
-    val hostTextRuns = children.flatMap { (box, offset) -> box.translated(offset, 0f).hostTextRuns }
+    val glyphs = mutableListOf<MathGlyphPlacement>()
+    val rules = mutableListOf<MathRulePlacement>()
+    val hostTextRuns = mutableListOf<MathHostTextPlacement>()
+    for ((child, offset) in children) {
+        child.glyphs.mapTo(glyphs) { it.translated(offset, 0f) }
+        child.rules.mapTo(rules) { it.translated(offset, 0f) }
+        child.hostTextRuns.mapTo(hostTextRuns) { it.translated(offset, 0f) }
+    }
     val box = geometryExtentsPreservingLogicalChildren(
         width = x,
         glyphs = glyphs,
         rules = rules,
         range = node.range,
-        children = children.map { it.first to 0f },
+        children = children,
         hostTextRuns = hostTextRuns,
+        boxOf = { it.first },
+        baselineOf = { 0f },
     )
     decision(
         "AmsmathModulo",

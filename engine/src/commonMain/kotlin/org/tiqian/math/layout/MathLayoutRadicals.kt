@@ -403,10 +403,10 @@ internal fun MathLayoutPass.layoutRadical(
     }
     val shiftedUnindexed = unindexedBox.translated(unindexedX, 0f)
     val shiftedDegree = degree?.translated(degreeX!!, degreeBaselineY!!)
-    val shiftedRadical = groupedRadicalInB.translated(unindexedX, 0f)
-    val shiftedRadicand = radicandInB.translated(unindexedX, 0f)
+    val shiftedRadicalInk = groupedRadicalInB.inkBounds.translated(unindexedX, 0f)
+    val shiftedRadicandInk = radicandInB.inkBounds.translated(unindexedX, 0f)
     val coversRadicandBottom =
-        shiftedRadical.inkBounds.bottom + GEOMETRY_EPSILON_PX >= shiftedRadicand.inkBounds.bottom
+        shiftedRadicalInk.bottom + GEOMETRY_EPSILON_PX >= shiftedRadicandInk.bottom
     if (!coversRadicandBottom) {
         diagnostics += MathDiagnostic(
             DiagnosticCode.MathVariantTooShort,
@@ -637,10 +637,10 @@ internal fun MathLayoutPass.layoutRadical(
         "radicalX" to radicalX,
         "radicandX" to radicandX,
         "radicandWidthPx" to radicand.width,
-        "radicalInkTopPx" to shiftedRadical.inkBounds.top,
-        "radicalInkBottomPx" to shiftedRadical.inkBounds.bottom,
-        "radicandInkTopPx" to shiftedRadicand.inkBounds.top,
-        "radicandInkBottomPx" to shiftedRadicand.inkBounds.bottom,
+        "radicalInkTopPx" to shiftedRadicalInk.top,
+        "radicalInkBottomPx" to shiftedRadicalInk.bottom,
+        "radicandInkTopPx" to shiftedRadicandInk.top,
+        "radicandInkBottomPx" to shiftedRadicandInk.bottom,
         "coversRadicandBottom" to coversRadicandBottom,
         "ruleLeft" to rule.left,
         "ruleTop" to rule.top,

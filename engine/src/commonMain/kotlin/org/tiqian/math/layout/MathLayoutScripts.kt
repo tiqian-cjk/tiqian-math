@@ -74,24 +74,22 @@ internal fun MathLayoutPass.layoutScriptsWithBase(
     )
     val superscriptX = horizontalPlacement.superscriptXPx
     val subscriptX = horizontalPlacement.subscriptXPx
-    val glyphs = buildList {
+    val upper = superscript?.box
+    val lower = subscript?.box
+    val glyphs = buildList<MathGlyphPlacement> {
         addAll(base.box.glyphs)
-        superscript?.let { addAll(it.box.translated(checkNotNull(superscriptX), -superscriptShift).glyphs) }
-        subscript?.let { addAll(it.box.translated(checkNotNull(subscriptX), subscriptShift).glyphs) }
+        upper?.glyphs?.mapTo(this) { it.translated(checkNotNull(superscriptX), -superscriptShift) }
+        lower?.glyphs?.mapTo(this) { it.translated(checkNotNull(subscriptX), subscriptShift) }
     }
-    val rules = buildList {
+    val rules = buildList<MathRulePlacement> {
         addAll(base.box.rules)
-        superscript?.let { addAll(it.box.translated(checkNotNull(superscriptX), -superscriptShift).rules) }
-        subscript?.let { addAll(it.box.translated(checkNotNull(subscriptX), subscriptShift).rules) }
+        upper?.rules?.mapTo(this) { it.translated(checkNotNull(superscriptX), -superscriptShift) }
+        lower?.rules?.mapTo(this) { it.translated(checkNotNull(subscriptX), subscriptShift) }
     }
-    val hostTextRuns = buildList {
+    val hostTextRuns = buildList<MathHostTextPlacement> {
         addAll(base.box.hostTextRuns)
-        superscript?.let {
-            addAll(it.box.translated(checkNotNull(superscriptX), -superscriptShift).hostTextRuns)
-        }
-        subscript?.let {
-            addAll(it.box.translated(checkNotNull(subscriptX), subscriptShift).hostTextRuns)
-        }
+        upper?.hostTextRuns?.mapTo(this) { it.translated(checkNotNull(superscriptX), -superscriptShift) }
+        lower?.hostTextRuns?.mapTo(this) { it.translated(checkNotNull(subscriptX), subscriptShift) }
     }
     val width = horizontalPlacement.logicalWidthPx
     decision(
@@ -187,8 +185,8 @@ internal fun MathLayoutPass.layoutScriptsWithBase(
         node.range,
         buildList {
             add(base.box to 0f)
-            superscript?.let { add(it.box to -superscriptShift) }
-            subscript?.let { add(it.box to subscriptShift) }
+            upper?.let { add(it to -superscriptShift) }
+            lower?.let { add(it to subscriptShift) }
         },
         hostTextRuns = hostTextRuns,
     )
