@@ -3,6 +3,7 @@ package org.tiqian.math.layout
 import org.tiqian.math.core.MathAtomClass
 import org.tiqian.math.core.MathContinuationAlignment
 import org.tiqian.math.core.MathInlineFragment
+import kotlin.math.abs
 
 /** With no interior break, placement alone determines fit. There is no continuation to anchor. */
 internal fun responsiveRangeWidths(
@@ -36,6 +37,7 @@ internal class ResponsiveRangeWidths(
         // fragment is visited once, even for a formula containing several overwide atoms.
         val anchor = ResponsiveAnchorMeasure()
         var forward = true
+        var nonnegativeStarts = true
         var lastOverflow = 0
         var overflowCount = 0
         var runStart = 0
@@ -62,8 +64,10 @@ internal class ResponsiveRangeWidths(
                 shiftedX += advance
                 previousGlue = fragment.trailingGlue.minimumPx
             }) { _, minimum, _ -> segmentMinimums[start] = minimum }
-            // A run segment must still overflow when reached from an earlier line start.
-            // Its forward logical advance guarantees this even when its ink overhangs left.
+            // Float addition is monotone even for a negative kern. If each segment leaves
+            // the next pen nonnegative when started at zero, it does so from any earlier
+            // line start. A segment's own logical advance then bounds its end from below.
+            if (segmentAdvance + previousGlue < 0f) nonnegativeStarts = false
             if (widthPx(segmentAdvance) <= maxWidthPx + GEOMETRY_EPSILON_PX) afterLastFittingAdvance = start + 1
             if (segmentMinimums[start] > maxWidthPx + GEOMETRY_EPSILON_PX) {
                 overflowCount++
@@ -81,9 +85,9 @@ internal class ResponsiveRangeWidths(
         lastOverflowEnd = lastOverflow
         movesForward = forward
         overflowRunStart = when {
-            !forward -> segmentMinimums.size
-            // For the entire formula only the first segment of each line has to overflow.
-            overflowCount == segmentMinimums.size -> 0
+            !nonnegativeStarts -> segmentMinimums.size
+            // If all edges move forward, the first segment's ink alone may prove overflow.
+            forward && overflowCount == segmentMinimums.size -> 0
             else -> runStart
         }
         // Every indivisible overflow contains at least this much advance in one step.
@@ -128,22 +132,48 @@ internal class ResponsiveRangeWidths(
      */
     fun overflowRun(): OverflowRun? {
         if (overflowRunStart + 1 >= lastOverflowEnd) return null
+        if (!movesForward && lastOverflowEnd < boundaries.lastIndex && !overflowPersists()) return null
         val first = boundaries[overflowRunStart].position
         var prefix = 0f
         var advance = 0f
         var largestGlue = 0f
-        measureRow(0, lastOverflowEnd, observeStep = { index, fragment, _, pen ->
+        var magnitude = 0f
+        measureRow(0, lastOverflowEnd, observeStep = { index, fragment, step, pen ->
+            if (!movesForward) {
+                // A cancellation can hide a large intermediate pen. Adding magnitudes
+                // in the original order bounds every intermediate, even after a restart.
+                magnitude += abs(fragment.leadingKernPx)
+                magnitude += abs(step)
+                magnitude += abs(fragment.trailingGlue.minimumPx)
+            }
             if (index == first - 1) prefix = pen + fragment.trailingGlue.minimumPx
             advance = pen
             largestGlue = maxOf(largestGlue, fragment.trailingGlue.minimumPx)
         }) { end, minimum, natural ->
             if (end == lastOverflowEnd && natural.isFinite()) {
+                if (end < boundaries.lastIndex && natural < maxWidthPx) return null
                 return OverflowRun(
                     overflowRunStart, end, minimum, advance.toDouble() - prefix, largestGlue, boundaries[end].position,
+                    maxOf(minimum, widthPx(magnitude)),
                 )
             }
         }
         return null
+    }
+
+    /**
+     * Restart at the last overflowing segment. This gives a lower bound on the pen at
+     * every later legal end, since all possible starts there are nonnegative. If even one
+     * extension could fit, the search must still consider crossing the end of the run.
+     */
+    private fun overflowPersists(): Boolean {
+        var pen = 0f
+        measureRow(lastOverflowEnd - 1, boundaries.lastIndex, observeStep = { _, _, _, x ->
+            pen = x
+        }) { _, _, _ ->
+            if (widthPx(pen) <= maxWidthPx + GEOMETRY_EPSILON_PX) return false
+        }
+        return true
     }
 
     class OverflowRun(
@@ -153,6 +183,7 @@ internal class ResponsiveRangeWidths(
         val advance: Double,
         val largestGlue: Float,
         val fragmentCount: Int,
+        val penBound: Float,
     )
 
     /** Only the selector knows when a lower bound on overflow already loses to a visited end. */

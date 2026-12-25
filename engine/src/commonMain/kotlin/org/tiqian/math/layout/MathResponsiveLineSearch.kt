@@ -125,19 +125,19 @@ internal fun ResponsiveRangeWidths.OverflowRun.cheaperThanSplitting(
     // The unindented first line reaches the end of the run with zero raggedness.
     // Charge the continuation only to this candidate, in the same order as fillCosts.
     val whole = responsiveOverflowCost(width, viewport) + breakPenalty + continuationCost
-    if (!whole.isFinite() || !advance.isFinite()) return false
+    if (!whole.isFinite() || !advance.isFinite() || !penBound.isFinite()) return false
     val weight = RESPONSIVE_OVERFLOW_EXCESS_WEIGHT.toDouble()
     val price = weight / viewport
-    val widthStep = floatSpacing(width)
+    val widthStep = floatSpacing(penBound)
     val costStep = floatSpacing(whole)
 
-    // Each pen adds at most a kern, advance and glue per fragment. Both the
-    // unbroken pen and every restarted pen stay within the whole visual width.
+    // Each pen adds at most a kern, advance and glue per fragment. Bound the
+    // intermediate sums too, even when a signed step reduces the final advance.
     val minimumAdvance = advance - 2.0 * (3.0 * fragmentCount) * widthStep
     // A competing path can only win if every suffix costs at most 'whole'.
     // Allow a full float step for storing width, subtraction, division, product,
     // adding the flat penalty and adding the suffix. JS also stores costs as floats.
-    val lossPerLine = 2.0 * widthStep * price + floatSpacing(width / viewport) * weight + 3.0 * costStep
+    val lossPerLine = 2.0 * widthStep * price + floatSpacing(penBound / viewport) * weight + 3.0 * costStep
     val fixed = RESPONSIVE_UNBREAKABLE_OVERFLOW_PENALTY - weight - lossPerLine
     if (fixed <= largestGlue * price) return false
     val splitLowerBound = 2.0 * fixed + (minimumAdvance - largestGlue) * price

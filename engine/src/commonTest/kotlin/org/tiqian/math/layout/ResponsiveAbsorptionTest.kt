@@ -13,6 +13,67 @@ import kotlin.test.assertTrue
 
 class ResponsiveAbsorptionTest {
     @Test
+    fun signedKernsInsideAnOverwideSuffixDoNotForceAPairwiseSearch() {
+        val items = List(1024) { index ->
+            if (index == 0) fragment(0, 5f)
+            else if (index % 2 == 1) fragment(index, 33f)
+            else fragment(index, 0f).copy(atomClass = MathAtomClass.Ordinary, leadingKernPx = -3f)
+        }
+        val counted = CountingFragments(items)
+        val actual = select(counted, 10f)
+        assertEquals(listOf(0..0, 1..items.lastIndex), actual.map { it.range })
+        assertTrue(counted.reads < 12 * items.size, "unexpected fragment reads: ${counted.reads}")
+        assertMatchesSearch(items, 10f, "signed suffix")
+    }
+
+    @Test
+    fun aSignedRunCanStillEndBeforeAFittingClosingTerm() {
+        val items = List(721) { index ->
+            when (index) {
+                0, 720 -> fragment(index, 5f)
+                else -> fragment(index, 31f).copy(leadingKernPx = -1f)
+            }
+        }
+        val counted = CountingFragments(items)
+        val lines = select(counted, 10f)
+        assertEquals(listOf(0..0, 1..719, 720..720), lines.map { it.range })
+        assertTrue(counted.reads < 12 * items.size, "unexpected fragment reads: ${counted.reads}")
+        assertMatchesSearch(items, 10f, "signed interior run")
+    }
+
+    @Test
+    fun signedSegmentsThatCouldHideOverflowStillUseTheFullSearch() {
+        val examples = listOf(
+            // A negative entry pen can make a nominally oversized segment fit.
+            listOf(fragment(0, 5f).copy(leadingKernPx = -30f), fragment(1, 30f), fragment(2, 30f)),
+            // A later closing segment can bring the terminal pen back inside the viewport.
+            listOf(
+                fragment(0, 30f, ink = MathRect(0f, 0f, 0f, 0f)),
+                fragment(1, 30f, ink = MathRect(0f, 0f, 0f, 0f)),
+                fragment(2, 1e30f, ink = MathRect(0f, 0f, 0f, 0f)).copy(leadingKernPx = -1e30f),
+            ),
+        )
+        for (items in examples) {
+            val widths = ResponsiveRangeWidths(items, responsiveBoundaries(items), 10f)
+            assertEquals(null, widths.overflowRun())
+            assertMatchesSearch(items, 10f, "signed restart")
+        }
+    }
+
+    @Test
+    fun penMagnitudeBoundIncludesIntermediateSumsBeforeCancellation() {
+        val items = List(20) { index ->
+            if (index % 2 == 0) fragment(index, 1_000_000f, ink = MathRect(0f, 0f, 0f, 0f))
+            else fragment(index, 30f).copy(atomClass = MathAtomClass.Ordinary, leadingKernPx = -1_000_000f)
+        }
+        val widths = ResponsiveRangeWidths(items, responsiveBoundaries(items), 10f)
+        val run = checkNotNull(widths.overflowRun())
+        assertTrue(run.penBound >= 1_000_000f)
+        assertTrue(run.penBound > run.width)
+        assertMatchesSearch(items, 10f, "large cancellation")
+    }
+
+    @Test
     fun uniformlyOverwideSegmentsCanBeJoinedInLinearReads() {
         for ((width, viewport) in listOf(30f to 9f, 1_000f to 110f)) {
             val items = List(641) { fragment(it, width) }
