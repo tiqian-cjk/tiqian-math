@@ -53,6 +53,24 @@ class GlyphOutlineMeasurementsTest {
     }
 
     @Test
+    fun collisionsAndReentrantMissesStillMeasureEachKeyOnlyOnce() {
+        val source = CountingFace()
+        val cache = GlyphOutlineMeasurements(source)
+        fun request(id: Int) = cache.measure(source.faceId, id.toUShort(), 18f, MathStyle.Text, SourceRange.Empty)
+        lateinit var inner: MeasuredMathRun
+        source.beforeMeasure = {
+            source.beforeMeasure = null
+            inner = request(17)
+        }
+        val outer = request(1)
+        val runs = List(256) { request(it) }
+        for (index in runs.indices.reversed()) assertSame(runs[index], request(index))
+        assertSame(outer, request(1))
+        assertSame(inner, request(17))
+        assertEquals(256, source.calls.size)
+    }
+
+    @Test
     fun singleGlyphBoundsMatchTheGeneralUnionForEverySideOfTheOrigin() {
         val pass = MathLayoutPass(CountingFace(), null, MathResourceLimits.Default)
         val range = SourceRange(3, 5)
