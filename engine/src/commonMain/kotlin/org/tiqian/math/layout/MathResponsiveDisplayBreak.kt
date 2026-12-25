@@ -109,10 +109,14 @@ internal fun resolveResponsiveDisplayBreak(
     val fitted = selected.mapLines { lineIndex, first, last, startingBoundary ->
         val relativeHorizontalOffset = startingBoundary?.offsetAt(paintedAnchorWithinBlock) ?: 0f
         val availableWidth = (maxWidthPx - relativeHorizontalOffset).coerceAtLeast(0f)
-        val lineGeometry = fitter.fit(
-            first, last, availableWidth,
-            stretch = adjustmentMode == MathLineAdjustmentMode.Justify && lineIndex != selected.lineCount - 1,
-        )
+        val lineGeometry = if (selected.lineCount == 1 && widths != null) {
+            fitter.fitMeasuredUnbroken(availableWidth, widths.unbrokenLogicalWidth, widths.unbrokenVisualWidth)
+        } else {
+            fitter.fit(
+                first, last, availableWidth,
+                stretch = adjustmentMode == MathLineAdjustmentMode.Justify && lineIndex != selected.lineCount - 1,
+            )
+        }
         if (lineIndex == 0 &&
             plan.indentTier == ResponsiveContinuationIndentTier.SemanticOperatorAnchor &&
             anchorRequest.anchorFragmentIndex in first..last

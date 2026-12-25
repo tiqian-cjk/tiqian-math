@@ -94,6 +94,39 @@ class LineFitterTest {
     }
 
     @Test
+    fun measuredUnbrokenLineMatchesFreshReplayIncludingRoundingAndDiscardedGlue() {
+        val fixed = glue(0.125f, 0.125f, 0.125f, MathAdjustmentPriority.None)
+        val adjustable = glue(0.6f, 0f, 2f, MathAdjustmentPriority.Relation)
+        val huge = glue(120f, 0f, 240f, MathAdjustmentPriority.Punctuation)
+        for (size in listOf(2, 5, 37, 129)) for (space in listOf(MathGlueAdjustment.Zero, fixed, adjustable)) {
+            val items = List(size) { index ->
+                val original = fragment(index, if (index == size - 1) huge else space)
+                val ink = when (index % 5) {
+                    0 -> MathRect(1f, 0f, 1f, 0f)
+                    1 -> MathRect(-13.3f, -7f, 8f, 3f)
+                    else -> MathRect(-0.2f, -8f, 12.8f, 2f)
+                }
+                original.copy(
+                    atomClass = MathAtomClass.Relation,
+                    box = original.box.copy(width = 7.1f, inkBounds = ink),
+                    leadingKernPx = if (index % 3 == 0) -0.25f else 1.001f,
+                    trailingItalicCorrectionPx = 0.2f,
+                )
+            }
+            val fitter = LineFitter(items)
+            val natural = geometry(items, items.indices)
+            val widths = ResponsiveRangeWidths(items, responsiveBoundaries(items), 100f)
+            assertEquals(natural.logicalWidth, widths.unbrokenLogicalWidth)
+            assertEquals(natural.visualWidth, widths.unbrokenVisualWidth)
+            for (target in listOf(1f, natural.visualWidth - 0.3f, natural.visualWidth, natural.visualWidth + 5f)) {
+                val expected = referenceFit(items, items.indices, target, stretch = false)
+                val actual = fitter.fitMeasuredUnbroken(target, widths.unbrokenLogicalWidth, widths.unbrokenVisualWidth)
+                assertEquals(expected, actual)
+            }
+        }
+    }
+
+    @Test
     fun reusedBuffersMatchFreshNaturalReplayAndOrderedGlueRounds() {
         val random = Random(802)
         val items = List(80) { index ->

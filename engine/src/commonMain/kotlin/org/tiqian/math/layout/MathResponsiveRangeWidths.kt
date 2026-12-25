@@ -22,6 +22,8 @@ internal class ResponsiveRangeWidths(
     val maxWidthPx: Float,
 ) {
     val naturalAnchor: ResponsiveAnchorRequest
+    val unbrokenLogicalWidth: Float
+    val unbrokenVisualWidth: Float
     private val segmentMinimums = FloatArray(boundaries.lastIndex)
     private val lastOverflowEnd: Int
     private val movesForward: Boolean
@@ -72,6 +74,10 @@ internal class ResponsiveRangeWidths(
             }
         }
         naturalAnchor = anchor.request()
+        // The anchor pen uses the same grouping of Float additions as final replay.
+        // The DP widths round and add glue separately, so they cannot substitute here.
+        unbrokenLogicalWidth = anchor.measure.logicalWidth
+        unbrokenVisualWidth = anchor.measure.visualWidth
         lastOverflowEnd = lastOverflow
         movesForward = forward
         overflowRunStart = when {
@@ -265,7 +271,7 @@ internal data class ResponsiveAnchorRequest(
 }
 
 private class ResponsiveAnchorMeasure {
-    private val measure = LineMeasure()
+    val measure = LineMeasure()
     private var relationIndex = -1
     private var relationLeft = 0f
     private var binaryIndex = -1
