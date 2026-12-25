@@ -52,8 +52,7 @@ class ComposeMathTextReplayTest {
             val (one, two) = assertNotNull(current.layoutResult).box.hostTextRuns
             val layout = assertNotNull(first.textLayout(one.runId))
 
-            source.value = "\\text{one}"
-            Snapshot.sendApplyNotifications()
+            Snapshot.withMutableSnapshot { source.value = "\\text{one}" }
             scene.render(16_000_000L).close()
             val second = assertNotNull(current.resolved.textReplay.catalog)
             assertSame(layout, second.textLayout(one.runId))
@@ -75,13 +74,11 @@ class ComposeMathTextReplayTest {
             val originalInk = scene.inkPixels(0L)
             assertTrue(originalInk > 0)
 
-            source.value = textRuns(128)
-            Snapshot.sendApplyNotifications()
+            Snapshot.withMutableSnapshot { source.value = textRuns(128) }
             scene.render(16_000_000L).close()
             assertEquals(128, assertNotNull(current.layoutResult).box.hostTextRuns.size)
 
-            replayFirst.value = true
-            Snapshot.sendApplyNotifications()
+            Snapshot.withMutableSnapshot { replayFirst.value = true }
             assertEquals(originalInk, scene.inkPixels(32_000_000L))
         }
     }

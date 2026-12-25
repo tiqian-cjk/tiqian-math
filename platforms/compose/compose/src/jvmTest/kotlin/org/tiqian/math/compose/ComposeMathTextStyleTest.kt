@@ -110,8 +110,7 @@ class ComposeMathTextStyleTest {
         }.use { scene ->
             var frame = 0L
             verify { next ->
-                style.value = next
-                Snapshot.sendApplyNotifications()
+                Snapshot.withMutableSnapshot { style.value = next }
                 scene.render(frame).close()
                 frame += 16_000_000L
                 current

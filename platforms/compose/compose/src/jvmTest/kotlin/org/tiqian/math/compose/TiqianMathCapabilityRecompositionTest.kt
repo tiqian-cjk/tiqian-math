@@ -61,15 +61,15 @@ class TiqianMathCapabilityRecompositionTest {
                 scene.render(0L).close()
                 assertEquals(listOf("x+y"), inspectedSources)
 
-                width.floatValue = 160f
-                Snapshot.sendApplyNotifications()
+                // Publish before rendering this exact frame. With a global write the AWT
+                // event thread can take the change before the scene receives its notification.
+                Snapshot.withMutableSnapshot { width.floatValue = 160f }
                 scene.render(16_000_000L).close()
                 assertEquals(listOf("x+y"), preparedSources)
                 assertEquals(listOf(240f, 160f), layoutWidths)
                 assertEquals(listOf("x+y", "x+y"), inspectedSources)
 
-                source.value = "x-y"
-                Snapshot.sendApplyNotifications()
+                Snapshot.withMutableSnapshot { source.value = "x-y" }
                 scene.render(32_000_000L).close()
                 assertEquals(listOf("x+y", "x-y"), preparedSources)
                 assertEquals(listOf(240f, 160f, 160f), layoutWidths)
