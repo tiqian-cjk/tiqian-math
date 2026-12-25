@@ -278,7 +278,7 @@ private class ResponsiveAnchorMeasure {
     private var binaryLeft = 0f
 
     fun append(index: Int, fragment: MathInlineFragment) {
-        val x = measure.append(fragment, fragment.trailingGlue.naturalPx)
+        val x = measure.appendWidth(fragment, fragment.trailingGlue.naturalPx)
         if (fragment.atomClass == MathAtomClass.Relation && relationIndex == -1) {
             relationIndex = index
             relationLeft = x + fragment.box.inkBounds.left

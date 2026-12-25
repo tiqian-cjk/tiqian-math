@@ -152,7 +152,7 @@ private inline fun forEachInlineLineRange(
     var index = 0
     while (index < fragments.size) {
         val fragment = fragments[index]
-        measure.append(fragment, fragment.trailingGlue.minimumPx)
+        measure.appendWidth(fragment, fragment.trailingGlue.minimumPx)
         if (fragment.breakAfter != null || index == fragments.lastIndex) {
             if (lastBreak >= start && measure.visualWidth > maxWidthPx + GEOMETRY_EPSILON_PX) {
                 emit(start, lastBreak)

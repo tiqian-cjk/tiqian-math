@@ -146,7 +146,17 @@ class LineFitterTest {
         val expected = mutableListOf<LineGeometry>()
         val actual = mutableListOf<LineGeometry>()
         for (range in ranges) {
-            val width = geometry(items, range).visualWidth
+            val full = geometry(items, range)
+            val probe = LineMeasure()
+            for (index in range) {
+                val glue = if (index == range.last) 0f else items[index].trailingGlue.naturalPx
+                assertEquals(full.placements[index - range.first].x, probe.appendWidth(items[index], glue))
+            }
+            assertEquals(full.logicalWidth, probe.logicalWidth)
+            assertEquals(full.visualLeft, probe.visualLeft)
+            assertEquals(full.visualWidth, probe.visualWidth)
+            assertEquals(full, probe.replay(items, range.first, range.last))
+            val width = full.visualWidth
             for (target in listOf(width, width + 0.01f, width + 7.25f, width - 5.1f, 1f)) {
                 for (stretch in listOf(false, true)) {
                     expected += referenceFit(items, range, target, stretch)

@@ -33,8 +33,16 @@ internal class LineMeasure {
         hasInk = false
     }
 
+    /** Width probes discard vertical extents. Always reset before materializing a line. */
+    fun appendWidth(fragment: MathInlineFragment, gluePx: Float): Float = advance(fragment, gluePx) {}
+
     /** Returns the origin of the appended fragment, including its leading kern. */
-    fun append(fragment: MathInlineFragment, gluePx: Float): Float {
+    fun append(fragment: MathInlineFragment, gluePx: Float): Float = advance(fragment, gluePx) { ink ->
+        inkTop = minOf(inkTop, ink.top + 0f)
+        inkBottom = maxOf(inkBottom, ink.bottom + 0f)
+    }
+
+    private inline fun advance(fragment: MathInlineFragment, gluePx: Float, mergeVertical: (MathRect) -> Unit): Float {
         val x = nextX + fragment.leadingKernPx
         val ink = fragment.box.inkBounds
         val left = ink.left + x
@@ -47,9 +55,8 @@ internal class LineMeasure {
             hasInk = right - left != 0f || inkBottom - inkTop != 0f
         } else {
             inkLeft = minOf(inkLeft, left)
-            inkTop = minOf(inkTop, ink.top + 0f)
             inkRight = maxOf(inkRight, right)
-            inkBottom = maxOf(inkBottom, ink.bottom + 0f)
+            mergeVertical(ink)
         }
         val advance = fragment.box.width + fragment.trailingItalicCorrectionPx
         logicalWidth = x + advance

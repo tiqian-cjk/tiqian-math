@@ -35,8 +35,8 @@ internal class LineFitter(private val fragments: List<MathInlineFragment>) {
         // For selected lines, measure and gather glue together. Do not construct placements
         // until the final advances are known.
         measure.reset()
-        val priorities = gatherGlue(first, last) { fragment, natural -> measure.append(fragment, natural) }
-        measure.append(fragments[last], 0f)
+        val priorities = gatherGlue(first, last) { fragment, natural -> measure.appendWidth(fragment, natural) }
+        measure.appendWidth(fragments[last], 0f)
         val difference = adjustment(availableWidth, measure.logicalWidth, measure.visualWidth, stretch)
         if (difference == 0f) return measure.replay(fragments, first, last)
         distributeGlue(first, last - first, priorities, difference)
