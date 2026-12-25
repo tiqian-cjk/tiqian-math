@@ -13,6 +13,113 @@ import kotlin.test.assertTrue
 
 class ResponsiveAbsorptionTest {
     @Test
+    fun aCancelledAdvanceDoesNotDisqualifyAnIndependentLaterRun() {
+        val empty = MathRect(0f, 0f, 0f, 0f)
+        val items = listOf(
+            fragment(0, 20f, ink = empty),
+            fragment(1, 1e30f, ink = empty).copy(leadingKernPx = -1e30f),
+            fragment(2, 20f, ink = empty),
+            fragment(3, 3f).copy(leadingKernPx = -1f),
+            fragment(4, 15f),
+        )
+        val widths = ResponsiveRangeWidths(items, responsiveBoundaries(items), 10f)
+        assertEquals(2, widths.overflowRun()?.start)
+        assertMatchesSearch(items, 10f, "independent later run")
+    }
+
+    @Test
+    fun signedGapsCanBeSkippedOnlyWhenEachOverflowLeavesPermanentInk() {
+        val items = List(631) { index ->
+            val wide = index % 3 == 0
+            fragment(index, if (wide) 14f else 4f).copy(leadingKernPx = -1f)
+        }
+        val counted = CountingFragments(items)
+        assertEquals(listOf(0..630), select(counted, 10f).map { it.range })
+        assertTrue(counted.reads < 14 * items.size, "unexpected fragment reads: ${counted.reads}")
+        assertMatchesSearch(items, 10f, "signed gaps with ink")
+
+        val blank = MathRect(0f, 0f, 0f, 0f)
+        val retractable = listOf(
+            fragment(0, 20f, ink = blank),
+            fragment(1, 1e30f, ink = blank).copy(leadingKernPx = -1e30f),
+            fragment(2, 15f),
+        )
+        val widths = ResponsiveRangeWidths(retractable, responsiveBoundaries(retractable), 10f)
+        assertEquals(null, widths.overflowRun())
+        assertMatchesSearch(retractable, 10f, "retractable logical overflow")
+    }
+
+    @Test
+    fun gapMeasureConsidersAllRemovableSubrangesWithSignedSteps() {
+        val gap = OverflowGapMeasure(0)
+        gap.append(0, 100f, 1f, true)
+        gap.append(1, 75f, 40f, false) // Discarding this glue saves more than removing the entire gap.
+        gap.append(2, 110f, 2f, false)
+        gap.append(3, 120f, 20f, true)
+        gap.append(4, 200f, 0f, true)
+        assertEquals(40.0, gap.widestGap)
+    }
+
+    @Test
+    fun interleavedSignedGapsMatchTheFullSearchAcrossRoundingBoundaries() {
+        val random = Random(22073)
+        repeat(240) { trial ->
+            val viewport = listOf(0.25f, 5.5f, 91f, 1_000f)[trial % 4]
+            val count = random.nextInt(5, 40)
+            val near = Float.fromBits((98.75f * viewport).toRawBits() + trial % 9 - 4)
+            val items = List(count) { i ->
+                val wide = i % 3 == 0
+                val glue = if (wide && trial % 4 == 0) near else viewport * random.nextFloat()
+                val width = if (wide) viewport * 2f else viewport * 0.5f
+                fragment(i, width, glue).copy(
+                    leadingKernPx = -viewport * random.nextFloat() / 4f,
+                    atomClass = if (i % 2 == 0) MathAtomClass.Binary else MathAtomClass.Relation,
+                )
+            }
+            assertMatchesSearch(items, viewport, "signed gap trial=$trial")
+        }
+    }
+
+    @Test
+    fun expensiveContinuationsAreSharedByAllSplitsOfTheOverflowRun() {
+        val items = List(701) { index ->
+            fragment(index, if (index % 3 == 0) 30f else 5f)
+        }
+        val boundaries = responsiveBoundaries(items)
+        val widths = ResponsiveRangeWidths(items, boundaries, 10f)
+        val run = checkNotNull(widths.overflowRun())
+        assertTrue(run.cheaperThanSplitting(10f, continuationCost = 1_000_000f))
+        val counted = CountingFragments(items)
+        val plan = selectResponsiveLines(counted, boundaries, 10f, 8f, 12f)
+        assertEquals(ResponsiveContinuationIndentTier.MaximumCommonFeasibleIndent, plan.indentTier)
+        assertEquals(5f, plan.resolvedIndentPx)
+        assertEquals(ResponsiveLineSearch(widths).selectAt(5f).lines(), plan.lines)
+        assertTrue(counted.reads < 14 * items.size, "unexpected fragment reads: ${counted.reads}")
+    }
+
+    @Test
+    fun commonTailCostCannotJustifyAnOtherwiseLosingMerge() {
+        val random = Random(53441)
+        repeat(200) { trial ->
+            val viewport = 1f + random.nextFloat() * 50f
+            val count = random.nextInt(2, 42)
+            val gap = Float.fromBits((99f * viewport).toRawBits() + trial % 7 - 3)
+            val items = List(count + 3) { i ->
+                val wide = i < count
+                fragment(i, if (wide) viewport * 2f else viewport * 0.75f, if (wide && i % 3 == 0) gap else 0f)
+            }
+            val boundaries = responsiveBoundaries(items)
+            val widths = ResponsiveRangeWidths(items, boundaries, viewport)
+            val run = checkNotNull(widths.overflowRun())
+            val full = ResponsiveLineSearch(widths)
+            val bounded = ResponsiveLineSearch(widths, interiorRun = run)
+            for (indent in listOf(viewport, viewport / 2f, 0f)) {
+                assertEquals(full.selectAt(indent).lines(), bounded.selectAt(indent).lines(), "trial=$trial")
+            }
+        }
+    }
+
+    @Test
     fun fittingGapsBetweenInevitableOverflowsNeedOnlyALinearScan() {
         for (length in listOf(891, 892, 894)) {
             val items = List(length) { index ->

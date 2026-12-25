@@ -115,12 +115,10 @@ internal class ResponsiveRangeWidths(
             !nonnegativeStarts -> segmentMinimums.size
             // If all edges move forward, the first segment's ink alone may prove overflow.
             forward && overflowCount == segmentMinimums.size -> 0
-            forward -> firstOverflow
-            else -> runStart
+            else -> firstOverflow
         }
-        // With forward steps a line containing any one of these segments must overflow,
-        // even if the line also spans some shorter segments before the next overflow.
-        hasOverflowGaps = forward && overflowCount < segmentMinimums.size && overflowRunStart < runStart
+        // If the pen can retreat, prove persistence through these gaps before merging.
+        hasOverflowGaps = overflowCount < segmentMinimums.size && overflowRunStart < runStart
         // Every indivisible overflow contains at least this much advance in one step.
         // Adding an entire segment's width would double-count overhang or change rounding.
         overflowAdvance = if (forward && lastOverflow > 0) smallestAdvance else 0f
@@ -163,13 +161,17 @@ internal class ResponsiveRangeWidths(
      */
     fun overflowRun(): ResponsiveOverflowRun? {
         if (overflowRunStart + 1 >= lastOverflowEnd) return null
-        if (!movesForward && lastOverflowEnd < boundaries.lastIndex && !overflowPersists()) return null
-        val first = boundaries[overflowRunStart].position
+        if (!movesForward && lastOverflowEnd < boundaries.lastIndex &&
+            !overflowPersists(lastOverflowEnd - 1, boundaries.lastIndex)
+        ) return null
+        val start = if (movesForward || !hasOverflowGaps) overflowRunStart else persistentRunStart()
+        if (start + 1 >= lastOverflowEnd) return null
+        val first = boundaries[start].position
         var prefix = 0f
         var advance = 0f
         var largestGlue = 0f
         var magnitude = 0f
-        val gaps = if (hasOverflowGaps) OverflowGapMeasure(overflowRunStart) else null
+        val gaps = if (hasOverflowGaps) OverflowGapMeasure(start) else null
         var lastGlue = 0f
         measureRow(0, lastOverflowEnd, observeStep = { index, fragment, step, pen ->
             if (!movesForward) {
@@ -190,7 +192,7 @@ internal class ResponsiveRangeWidths(
             if (end == lastOverflowEnd && natural.isFinite()) {
                 if (end < boundaries.lastIndex && natural < maxWidthPx) return null
                 return ResponsiveOverflowRun(
-                    overflowRunStart, end, minimum, advance.toDouble() - prefix,
+                    start, end, minimum, advance.toDouble() - prefix,
                     gaps?.widestGap ?: largestGlue.toDouble(), boundaries[end].position,
                     maxOf(minimum, widthPx(magnitude)),
                 )
@@ -200,12 +202,24 @@ internal class ResponsiveRangeWidths(
     }
 
     /**
-     * Restart at the last overflowing segment. This gives a lower bound on the right edge at
-     * every later legal end, since all possible starts there are nonnegative. If even one
-     * extension could fit, the search must still consider crossing the end of the run.
+     * The only places where signed steps could conceal a preceding overflow are
+     * intervening fitting segments. Scan each gap once, starting at the last overwide
+     * segment before it. Keep only the suffix beyond the last possible cancellation.
      */
-    private fun overflowPersists(): Boolean {
-        measureRow(lastOverflowEnd - 1, boundaries.lastIndex) { _, _, _, right ->
+    private fun persistentRunStart(): Int {
+        var result = overflowRunStart
+        var previous = result
+        for (start in result + 1 until lastOverflowEnd) {
+            if (segmentMinimums[start] <= maxWidthPx + GEOMETRY_EPSILON_PX) continue
+            if (start > previous + 1 && !overflowPersists(previous, start)) result = start
+            previous = start
+        }
+        return result
+    }
+
+    // Restarting at zero bounds every later right edge because legal entry pens are nonnegative.
+    private fun overflowPersists(start: Int, end: Int): Boolean {
+        measureRow(start, end) { _, _, _, right ->
             if (widthPx(right) <= maxWidthPx + GEOMETRY_EPSILON_PX) return false
         }
         return true

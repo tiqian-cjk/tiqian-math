@@ -12,20 +12,19 @@ internal class ResponsiveOverflowRun(
 
 /**
  * Subtract pen positions from the same unbroken walk, including the glue after the
- * left overflow and excluding the first step of the next one. With forward motion no
- * subset of that gap can remove more advance than the entire gap.
+ * left overflow and excluding the first step of the next one. A signed kern can make
+ * an inner part wider than the entire gap. Track the lowest legal end before each
+ * possible restart, resetting it only when the next unavoidable overflow is reached.
  */
 internal class OverflowGapMeasure(private val start: Int) {
     private var pen = 0f
-    private var lastOverflowPen = 0f
+    private var lowestEnd = 0f
     var widestGap = 0.0
         private set
 
     fun append(index: Int, advance: Float, glue: Float, overflows: Boolean) {
-        if (index >= start && overflows) {
-            if (index > start) widestGap = maxOf(widestGap, pen.toDouble() - lastOverflowPen)
-            lastOverflowPen = advance
-        }
+        if (index > start) widestGap = maxOf(widestGap, pen.toDouble() - lowestEnd)
+        lowestEnd = if (overflows) advance else minOf(lowestEnd, advance)
         pen = advance + glue
     }
 }
@@ -43,7 +42,9 @@ internal fun ResponsiveOverflowRun.cheaperThanSplitting(
     continuationCost: Float = 0f,
 ): Boolean {
     // The unindented first line reaches the end of the run with zero raggedness.
-    // Charge the continuation only to this candidate, in the same order as fillCosts.
+    // Any path must break at 'end': extensions past the final overflow still overflow
+    // and cannot end at a fitting segment. Thus the same continuation cost is paid
+    // exactly once on both sides. Keep it in 'whole' to bound rounding of suffix costs.
     val whole = responsiveOverflowCost(width, viewport) + breakPenalty + continuationCost
     if (!whole.isFinite() || !advance.isFinite() || !penBound.isFinite()) return false
     val weight = RESPONSIVE_OVERFLOW_EXCESS_WEIGHT.toDouble()
@@ -61,7 +62,7 @@ internal fun ResponsiveOverflowRun.cheaperThanSplitting(
     val fixed = RESPONSIVE_UNBREAKABLE_OVERFLOW_PENALTY - weight - lossPerLine
     if (fixed <= widestGap * price) return false
     val splitLowerBound = 2.0 * fixed + (minimumAdvance - widestGap) * price
-    return splitLowerBound > whole + costStep
+    return splitLowerBound + continuationCost > whole + costStep
 }
 
 /** Spacing above a nonnegative single-precision value, including on JS. */
