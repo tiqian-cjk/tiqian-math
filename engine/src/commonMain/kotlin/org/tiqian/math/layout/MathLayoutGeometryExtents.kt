@@ -84,8 +84,39 @@ private fun MeasuredMathRun?.cleanBoxEvidence(): MathTeXCleanBoxEvidence =
 
 private fun MathGlyphPlacement.withOutlineInk(measured: MeasuredMathRun?): MathGlyphPlacement {
     val local = measured?.glyphs?.singleOrNull()?.inkBounds ?: return this
-    val ink = local.translated(x, baselineY)
-    return if (ink == inkBounds) this else copy(inkBounds = ink)
+    val ink = local.positionedAt(x, baselineY, inkBounds)
+    return if (ink === inkBounds) this else copy(inkBounds = ink)
+}
+
+/**
+ * The common single-glyph noad has no rule, host text or nested groups.
+ * As in geometryExtents, the absent rule contributes the origin. Keep the painted
+ * union independent of the vertical outline projection used by TeX's clean box.
+ */
+internal fun MathLayoutPass.singleGlyphBox(width: Float, glyph: MathGlyphPlacement): MathBox {
+    val ink = glyph.inkBounds
+    val painted = ink.withEdges(
+        minOf(ink.left, 0f), minOf(ink.top, 0f), maxOf(ink.right, 0f), maxOf(ink.bottom, 0f),
+    )
+    val measured = outlineMeasurement(glyph)
+    val local = measured?.glyphs?.singleOrNull()?.inkBounds
+    val cleanTop = if (local == null) painted.top else minOf(local.top + glyph.baselineY, 0f)
+    val cleanBottom = if (local == null) painted.bottom else maxOf(local.bottom + glyph.baselineY, 0f)
+    return MathBox(
+        width = width,
+        ascent = (-painted.top).coerceAtLeast(0f),
+        descent = painted.bottom.coerceAtLeast(0f),
+        inkBounds = painted,
+        glyphs = listOf(glyph),
+        rules = emptyList(),
+        range = glyph.sourceRange,
+        texCleanBoxMetrics = MathTeXCleanBoxMetrics(
+            ascent = (-cleanTop).coerceAtLeast(0f),
+            descent = cleanBottom.coerceAtLeast(0f),
+            policy = MathTeXCleanBoxPolicy.GlyphOutlineUnion,
+            evidence = singleEvidence[measured.cleanBoxEvidence().ordinal],
+        ),
+    )
 }
 
 /** A radical retains the completed logical metrics even when its painted outlines change. */

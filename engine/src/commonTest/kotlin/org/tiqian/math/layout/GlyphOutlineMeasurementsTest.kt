@@ -52,6 +52,38 @@ class GlyphOutlineMeasurementsTest {
         assertEquals(3, source.calls.size)
     }
 
+    @Test
+    fun singleGlyphBoundsMatchTheGeneralUnionForEverySideOfTheOrigin() {
+        val pass = MathLayoutPass(CountingFace(), null, MathResourceLimits.Default)
+        val range = SourceRange(3, 5)
+        val bounds = listOf(
+            MathRect(0f, -0f, 0f, -0f),
+            MathRect(-2f, -3f, 1f, 0.25f),
+            MathRect(-5f, 1f, -2f, 4f),
+            MathRect(1f, -3f, 3f, -1f),
+        )
+        for (ink in bounds) {
+            for (dx in listOf(-0f, 0f, 0.125f, -4.25f)) {
+                for (dy in listOf(-0f, 0f, 3.75f, -1.25f)) {
+                    // No MATH face owns this glyph. Both paths must use the reported ink.
+                    val measured = MeasuredMathGlyph(
+                        9u, dx, 4f, ink, baselineOffsetPx = dy, faceId = MathFaceId("external"),
+                    )
+                    val run = MeasuredMathRun(listOf(measured), 4f, 3f, 2f, false)
+                    val placement = measured.place(range, MathStyle.Text, 18f)
+                    assertEquals(ink.translated(dx, dy), placement.inkBounds)
+                    val expected = pass.geometryExtents(4f, listOf(placement), emptyList(), range)
+                    val actual = pass.measuredRunBox(run, range, MathStyle.Text, 18f)
+                    assertEquals(expected, actual)
+                    assertEquals(
+                        expected.texCleanBoxMetrics.ascent.toRawBits(),
+                        actual.texCleanBoxMetrics.ascent.toRawBits(),
+                    )
+                }
+            }
+        }
+    }
+
     private class CountingFace : MathFontFace {
         val calls = mutableListOf<MathFaceId>()
         var beforeMeasure: (() -> Unit)? = null

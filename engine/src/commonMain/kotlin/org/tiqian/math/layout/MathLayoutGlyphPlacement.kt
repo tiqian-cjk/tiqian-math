@@ -19,7 +19,7 @@ internal fun MeasuredMathGlyph.place(
     x = x,
     baselineY = baselineY,
     advance = advance,
-    inkBounds = inkBounds.translated(x, baselineY),
+    inkBounds = inkBounds.positionedAt(x, baselineY),
     fontSizePx = size,
     sourceRange = range,
     style = style,
@@ -37,4 +37,9 @@ internal fun MathLayoutPass.measuredRunBox(
     range: SourceRange,
     style: MathStyle,
     size: Float,
-): MathBox = geometryExtents(run.width, run.glyphs.map { it.place(range, style, size) }, emptyList(), range)
+): MathBox {
+    val glyph = run.glyphs.singleOrNull()
+    if (glyph != null) return singleGlyphBox(run.width, glyph.place(range, style, size))
+    val placements = run.glyphs.map { it.place(range, style, size) }
+    return geometryExtents(run.width, placements, emptyList(), range)
+}

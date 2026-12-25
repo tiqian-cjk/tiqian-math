@@ -46,6 +46,15 @@ internal fun MathBox.translated(
     hostTextRuns = hostTextRuns.mapChanged { it.translated(dx, dy) },
 )
 
+/** Reuse a bound only when all four replay coordinates match, including the sign of zero. */
+internal fun MathRect.withEdges(left: Float, top: Float, right: Float, bottom: Float): MathRect =
+    if (this.left.compareTo(left) == 0 && this.top.compareTo(top) == 0 &&
+        this.right.compareTo(right) == 0 && this.bottom.compareTo(bottom) == 0
+    ) this else MathRect(left, top, right, bottom)
+
+internal fun MathRect.positionedAt(x: Float, baselineY: Float, previous: MathRect = this): MathRect =
+    previous.withEdges(left + x, top + baselineY, right + x, bottom + baselineY)
+
 internal fun MathGlyphPlacement.translated(
     dx: Float,
     dy: Float,
