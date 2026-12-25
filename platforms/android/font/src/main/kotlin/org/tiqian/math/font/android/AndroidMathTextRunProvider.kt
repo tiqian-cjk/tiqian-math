@@ -1,9 +1,6 @@
 package org.tiqian.math.font.android
 
-import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RectF
-import android.text.TextPaint
 import org.tiqian.math.core.*
 import org.tiqian.math.font.MathGlyphBoundsSource
 import org.tiqian.math.font.MathTextRunProvider
@@ -36,17 +33,13 @@ class AndroidMathTextRunProvider private constructor(
         ): AndroidMathTextRunProvider = AndroidMathTextRunProvider(TextReplayFace(faceId, fontBytes, resolvedWeight))
     }
 
-    private data class TextKey(val glyphId: UShort, val sizeBits: Int)
-    private class TextGeometry(val width: Float, val bounds: MathRect, val missingGlyph: Boolean)
-
     private class TextReplayFace(
         override val faceId: MathFaceId,
         bytes: ByteArray,
         override val resolvedWeight: MathFontWeight,
     ) : AndroidReplayFace, AutoCloseable {
-        val measurements = AndroidMeasurementCache<TextKey, TextGeometry>(maximumEntries = 256)
         private val lock = Any()
-        private val typeface = createReplayTypeface(bytes.copyOf())
+        val measurements = AndroidTextMeasurements(createReplayTypeface(bytes.copyOf()))
         private val paths = NativeGlyphPathCache(512)
         private val textByGlyph = LinkedHashMap<UShort, String>()
         private val glyphByText = LinkedHashMap<String, UShort>()
@@ -57,15 +50,7 @@ class AndroidMathTextRunProvider private constructor(
                 check(nextGlyphId <= 0xFFFF) { "Android standalone text replay registry is full" }
                 nextGlyphId++.toUShort().also { textByGlyph[it] = request.text }
             }
-            // The registry gives each distinct UTF-16 string a stable id. This adapter
-            // uses one explicit typeface. Weight requests and origin affect only evidence.
-            val geometry = if (request.text.length <= 128) {
-                measurements.getOrPut(TextKey(glyphId, request.fontSizePx.toRawBits())) {
-                    measure(request.text, request.fontSizePx)
-                }
-            } else {
-                measure(request.text, request.fontSizePx)
-            }
+            val geometry = measurements.geometry(glyphId, request.text, request.fontSizePx)
             val glyph = MeasuredMathGlyph(
                 glyphId = glyphId,
                 x = 0f,
@@ -103,35 +88,13 @@ class AndroidMathTextRunProvider private constructor(
             )
         }
 
-        private fun measure(text: String, fontSizePx: Float): TextGeometry {
-            val paint = paint(fontSizePx)
-            val width = paint.getRunAdvance(text, 0, text.length, 0, text.length, false, text.length)
-            val path = Path()
-            paint.getTextPath(text, 0, text.length, 0f, 0f, path)
-            val bounds = if (path.isEmpty) {
-                MathRect(0f, 0f, 0f, 0f)
-            } else {
-                val rect = RectF()
-                path.computeBounds(rect, true)
-                MathRect(rect.left, rect.top, rect.right, rect.bottom)
-            }
-            return TextGeometry(width, bounds, text.hasMissingGlyph(paint))
-        }
-
         override fun glyphPath(glyphId: UShort, fontSizePx: Float): Path? = synchronized(lock) {
             paths.get(glyphId, fontSizePx)?.let(::Path) ?: run {
                 val text = textByGlyph[glyphId] ?: return@synchronized null
-                val path = Path()
-                paint(fontSizePx).getTextPath(text, 0, text.length, 0f, 0f, path)
+                val path = measurements.replayPath(text, fontSizePx)
                 paths.put(glyphId, fontSizePx, path)
                 Path(path)
             }
-        }
-
-        private fun paint(fontSizePx: Float) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = this@TextReplayFace.typeface
-            textSize = fontSizePx
-            isSubpixelText = true
         }
 
         override fun close() {
@@ -143,14 +106,4 @@ class AndroidMathTextRunProvider private constructor(
             }
         }
     }
-}
-
-private fun String.hasMissingGlyph(paint: TextPaint): Boolean {
-    var offset = 0
-    while (offset < length) {
-        val scalar = Character.codePointAt(this, offset)
-        if (!paint.hasGlyph(String(Character.toChars(scalar)))) return true
-        offset += Character.charCount(scalar)
-    }
-    return false
 }

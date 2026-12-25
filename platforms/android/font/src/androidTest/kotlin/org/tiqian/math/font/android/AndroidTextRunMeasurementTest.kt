@@ -1,11 +1,15 @@
 package org.tiqian.math.font.android
 
+import android.graphics.Paint
+import android.graphics.RectF
+import android.text.TextPaint
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.tiqian.math.core.MathFaceId
 import org.tiqian.math.core.MathFontWeight
+import org.tiqian.math.core.MathRect
 import org.tiqian.math.core.MathTextOrigin
 import org.tiqian.math.core.SourceRange
 import org.tiqian.math.font.MathTextRunProviderResult
@@ -17,6 +21,38 @@ import kotlin.test.assertTrue
 
 @RunWith(AndroidJUnit4::class)
 class AndroidTextRunMeasurementTest {
+    @Test
+    fun coverageAndReplayRemainExactAfterScalarCollisionsAndSizeChanges() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val bytes = context.assets.open(AndroidMathFontFace.LeteAssetPath).use { it.readBytes() }
+        val direct = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = createReplayTypeface(bytes)
+            isSubpixelText = true
+        }
+        textProvider().use { provider ->
+            val face = assertNotNull(provider.replayFace(provider.faceId))
+            // Some scalars share the low byte, others occupy two UTF-16 code units.
+            val scalars = listOf(0x41, 0x141, 0x10FF41, 0x41, 0x1D49C, 0x20, 0x10FFFF, 0x1D49C)
+            for (size in listOf(24f, Float.fromBits(24f.toRawBits() + 1), 12f, 24f)) {
+                direct.textSize = size
+                scalars.forEachIndexed { index, scalar ->
+                    val suffix = String(Character.toChars(scalar))
+                    val value = "$index$suffix"
+                    val run = assertIs<MathTextRunProviderResult.Ready>(
+                        provider.shapeTextAtom(request(value).copy(fontSizePx = size)),
+                    ).run
+                    assertEquals(!direct.hasGlyph(index.toString()) || !direct.hasGlyph(suffix), run.missingGlyph)
+                    val glyph = run.glyphs.single()
+                    val outline = assertNotNull(face.glyphPath(glyph.glyphId, size))
+                    val rect = RectF()
+                    if (!outline.isEmpty) outline.computeBounds(rect, true)
+                    assertEquals(MathRect(rect.left, rect.top, rect.right, rect.bottom), glyph.inkBounds)
+                    outline.reset()
+                }
+            }
+        }
+    }
+
     @Test
     fun shortTextReusesOnlyGeometryAndBindsEveryRequestIndependently() {
         val provider = textProvider()
