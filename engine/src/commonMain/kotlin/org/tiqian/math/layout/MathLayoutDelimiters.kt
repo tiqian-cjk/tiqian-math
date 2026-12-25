@@ -118,8 +118,8 @@ internal fun MathLayoutPass.layoutDelimited(
         middleLayouts.getOrNull(index)?.let(::append)
     }
     append(right)
-    val paintedGeometry = children.placeChildren { glyphs, rules, hosts ->
-        geometryExtents(
+    val box = children.placeChildren { glyphs, rules, hosts ->
+        completedGeometry(
             width = x,
             glyphs = glyphs,
             rules = rules,
@@ -131,23 +131,17 @@ internal fun MathLayoutPass.layoutDelimited(
                 }
             },
             hostTextRuns = hosts,
-        )
-    }
-    val box = paintedGeometry.copy(
-        ascent = completedAscent,
-        descent = completedDescent,
-        texCleanBoxMetrics = MathTeXCleanBoxMetrics(
             ascent = completedAscent,
             descent = completedDescent,
-            policy = MathTeXCleanBoxPolicy.CompletedLayoutBox,
-            evidence = buildSet {
-                addAll(paintedGeometry.texCleanBoxMetrics.evidence)
+        ) { paint ->
+            buildSet {
+                addAll(paint)
                 for (segment in segmentLayouts) addAll(segment.laid.box.texCleanBoxMetrics.evidence)
                 for (delimiter in delimiterBoxes) addAll(delimiter.texCleanBoxMetrics.evidence)
                 add(MathTeXCleanBoxEvidence.CompletedChildBox)
-            },
-        ),
-    )
+            }
+        }
+    }
     decisionLog.record("TeXContentDrivenDelimitedGroup", node.range, capacity = 22) {
         putDetail("atomClass", MathAtomClass.Inner)
         putDetail("sizePolicy", node.sizePolicy)

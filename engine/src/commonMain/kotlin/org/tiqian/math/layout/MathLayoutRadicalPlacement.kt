@@ -61,30 +61,25 @@ internal fun MathLayoutPass.placeRadical(
         groups.addAll(degree.box.constructionPaintGroups)
     }
 
-    val painted = geometryExtents(
+    // The logical and clean extents of the degree need not agree.
+    fun ascent(height: Float) = if (degree == null) bodyAscent else max(bodyAscent, height - degree.baseline)
+    fun descent(depth: Float) = if (degree == null) bodyDescent else max(bodyDescent + 0f, depth + degree.baseline)
+    return completedGeometry(
         width = if (inset == null) bodyWidth else inset + bodyWidth,
         glyphs = glyphs,
         rules = rules,
         range = range,
         constructionPaintGroups = groups,
         hostTextRuns = hosts,
-    )
-    // The logical and clean extents of the degree need not agree.
-    fun ascent(height: Float) = if (degree == null) bodyAscent else max(bodyAscent, height - degree.baseline)
-    fun descent(depth: Float) = if (degree == null) bodyDescent else max(bodyDescent + 0f, depth + degree.baseline)
-    val evidence = buildSet {
-        addAll(painted.texCleanBoxMetrics.evidence)
-        add(MathTeXCleanBoxEvidence.CompletedChildBox)
-        if (degree != null) addAll(degree.box.texCleanBoxMetrics.evidence)
-    }
-    return painted.copy(
         ascent = ascent(degree?.box?.ascent ?: 0f),
         descent = descent(degree?.box?.descent ?: 0f),
-        texCleanBoxMetrics = MathTeXCleanBoxMetrics(
-            ascent = ascent(degree?.box?.texCleanBoxMetrics?.ascent ?: 0f),
-            descent = descent(degree?.box?.texCleanBoxMetrics?.descent ?: 0f),
-            policy = MathTeXCleanBoxPolicy.CompletedLayoutBox,
-            evidence = evidence,
-        ),
-    )
+        cleanAscent = ascent(degree?.box?.texCleanBoxMetrics?.ascent ?: 0f),
+        cleanDescent = descent(degree?.box?.texCleanBoxMetrics?.descent ?: 0f),
+    ) { paint ->
+        buildSet {
+            addAll(paint)
+            add(MathTeXCleanBoxEvidence.CompletedChildBox)
+            if (degree != null) addAll(degree.box.texCleanBoxMetrics.evidence)
+        }
+    }
 }

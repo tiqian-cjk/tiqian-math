@@ -102,6 +102,83 @@ class GlyphOutlineMeasurementsTest {
         }
     }
 
+    @Test
+    fun paintedEvidenceAndCompletedMetricsStayIndependentAcrossAllPaintKinds() {
+        val pass = MathLayoutPass(CountingFace(), null, MathResourceLimits.Default)
+        val range = SourceRange(5, 8)
+        val glyph = MathGlyphPlacement(
+            2u, 0f, 0f, 5f, MathRect(1f, -8f, 4f, -1f), 18f, range, MathStyle.Text,
+            faceId = MathFaceId("external"),
+        )
+        val host = MathHostTextPlacement(
+            MathHostTextRunId("run"), 0f, 0f, 6f, 10f, 2f, MathRect(1f, -10f, 5f, -1f), range,
+            MathFontWeight.Regular,
+        )
+        val rule = MathRulePlacement(2f, -5f, 9f, -2f, range)
+        for (glyphs in listOf(emptyList(), listOf(glyph), listOf(glyph, glyph))) {
+            for (rules in listOf(emptyList(), listOf(rule))) {
+                for (hosts in listOf(emptyList(), listOf(host))) {
+                    val natural = pass.geometryExtents(8f, glyphs, rules, range, hostTextRuns = hosts)
+                    val completed = pass.completedGeometry(
+                        8f, glyphs, rules, range, emptyList(), hosts,
+                        ascent = 3f, descent = 4f, cleanAscent = 2f, cleanDescent = 6f,
+                    ) { it + MathTeXCleanBoxEvidence.CompletedChildBox }
+                    assertEquals(natural.inkBounds, completed.inkBounds)
+                    assertEquals(3f, completed.ascent)
+                    assertEquals(4f, completed.descent)
+                    assertEquals(2f, completed.texCleanBoxMetrics.ascent)
+                    assertEquals(6f, completed.texCleanBoxMetrics.descent)
+                    val expected = buildList {
+                        if (glyphs.isNotEmpty()) add(MathTeXCleanBoxEvidence.GlyphOutline)
+                        if (hosts.isNotEmpty()) add(MathTeXCleanBoxEvidence.HostTextRunMetrics)
+                        if (rules.isNotEmpty()) add(MathTeXCleanBoxEvidence.RuleGeometry)
+                        if (isEmpty()) add(MathTeXCleanBoxEvidence.Empty)
+                        add(MathTeXCleanBoxEvidence.CompletedChildBox)
+                    }
+                    assertEquals(expected, completed.texCleanBoxMetrics.evidence.toList())
+                    val noChildren = pass.geometryExtentsPreservingLogicalChildren(
+                        8f, glyphs, rules, range, emptyList(), hostTextRuns = hosts,
+                    )
+                    assertEquals(0f, noChildren.ascent)
+                    assertEquals(0f, noChildren.descent)
+                    assertEquals(natural.texCleanBoxMetrics.ascent, noChildren.texCleanBoxMetrics.ascent)
+                    assertEquals(natural.texCleanBoxMetrics.descent, noChildren.texCleanBoxMetrics.descent)
+                    assertEquals(expected, noChildren.texCleanBoxMetrics.evidence.toList())
+                }
+            }
+        }
+    }
+
+    @Test
+    fun completedInkOnlyDoesNotRequestFontOrGlyphMeasurements() {
+        val face = CountingFace()
+        val pass = MathLayoutPass(face, null, MathResourceLimits.Default)
+        val ink = MathRect(-1f, -6f, 7f, 2f)
+        val glyph = MathGlyphPlacement(9u, 0f, 0f, 8f, ink, 18f, SourceRange.Empty, MathStyle.Text)
+        val box = pass.completedGeometry(
+            8f, listOf(glyph), emptyList(), SourceRange.Empty, emptyList(), emptyList(),
+            ascent = 4f, descent = 1f, outlines = OutlineUse.None,
+        ) { setOf(MathTeXCleanBoxEvidence.CompletedChildBox) }
+        assertEquals(ink, box.inkBounds)
+        assertEquals(4f, box.texCleanBoxMetrics.ascent)
+        assertEquals(emptyList(), face.calls)
+    }
+
+    @Test
+    fun identicalCharacterOutlineIsReusedButAnUnpaintedOriginIsExcluded() {
+        val pass = MathLayoutPass(CountingFace(), null, MathResourceLimits.Default)
+        val glyph = MathGlyphPlacement(
+            9u, 0f, 0f, 8f, MathRect(-1f, -6f, 7f, 2f), 18f, SourceRange.Empty, MathStyle.Text,
+            faceId = MathFaceId("external"),
+        )
+        val original = pass.singleGlyphBox(8f, glyph)
+        assertSame(original, pass.characterOutlineBox(original))
+        val inset = glyph.copy(inkBounds = MathRect(1f, -6f, 7f, -2f))
+        val padded = pass.singleGlyphBox(8f, inset)
+        assertEquals(MathRect(0f, -6f, 7f, 0f), padded.inkBounds)
+        assertEquals(inset.inkBounds, pass.characterOutlineBox(padded).inkBounds)
+    }
+
     private class CountingFace : MathFontFace {
         val calls = mutableListOf<MathFaceId>()
         var beforeMeasure: (() -> Unit)? = null

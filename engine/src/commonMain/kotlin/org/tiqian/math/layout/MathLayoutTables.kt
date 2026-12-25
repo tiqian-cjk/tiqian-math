@@ -526,20 +526,19 @@ private fun MathLayoutPass.wrapTableDelimiters(
     }
     // Every child is already complete. Fences share the table baseline, so the
     // logical and clean heights are independent maxima over the same children.
-    val metrics = MathTeXCleanBoxMetrics(
-        ascent = boxes.maxOf { it.texCleanBoxMetrics.ascent },
-        descent = boxes.maxOf { it.texCleanBoxMetrics.descent },
-        policy = MathTeXCleanBoxPolicy.CompletedLayoutBox,
-        evidence = buildSet {
-            for (box in boxes) addAll(box.texCleanBoxMetrics.evidence)
-            add(MathTeXCleanBoxEvidence.CompletedChildBox)
-        },
-    )
-    val painted = children.placeChildren { glyphs, rules, hosts ->
-        geometryExtents(
+    return children.placeChildren { glyphs, rules, hosts ->
+        completedGeometry(
             x, glyphs, rules, node.range, boxes.flatMap { it.constructionPaintGroups }, hosts,
-            completedMetrics = metrics,
-        )
+            ascent = boxes.maxOf { it.ascent },
+            descent = boxes.maxOf { it.descent },
+            cleanAscent = boxes.maxOf { it.texCleanBoxMetrics.ascent },
+            cleanDescent = boxes.maxOf { it.texCleanBoxMetrics.descent },
+            outlines = OutlineUse.None,
+        ) {
+            buildSet {
+                for (box in boxes) addAll(box.texCleanBoxMetrics.evidence)
+                add(MathTeXCleanBoxEvidence.CompletedChildBox)
+            }
+        }
     }
-    return painted.copy(ascent = boxes.maxOf { it.ascent }, descent = boxes.maxOf { it.descent })
 }

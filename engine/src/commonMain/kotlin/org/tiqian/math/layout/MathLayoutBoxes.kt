@@ -168,28 +168,20 @@ internal fun MathLayoutPass.layoutNegation(
     val overlayBaselineY = -measuredOverlay.inkBounds.bottom
     val positionedOverlay = measuredOverlay.place(node.commandRange, style, size, overlayX, overlayBaselineY)
     val glyphs = laidBase.box.glyphs + positionedOverlay
-    val geometry = geometryExtents(
+    val overlayAscent = (-positionedOverlay.inkBounds.top).coerceAtLeast(0f)
+    val overlayDescent = positionedOverlay.inkBounds.bottom.coerceAtLeast(0f)
+    val box = completedGeometry(
         width = laidBase.box.width,
         glyphs = glyphs,
         rules = laidBase.box.rules,
         range = node.range,
         constructionPaintGroups = laidBase.box.constructionPaintGroups,
         hostTextRuns = laidBase.box.hostTextRuns,
-    )
-    val overlayAscent = (-positionedOverlay.inkBounds.top).coerceAtLeast(0f)
-    val overlayDescent = positionedOverlay.inkBounds.bottom.coerceAtLeast(0f)
-    val box = geometry.copy(
-        width = laidBase.box.width,
         ascent = max(laidBase.box.ascent, overlayAscent),
         descent = max(laidBase.box.descent, overlayDescent),
-        texCleanBoxMetrics = MathTeXCleanBoxMetrics(
-            ascent = max(laidBase.box.texCleanBoxMetrics.ascent, overlayAscent),
-            descent = max(laidBase.box.texCleanBoxMetrics.descent, overlayDescent),
-            policy = MathTeXCleanBoxPolicy.CompletedLayoutBox,
-            evidence = geometry.texCleanBoxMetrics.evidence +
-                laidBase.box.texCleanBoxMetrics.evidence + MathTeXCleanBoxEvidence.CompletedChildBox,
-        ),
-    )
+        cleanAscent = max(laidBase.box.texCleanBoxMetrics.ascent, overlayAscent),
+        cleanDescent = max(laidBase.box.texCleanBoxMetrics.descent, overlayDescent),
+    ) { paint -> paint.withCompletedChild(laidBase.box) }
     val resultAtomClass = if (node.interveningSpaces.isEmpty()) {
         // unicode-math's overlay fallback is a math accent box. XeTeX therefore completes it as
         // an ordinary atom; precomposed negated relations above retain their relation class.
@@ -293,30 +285,29 @@ internal fun MathLayoutPass.layoutCancel(
         paintRole = MathRulePaintRole.Cancellation,
         lineSegment = line,
     )
-    val painted = geometryExtents(
+    val strokeTop = minOf(geometry.startY, geometry.endY) - cancelLineThicknessPx / 2f
+    val strokeBottom = maxOf(geometry.startY, geometry.endY) + cancelLineThicknessPx / 2f
+    val ascent = max(content.ascent, -strokeTop)
+    val descent = max(content.descent, strokeBottom)
+    val box = completedGeometry(
         width = content.width,
         glyphs = content.glyphs,
         rules = content.rules + stroke,
         range = node.range,
         constructionPaintGroups = content.constructionPaintGroups,
         hostTextRuns = content.hostTextRuns,
-    )
-    val strokeTop = minOf(geometry.startY, geometry.endY) - cancelLineThicknessPx / 2f
-    val strokeBottom = maxOf(geometry.startY, geometry.endY) + cancelLineThicknessPx / 2f
-    val ascent = max(content.ascent, -strokeTop)
-    val descent = max(content.descent, strokeBottom)
-    val box = painted.copy(
-        width = content.width,
         ascent = ascent,
         descent = descent,
-        texCleanBoxMetrics = MathTeXCleanBoxMetrics(
-            ascent = max(clean.ascent, -strokeTop),
-            descent = max(clean.descent, strokeBottom),
-            policy = MathTeXCleanBoxPolicy.CompletedLayoutBox,
-            evidence = clean.evidence + MathTeXCleanBoxEvidence.RuleGeometry +
-                MathTeXCleanBoxEvidence.CompletedChildBox,
-        ),
-    )
+        cleanAscent = max(clean.ascent, -strokeTop),
+        cleanDescent = max(clean.descent, strokeBottom),
+        outlines = OutlineUse.None,
+    ) {
+        buildSet {
+            addAll(clean.evidence)
+            add(MathTeXCleanBoxEvidence.RuleGeometry)
+            add(MathTeXCleanBoxEvidence.CompletedChildBox)
+        }
+    }
     decision(
         "LatexCancelStroke",
         node.range,
@@ -603,29 +594,26 @@ private class BoxFrame(private val content: MathBox, private val inset: Float) {
     }
 
     fun complete(pass: MathLayoutPass, range: SourceRange, rules: List<MathRulePlacement>): MathBox {
-        val painted = pass.geometryExtents(
+        val clean = content.texCleanBoxMetrics
+        return pass.completedGeometry(
             width,
             content.glyphs.mapChanged { it.translated(inset, 0f) },
             rules,
             range,
             content.constructionPaintGroups,
             content.hostTextRuns.mapChanged { it.translated(inset, 0f) },
-        )
-        val clean = content.texCleanBoxMetrics
-        return painted.copy(
             ascent = ascent,
             descent = descent,
-            texCleanBoxMetrics = MathTeXCleanBoxMetrics(
-                ascent = clean.ascent + inset,
-                descent = clean.descent + inset,
-                policy = MathTeXCleanBoxPolicy.CompletedLayoutBox,
-                evidence = buildSet {
-                    addAll(clean.evidence)
-                    add(MathTeXCleanBoxEvidence.CompletedChildBox)
-                    if (rules.size > content.rules.size) add(MathTeXCleanBoxEvidence.RuleGeometry)
-                },
-            ),
-        )
+            cleanAscent = clean.ascent + inset,
+            cleanDescent = clean.descent + inset,
+            outlines = OutlineUse.None,
+        ) {
+            buildSet {
+                addAll(clean.evidence)
+                add(MathTeXCleanBoxEvidence.CompletedChildBox)
+                if (rules.size > content.rules.size) add(MathTeXCleanBoxEvidence.RuleGeometry)
+            }
+        }
     }
 }
 
