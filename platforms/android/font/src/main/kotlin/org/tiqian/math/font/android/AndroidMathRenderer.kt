@@ -85,11 +85,11 @@ private class BoxPainter(
             val replayFace = checkNotNull(faces.replayFace(glyph.faceId)) {
                 "No Android replay face ${glyph.faceId}"
             }
-            val path = if (replayFace is AndroidMathFontFace) {
-                val target = destination ?: Path().also { destination = it }
-                replayFace.copyGlyphPath(glyph.glyphId, glyph.fontSizePx, target)
-            } else {
-                replayFace.glyphPath(glyph.glyphId, glyph.fontSizePx)
+            val target = destination
+            val path = when {
+                replayFace !is AndroidMathFontFace -> replayFace.glyphPath(glyph.glyphId, glyph.fontSizePx)
+                target == null -> replayFace.glyphPath(glyph.glyphId, glyph.fontSizePx)?.also { destination = it }
+                else -> replayFace.copyGlyphPath(glyph.glyphId, glyph.fontSizePx, target)
             } ?: error("Glyph ${glyph.glyphId} passed Android preflight without a replayable path")
             path.offset(originX + glyph.x, baselineFromTop + glyph.baselineY)
             paint.color = resolvedMathPaintArgb(glyph.paintColor, color)
