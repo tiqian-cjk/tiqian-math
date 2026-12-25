@@ -2,14 +2,18 @@ package org.tiqian.math.layout
 
 import org.tiqian.math.core.*
 import org.tiqian.math.font.opentype.MathConstructionKind
+import org.tiqian.math.font.opentype.MathDeviceAdjustment
 import org.tiqian.math.font.opentype.MathGlyphComponent
 import org.tiqian.math.font.opentype.MathHorizontalConstructionRequest
 import org.tiqian.math.font.opentype.MathVerticalConstruction
 import org.tiqian.math.font.opentype.OpenTypeMathException
 import kotlin.math.max
-import org.tiqian.math.layout.MathLayoutPass.AccentAttachmentEvidence
-import org.tiqian.math.layout.MathLayoutPass.LaidNode
-import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
+
+internal data class AccentAttachmentEvidence(
+    val valuePx: Float,
+    val policy: String,
+    val ignoredDeviceAdjustment: MathDeviceAdjustment? = null,
+)
 
 internal fun MathLayoutPass.resolveTopAccentAttachment(
     faceId: MathFaceId,
@@ -55,7 +59,7 @@ internal fun MathLayoutPass.layoutAccent(
     val base = layoutNode(node.base, nucleusStyle, alphabetOverride)
         .withNativeOutlineBoxForSideScriptPlacement()
     val size = fontSize(style)
-    val accentText = scalarString(node.identity.scalar)
+    val accentText = unicodeScalarString(node.identity.scalar)
     val normal = glyphSource.shapeConstructionBase(accentText, size, node.commandRange)
     val normalGlyph = normal.glyphs.singleOrNull()
     if (normal.missingGlyph || normalGlyph == null) {
@@ -157,21 +161,10 @@ internal fun MathLayoutPass.layoutAccent(
             node.commandRange,
         ).glyphs.single()
         val componentX = constructionMathFont.scaleDesignUnits(component.offset, size)
-        MathGlyphPlacement(
-            glyphId = component.glyphId,
-            x = componentX,
-            baselineY = 0f,
-            advance = measured.advance,
-            inkBounds = measured.inkBounds.translated(componentX, 0f),
-            fontSizePx = size,
-            sourceRange = node.commandRange,
-            style = style,
+        measured.place(
+            node.commandRange, style, size, componentX, 0f,
             constructionGroupId = groupId,
-            faceId = measured.faceId,
-            fontClass = measured.fontClass,
-            requestedWeight = measured.requestedWeight,
-            resolvedWeight = measured.resolvedWeight,
-            fallbackReason = measured.fallbackReason,
+            glyphId = component.glyphId,
         )
     }
     val achievedWidth = constructionMathFont.scaleDesignUnits(selected.advanceMeasurement, size)
@@ -228,29 +221,20 @@ internal fun MathLayoutPass.layoutAccent(
         }
     }
     val glyphs = base.box.glyphs + positionedAccent
-    val inkGeometry = geometryExtents(
+    val accentTop = positionedAccent.minOfOrNull { it.inkBounds.top } ?: 0f
+    val accentBottom = positionedAccent.maxOfOrNull { it.inkBounds.bottom } ?: 0f
+    val box = completedGeometry(
         width = base.box.width,
         glyphs = glyphs,
         rules = base.box.rules,
         range = node.range,
         constructionPaintGroups = groups,
         hostTextRuns = base.box.hostTextRuns,
-    )
-    val accentTop = positionedAccent.minOfOrNull { it.inkBounds.top } ?: 0f
-    val accentBottom = positionedAccent.maxOfOrNull { it.inkBounds.bottom } ?: 0f
-    val cleanAscent = if (isBottom) base.box.texCleanBoxMetrics.ascent else max(baseCleanAscent, -accentTop)
-    val cleanDescent = if (isBottom) max(baseCleanDescent, accentBottom) else baseCleanDescent
-    val box = inkGeometry.copy(
         ascent = if (isBottom) base.box.ascent else max(base.box.ascent, -accentTop),
         descent = if (isBottom) max(base.box.descent, accentBottom) else base.box.descent,
-        texCleanBoxMetrics = MathTeXCleanBoxMetrics(
-            ascent = cleanAscent,
-            descent = cleanDescent,
-            policy = MathTeXCleanBoxPolicy.CompletedLayoutBox,
-            evidence = inkGeometry.texCleanBoxMetrics.evidence +
-                base.box.texCleanBoxMetrics.evidence + MathTeXCleanBoxEvidence.CompletedChildBox,
-        ),
-    )
+        cleanAscent = if (isBottom) base.box.texCleanBoxMetrics.ascent else max(baseCleanAscent, -accentTop),
+        cleanDescent = if (isBottom) max(baseCleanDescent, accentBottom) else baseCleanDescent,
+    ) { paint -> paint.withCompletedChild(base.box) }
     decision(
         "OpenTypeMathAccent",
         node.range,
@@ -324,29 +308,19 @@ internal fun MathLayoutPass.layoutRuleDecoration(
         val top = base.box.inkBounds.bottom + gap
         MathRulePlacement(0f, top, base.box.width, top + thickness, node.commandRange)
     }
-    val geometry = geometryExtents(
+    val clean = base.box.texCleanBoxMetrics
+    val box = completedGeometry(
         base.box.width,
         base.box.glyphs,
         base.box.rules + rule,
         node.range,
         base.box.constructionPaintGroups,
         base.box.hostTextRuns,
-    )
-    val logicalAscent = if (isOver) max(base.box.ascent, -rule.top + extra) else base.box.ascent
-    val logicalDescent = if (isOver) base.box.descent else max(base.box.descent, rule.bottom + extra)
-    val cleanAscent = if (isOver) max(base.box.texCleanBoxMetrics.ascent, -rule.top + extra) else base.box.texCleanBoxMetrics.ascent
-    val cleanDescent = if (isOver) base.box.texCleanBoxMetrics.descent else max(base.box.texCleanBoxMetrics.descent, rule.bottom + extra)
-    val box = geometry.copy(
-        ascent = logicalAscent,
-        descent = logicalDescent,
-        texCleanBoxMetrics = MathTeXCleanBoxMetrics(
-            cleanAscent,
-            cleanDescent,
-            MathTeXCleanBoxPolicy.CompletedLayoutBox,
-            geometry.texCleanBoxMetrics.evidence + base.box.texCleanBoxMetrics.evidence +
-                MathTeXCleanBoxEvidence.CompletedChildBox + MathTeXCleanBoxEvidence.RuleGeometry,
-        ),
-    )
+        ascent = if (isOver) max(base.box.ascent, -rule.top + extra) else base.box.ascent,
+        descent = if (isOver) base.box.descent else max(base.box.descent, rule.bottom + extra),
+        cleanAscent = if (isOver) max(clean.ascent, -rule.top + extra) else clean.ascent,
+        cleanDescent = if (isOver) clean.descent else max(clean.descent, rule.bottom + extra),
+    ) { paint -> paint.withCompletedChild(base.box) }
     decision(
         "OpenTypeMathRuleDecoration",
         node.range,

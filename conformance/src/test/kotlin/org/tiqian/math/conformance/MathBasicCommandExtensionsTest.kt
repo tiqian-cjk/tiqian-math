@@ -5,6 +5,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.tiqian.math.core.*
+import org.tiqian.math.font.MathHostTextBox
+import org.tiqian.math.font.MathTextRunProvider
+import org.tiqian.math.font.MathTextRunProviderResult
 import org.tiqian.math.layout.MathLayoutEngine
 import org.tiqian.math.layout.MathLayoutOptions
 
@@ -63,6 +66,40 @@ class MathBasicCommandExtensionsTest {
             "fontdimen10-scriptfont-symbols/StackGapMin",
             table.details["substackRowGapParameter"],
         )
+    }
+
+    @Test
+    fun sideScriptsKeepModuloTextRulesAndRadicalOwnershipTogether() = withFaces { oracle, face ->
+        val provider = MathTextRunProvider { request ->
+            MathTextRunProviderResult.ReadyBox(
+                MathHostTextBox(
+                    runId = MathHostTextRunId(request.text),
+                    width = 8f, ascent = 6f, descent = 2f,
+                    inkBounds = MathRect(0f, -6f, 8f, 2f),
+                ),
+            )
+        }
+        val source = """x^{\pmod{\text{U}\rule{1em}{1em}}}_{\text{L}\sqrt[3]{b}}"""
+        val result = MathLayoutEngine(face, textRunProvider = provider).layout(source, options())
+        assertTrue(result.diagnostics.isEmpty(), "${oracle.label} ${result.diagnostics}")
+        val placement = result.decisions.single { it.name == "OpenTypeMathScriptPlacement" }.details
+        val box = result.box
+        assertEquals(listOf("U", "L"), box.hostTextRuns.map { it.runId.value })
+        val (upper, lower) = box.hostTextRuns
+        assertEquals(-placement.getValue("superscriptShiftPx").toFloat(), upper.baselineY)
+        assertEquals(placement.getValue("subscriptShiftPx").toFloat(), lower.baselineY)
+        assertEquals(placement.getValue("subscriptXPx").toFloat(), lower.x)
+
+        val start = source.indexOf("\\pmod")
+        val commandRange = SourceRange(start, start + "\\pmod".length)
+        val modulo = box.glyphs.filter { it.sourceRange == commandRange }
+        val rule = box.rules.first()
+        assertEquals(upper.baselineY, rule.bottom)
+        assertTrue(modulo.first().x < upper.x && upper.x < rule.left && rule.left < modulo.last().x)
+        val radical = box.constructionPaintGroups.single()
+        assertEquals(MathConstructionPaintKind.Radical, radical.kind)
+        assertEquals(listOf(null, radical.id), box.rules.map { it.constructionGroupId })
+        assertTrue(box.glyphs.any { it.constructionGroupId == radical.id })
     }
 
     @Test

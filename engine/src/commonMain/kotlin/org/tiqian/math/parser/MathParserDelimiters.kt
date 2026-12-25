@@ -4,7 +4,6 @@ import org.tiqian.math.core.*
 import org.tiqian.math.parser.ParserState.Companion.commandDelimiters
 import org.tiqian.math.parser.ParserState.Companion.controlSymbolDelimiters
 import org.tiqian.math.parser.ParserState.Companion.delimiterBoundaryCommands
-import org.tiqian.math.parser.ParserState.Companion.delimiterMissingKinds
 import org.tiqian.math.parser.ParserState.Companion.literalDelimiters
 import org.tiqian.math.parser.ParserState.FixedDelimiterCommand
 
@@ -67,15 +66,16 @@ internal fun ParserState.parseStrayDelimiterCommand(command: MathToken, side: Ma
     return MathErrorNode(sourceSlice(delimiter.range), delimiter.range)
 }
 
+private fun MathToken.isDelimiterBoundary(): Boolean =
+    isArgumentBoundary() || (kind == MathTokenKind.ControlWord && text in delimiterBoundaryCommands)
+
 internal fun ParserState.parseFixedDelimiter(
     command: MathToken,
     fixed: FixedDelimiterCommand,
 ): MathFixedDelimiter {
     skipIgnored()
     val token = peek()
-    if (token.kind in delimiterMissingKinds ||
-        (token.kind == MathTokenKind.ControlWord && token.text in delimiterBoundaryCommands)
-    ) {
+    if (token.isDelimiterBoundary()) {
         diagnostics += MathDiagnostic(
             DiagnosticCode.MissingDelimiterAfterFixedSizeCommand,
             "Command \\${command.text} must be followed by a delimiter token",
@@ -94,28 +94,12 @@ internal fun ParserState.parseFixedDelimiter(
         )
     }
 
-    advance()
-    val identity = delimiterIdentity(token)
-    val totalRange = command.range.cover(token.range)
-    if (identity == null) {
-        diagnostics += MathDiagnostic(
-            DiagnosticCode.UnsupportedDelimiter,
-            "${sourceSlice(token.range)} is not a supported delimiter after \\${command.text}",
-            token.range,
-        )
-    }
+    val delimiter = readDelimiter(command, fixed.role.asDelimiterSide())
     return MathFixedDelimiter(
-        delimiter = MathDelimiterSpec(
-            sourceText = sourceSlice(token.range),
-            identity = identity,
-            side = fixed.role.asDelimiterSide(),
-            commandRange = command.range,
-            delimiterRange = token.range,
-            range = totalRange,
-        ),
+        delimiter = delimiter,
         size = fixed.size,
         role = fixed.role,
-        range = totalRange,
+        range = delimiter.range,
     )
 }
 
@@ -126,9 +110,7 @@ private fun ParserState.parseDelimiterSpec(
 ): MathDelimiterSpec {
     skipIgnored()
     val token = peek()
-    if (token.kind in delimiterMissingKinds ||
-        (token.kind == MathTokenKind.ControlWord && token.text in delimiterBoundaryCommands)
-    ) {
+    if (token.isDelimiterBoundary()) {
         diagnostics += MathDiagnostic(
             when (side) {
                 MathDelimiterSide.Left -> DiagnosticCode.MissingDelimiterAfterLeft
@@ -142,23 +124,27 @@ private fun ParserState.parseDelimiterSpec(
         return syntheticInvisibleDelimiter(side, insertion, command.range)
     }
 
-    advance()
+    return readDelimiter(command, side)
+}
+
+private fun ParserState.readDelimiter(command: MathToken, side: MathDelimiterSide): MathDelimiterSpec {
+    val token = advance()
     val identity = delimiterIdentity(token)
-    val totalRange = command.range.cover(token.range)
+    val spelling = sourceSlice(token.range)
     if (identity == null) {
         diagnostics += MathDiagnostic(
             DiagnosticCode.UnsupportedDelimiter,
-            "${sourceSlice(token.range)} is not a supported delimiter after \\${command.text}",
+            diagnosticMessage("", spelling, " is not a supported delimiter after \\${command.text}"),
             token.range,
         )
     }
     return MathDelimiterSpec(
-        sourceText = sourceSlice(token.range),
+        sourceText = spelling,
         identity = identity,
         side = side,
         commandRange = command.range,
         delimiterRange = token.range,
-        range = totalRange,
+        range = command.range.cover(token.range),
     )
 }
 

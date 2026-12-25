@@ -20,21 +20,30 @@ import org.tiqian.math.font.MathHostTextBoxReplayCatalog
 import org.tiqian.math.font.MathTextRunProvider
 import org.tiqian.math.font.MathTextRunProviderResult
 import org.tiqian.math.font.MathTextRunRequest
+import org.tiqian.math.layout.MathFormulaCapabilityEngine
+import org.tiqian.math.layout.MathFormulaCapabilityResult
+import org.tiqian.math.layout.MathLayoutOptions
 import org.tiqian.math.layout.MathPositionedBox
 
 /** Compose-owned replay catalog for opaque host text boxes. */
-internal interface ComposeMathTextReplayCatalog : MathHostTextBoxReplayCatalog {
+internal fun interface ComposeMathTextReplayCatalog : MathHostTextBoxReplayCatalog {
     fun textLayout(runId: MathHostTextRunId): TextLayoutResult?
 
     override fun canReplayHostTextBox(runId: MathHostTextRunId): Boolean = textLayout(runId) != null
 }
 
+/** A host provider may own native replay faces. Built-in Compose text only needs its layouts. */
+internal class FormulaTextReplay(
+    val provider: MathTextRunProvider?,
+    val catalog: ComposeMathTextReplayCatalog? = provider as? ComposeMathTextReplayCatalog,
+)
+
 internal fun Canvas.drawComposeMathTextRuns(
-    provider: MathTextRunProvider?,
+    replay: FormulaTextReplay,
     boxes: List<MathPositionedBox>,
     formulaColor: Color,
 ) {
-    val catalog = provider as? ComposeMathTextReplayCatalog ?: return
+    val catalog = replay.catalog ?: return
     val formulaArgb = formulaColor.toArgb()
     boxes.forEach { positioned ->
         positioned.box.hostTextRuns.forEach { run ->
@@ -60,33 +69,69 @@ internal fun Canvas.drawComposeMathTextRuns(
 internal fun rememberComposeMathTextRunProvider(
     hostStyle: TextStyle,
     density: Density,
-): MathTextRunProvider {
+): ComposeMathTextRunProvider {
     val textMeasurer = rememberTextMeasurer(cacheSize = 64)
-    return remember(textMeasurer, hostStyle, density) {
-        ComposeMathTextRunProvider(textMeasurer, hostStyle, density)
+    // The host owns solid color and line height. Size and weight arrive in each
+    // MathTextRunRequest. Use the same color copy as measurement: when the source
+    // color is already unspecified Compose preserves its brush and alpha.
+    val measurementStyle = remember(hostStyle) {
+        hostStyle.copy(
+            color = Color.Unspecified,
+            fontSize = TextUnit.Unspecified,
+            fontWeight = null,
+            lineHeight = TextUnit.Unspecified,
+        )
+    }
+    return remember(textMeasurer, measurementStyle, density) {
+        ComposeMathTextRunProvider(textMeasurer, measurementStyle, density)
     }
 }
 
-private class ComposeMathTextRunProvider(
+internal class ComposeMathTextRunProvider(
     private val textMeasurer: androidx.compose.ui.text.TextMeasurer,
-    private val hostStyle: TextStyle,
+    private val measurementStyle: TextStyle,
     private val density: Density,
-) : MathTextRunProvider, ComposeMathTextReplayCatalog {
+) : MathTextRunProvider, MathHostTextBoxReplayCatalog {
     private val entries = LinkedHashMap<MathTextRunRequest, Entry>()
-    private val layouts = mutableMapOf<MathHostTextRunId, TextLayoutResult>()
+    private var recording: Recording? = null
     private var nextId = 0L
 
+    /** Keep measurement reuse bounded independently of the lifetime of a returned formula. */
+    fun evaluate(
+        prepared: MathFormulaCapabilityEngine.Prepared,
+        options: MathLayoutOptions,
+    ): FormulaEvaluation {
+        check(recording == null) { "Compose text evaluation is already in progress" }
+        val current = Recording()
+        recording = current
+        try {
+            val result = prepared.evaluate(options)
+            val catalog = if (result is MathFormulaCapabilityResult.Ready) current.snapshot() else null
+            return FormulaEvaluation(result, FormulaTextReplay(provider = null, catalog = catalog))
+        } finally {
+            recording = null
+        }
+    }
+
     override fun shapeTextAtom(request: MathTextRunRequest): MathTextRunProviderResult {
-        entries[request]?.let { return MathTextRunProviderResult.ReadyBox(it.box) }
+        val current = checkNotNull(recording)
+        val entry = entries.getOrPut(request) { measure(request) }
+        if (entries.size > MaximumEntries) entries.remove(entries.keys.first())
+        current.measured[entry.box.runId] = entry.layout
+        return MathTextRunProviderResult.ReadyBox(entry.box)
+    }
+
+    override fun canReplayHostTextBox(runId: MathHostTextRunId): Boolean =
+        recording?.retain(runId) == true
+
+    private fun measure(request: MathTextRunRequest): Entry {
         val requestedWeight = when (request.requestedWeight) {
             MathFontWeight.Regular -> FontWeight.Normal
             MathFontWeight.Bold -> FontWeight.Bold
         }
-        val measuredStyle = hostStyle.copy(
-            color = Color.Unspecified,
+        val measuredStyle = measurementStyle.copy(
             fontSize = with(density) { request.fontSizePx.toSp() },
             fontWeight = requestedWeight,
-            lineHeight = TextUnit.Unspecified,
         )
         val layout = textMeasurer.measure(
             text = request.text,
@@ -106,21 +151,21 @@ private class ComposeMathTextRunProvider(
             descent = descent,
             inkBounds = MathRect(0f, -ascent, width, descent),
         )
-        val entry = Entry(box, layout)
-        entries[request] = entry
-        layouts[runId] = layout
-        trimCache()
-        return MathTextRunProviderResult.ReadyBox(box)
+        return Entry(box, layout)
     }
 
-    override fun textLayout(runId: MathHostTextRunId): TextLayoutResult? = layouts[runId]
+    // Layout can probe more runs than it paints. Preflight identifies the final placements.
+    private class Recording {
+        val measured = mutableMapOf<MathHostTextRunId, TextLayoutResult>()
+        private val retained = mutableMapOf<MathHostTextRunId, TextLayoutResult>()
 
-    private fun trimCache() {
-        while (entries.size > MaximumEntries) {
-            val eldest = entries.entries.first()
-            entries.remove(eldest.key)
-            layouts.remove(eldest.value.box.runId)
+        fun retain(runId: MathHostTextRunId): Boolean {
+            retained[runId] = measured[runId] ?: return false
+            return true
         }
+
+        fun snapshot(): ComposeMathTextReplayCatalog? =
+            if (retained.isEmpty()) null else ComposeMathTextReplayCatalog(retained::get)
     }
 
     private data class Entry(

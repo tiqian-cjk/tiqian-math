@@ -18,8 +18,30 @@ import org.tiqian.math.core.MathStyle
 import org.tiqian.math.core.SourceRange
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class MathResourceLimitsBreakTest {
+    @Test
+    fun preflightSkipsCountingWhenAllEdgesFitAndReportsExactCountsOtherwise() {
+        val unvisited = object : AbstractList<MathInlineFragment>() {
+            override val size = 101
+            override fun get(index: Int): MathInlineFragment = error("unnecessary fragment scan")
+        }
+        for (policy in MathLineBreakPolicy.entries) {
+            assertNull(breakpointLimitDiagnostic(unvisited, policy, limit = 100))
+        }
+        val items = List(101) { fragment(it, MathAtomClass.Binary, breakAfter = true) }
+        val layout = layoutResult(items, MathResourceLimits.Default.copy(maximumBreakpointCount = 2))
+        val broken = listOf(layout.breakIntoLines(50f), layout.breakResponsiveDisplayLines(50f))
+        for (result in broken) {
+            val diagnostic = result.diagnostics.single()
+            assertEquals(DiagnosticCode.BreakpointCountLimitExceeded, diagnostic.code)
+            assertTrue(diagnostic.message.contains("breakpointCount=100"), diagnostic.message)
+            assertEquals(SourceRange(0, 101), diagnostic.range)
+        }
+    }
+
     @Test
     fun breakpointCountingUsesLeadingDisplayOperatorsAndCoalescesBoundaries() {
         val leading = listOf(fragment(0, MathAtomClass.Relation, true), fragment(1, MathAtomClass.Ordinary))
@@ -79,7 +101,7 @@ class MathResourceLimitsBreakTest {
     }
 
     @Test
-    fun rejectsBeforeResponsiveRangeMatricesWhenBreakpointLimitIsExceeded() {
+    fun rejectsBeforeResponsiveLineSelectionWhenBreakpointLimitIsExceeded() {
         val fragments = listOf(
             fragment(0, MathAtomClass.Ordinary),
             fragment(1, MathAtomClass.Binary),

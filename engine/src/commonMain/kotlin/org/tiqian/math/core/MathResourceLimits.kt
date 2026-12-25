@@ -95,14 +95,20 @@ internal fun inspectMathAstResources(
     root: MathNode,
     limits: MathResourceLimits,
 ): MathDiagnostic? {
-    data class PendingNode(val node: MathNode, val depth: Int)
-
-    val pending = mutableListOf(PendingNode(root, 1))
+    // Count a parent's children in source order, then inspect their descendants in
+    // reverse order. One null marker restores the parent depth after the whole batch.
+    val pending = ArrayList<MathNode?>()
+    pending.add(root)
+    var depth = 1
     var nodeCount = 1
     while (pending.isNotEmpty()) {
-        val (node, depth) = pending.removeAt(pending.lastIndex)
+        val node = pending.removeAt(pending.lastIndex)
+        if (node == null) {
+            depth--
+            continue
+        }
+        val childDepth = depth + 1
         node.forEachChild { child ->
-            val childDepth = depth + 1
             if (childDepth > limits.maximumRecursionDepth) {
                 return mathResourceLimitDiagnostic(
                     code = DiagnosticCode.RecursionDepthLimitExceeded,
@@ -122,7 +128,15 @@ internal fun inspectMathAstResources(
                     range = child.range,
                 )
             }
-            pending += PendingNode(child, childDepth)
+            // Flat symbol lists can be arbitrarily wide within the node budget.
+            // Their symbols have no descendants and have already been counted.
+            if (child !is MathSymbol) {
+                if (depth != childDepth) {
+                    pending.add(null)
+                    depth = childDepth
+                }
+                pending.add(child)
+            }
         }
     }
     return null

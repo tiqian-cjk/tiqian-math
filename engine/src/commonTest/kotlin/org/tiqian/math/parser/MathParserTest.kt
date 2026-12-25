@@ -53,6 +53,31 @@ class MathParserTest {
     }
 
     @Test
+    fun defaultParserMatchesExpansionWithAnUnusedMacro() {
+        val direct = MathParser()
+        val withMacro = MathParser(macros = listOf(MathMacroDefinition("unused", 1, "#1")))
+        for (source in listOf("", "x_1^2 + \\frac{a}{中文}", "\\color{#abc}x % tail", "#}", "\\sqrt\\")) {
+            assertEquals(withMacro.parse(source), direct.parse(source), source)
+        }
+    }
+
+    @Test
+    fun missingArgumentsLeaveScriptMarkersForTheEnclosingAtom() {
+        val result = MathParser().parse("{\\frac{x}^2}+a^_b")
+        assertEquals(
+            listOf(DiagnosticCode.MissingCommandArgument, DiagnosticCode.MissingScriptArgument),
+            result.diagnostics.map { it.code },
+        )
+        val group = assertIs<MathGroup>(result.root.children.first())
+        val fraction = assertIs<MathScripts>(group.body.children.single())
+        assertIs<MathErrorNode>(assertIs<MathFraction>(fraction.base).denominator)
+        assertEquals("2", assertIs<MathSymbol>(fraction.superscript).sourceText)
+        val scripted = assertIs<MathScripts>(result.root.children.last())
+        assertIs<MathErrorNode>(scripted.superscript)
+        assertEquals("b", assertIs<MathSymbol>(scripted.subscript).sourceText)
+    }
+
+    @Test
     fun hostMacroExpansionRetainsInvocationAndArgumentRanges() {
         val result = MathParser(
             macros = listOf(MathMacroDefinition("twice", 1, "#1+#1")),

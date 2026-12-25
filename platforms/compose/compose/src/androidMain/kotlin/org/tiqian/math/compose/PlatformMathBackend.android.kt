@@ -87,13 +87,13 @@ internal actual fun platformFormulaCapabilityEngine(
 
 internal actual fun DrawScope.drawPlatformMathPlan(
     face: MathReplayableFontFace,
-    textRunProvider: MathTextRunProvider?,
+    textReplay: FormulaTextReplay,
     plan: MathRenderPlan,
     color: Color,
 ) {
     tiqianMathTraceSection("TiqianMath.paint") {
         val mathCatalog = face as? AndroidReplayCatalog ?: error("Android Compose requires a replayable face catalog")
-        val textCatalog = textRunProvider as? AndroidReplayCatalog
+        val textCatalog = textReplay.provider as? AndroidReplayCatalog
         val renderer = AndroidMathRenderer(combineAndroidReplayCatalogs(mathCatalog, textCatalog))
         drawIntoCanvas { canvas ->
             renderer.drawPlan(
@@ -102,7 +102,7 @@ internal actual fun DrawScope.drawPlatformMathPlan(
                 color = color.toArgb(),
                 drawHostText = { positioned ->
                     canvas.drawComposeMathTextRuns(
-                        textRunProvider,
+                        textReplay,
                         listOf(positioned),
                         color,
                     )

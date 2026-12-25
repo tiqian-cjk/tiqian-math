@@ -6,7 +6,16 @@ import org.tiqian.math.core.MathFontWeight
 import org.tiqian.math.core.MathStyle
 import org.tiqian.math.core.MathStyleLevel
 import org.tiqian.math.core.SourceRange
+import org.tiqian.math.core.unicodeScalarString
 import org.tiqian.math.font.opentype.OpenTypeMathFont
+
+/** OpenType 'ssty' alternates use the same level in cramped and uncramped styles. */
+val MathStyle.openTypeScriptLevel: Int
+    get() = when (level) {
+        MathStyleLevel.Display, MathStyleLevel.Text -> 0
+        MathStyleLevel.Script -> 1
+        MathStyleLevel.ScriptScript -> 2
+    }
 
 /** Platform font adapter. Layout consumes only immutable, replayable evidence. */
 interface MathFontFace {
@@ -29,10 +38,23 @@ interface MathFontFace {
     fun mathFontForOrNull(faceId: MathFaceId): OpenTypeMathFont? =
         if (faceId == this.faceId) mathFont else null
 
+    /** Resolve a single noad in this face. Families may override this for whole-face fallback. */
     fun resolveSymbol(
         request: MathSymbolGlyphRequest,
         fontSizePx: Float,
-    ): ResolvedMathSymbol
+    ): ResolvedMathSymbol {
+        val selection = request.resolveBackendScalar()
+        return ResolvedMathSymbol(
+            run = shape(
+                unicodeScalarString(selection.scalar),
+                fontSizePx,
+                request.style,
+                request.sourceRange,
+            ),
+            backendScalar = selection.scalar,
+            supported = selection.supported,
+        )
+    }
 
     /** Selects one face that owns both the base symbol and [requiredScalar]. */
     fun resolveSymbolWithRequiredGlyph(
@@ -41,31 +63,75 @@ interface MathFontFace {
         fontSizePx: Float,
     ): ResolvedMathSymbolWithRequiredGlyph {
         val symbol = resolveSymbol(request, fontSizePx)
-        val owningFaceId = symbol.run.glyphs.map { it.faceId }.distinct().singleOrNull()
-        val scriptStyleLevel = when (request.style.level) {
-            MathStyleLevel.Display, MathStyleLevel.Text -> 0
-            MathStyleLevel.Script -> 1
-            MathStyleLevel.ScriptScript -> 2
-        }
+        val glyphs = symbol.run.glyphs
+        val owningFaceId = glyphs.firstOrNull()?.faceId?.takeIf { owner -> glyphs.all { it.faceId == owner } }
         return ResolvedMathSymbolWithRequiredGlyph(
             symbol = symbol,
             requiredScalar = requiredScalar,
             requiredGlyphId = owningFaceId?.let { mathFontForOrNull(it) }
-                ?.glyphForScalar(requiredScalar, scriptStyleLevel),
+                ?.glyphForScalar(requiredScalar, request.style.openTypeScriptLevel),
             owningFaceId = owningFaceId,
         )
     }
 
+    /** The styled operator and the text-style construction base are distinct shaping requests. */
     fun resolveOperator(
         request: MathOperatorGlyphRequest,
         fontSizePx: Float,
-    ): ResolvedMathOperator
+    ): ResolvedMathOperator {
+        val scalar = request.identity.baseScalar
+        val text = unicodeScalarString(scalar)
+        return ResolvedMathOperator(
+            run = shape(text, fontSizePx, request.style, request.sourceRange),
+            backendScalar = scalar,
+            constructionBaseGlyphId = shapeConstructionBase(
+                text,
+                fontSizePx,
+                request.sourceRange,
+            ).glyphs.singleOrNull()?.glyphId,
+        )
+    }
 
     /** Resolve and shape a compatible Ord run in one backend shaping call. */
     fun resolveSymbols(
         requests: List<MathSymbolGlyphRequest>,
         fontSizePx: Float,
-    ): ResolvedMathSymbolRun
+    ): ResolvedMathSymbolRun {
+        require(requests.isNotEmpty()) { "a symbol run must not be empty" }
+        val first = requests.first()
+        require(requests.all { it.style == first.style }) { "one shaping run cannot mix math styles" }
+        require(requests.all { it.family == first.family && it.alphabet == first.alphabet }) {
+            "one shaping run cannot mix math families or alphabets"
+        }
+
+        val scalars = ArrayList<Int>(requests.size)
+        val supported = ArrayList<Boolean>(requests.size)
+        // Index the exact UTF-16 text sent to the backend. Both halves of a surrogate pair
+        // belong to the same request, and shaping may reorder or repeat clusters.
+        val rangesByOffset = ArrayList<SourceRange>(requests.size)
+        val text = buildString(requests.size) {
+            for (request in requests) {
+                val selection = request.resolveBackendScalar()
+                val symbol = unicodeScalarString(selection.scalar)
+                append(symbol)
+                scalars.add(selection.scalar)
+                supported.add(selection.supported)
+                repeat(symbol.length) { rangesByOffset.add(request.sourceRange) }
+            }
+        }
+        val lastRange = rangesByOffset.last()
+        val coveredRange = SourceRange(first.sourceRange.start, lastRange.endExclusive)
+        val run = shape(text, fontSizePx, first.style, coveredRange)
+        return ResolvedMathSymbolRun(
+            run = run,
+            backendScalars = scalars,
+            supported = supported,
+            glyphSourceRanges = run.glyphs.map { glyph ->
+                // Preserve the adapters' last-request fallback for out-of-range clusters.
+                rangesByOffset.getOrElse(glyph.textCluster) { lastRange }
+            },
+        )
+    }
 
     fun shape(
         text: String,

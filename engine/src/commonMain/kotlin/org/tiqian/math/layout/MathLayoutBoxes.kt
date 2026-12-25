@@ -1,59 +1,11 @@
 package org.tiqian.math.layout
 
 import org.tiqian.math.core.*
+import org.tiqian.math.font.openTypeScriptLevel
 import kotlin.math.floor
 import kotlin.math.max
-import org.tiqian.math.layout.MathLayoutPass.AccentAttachmentEvidence
-import org.tiqian.math.layout.MathLayoutPass.CancelStrokeGeometry
-import org.tiqian.math.layout.MathLayoutPass.LaidNode
-import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
 
 private const val NOT_ACCENT_SCALAR = 0x0338
-
-internal fun MathLayoutPass.layoutExplicitSpace(node: MathExplicitSpace, style: MathStyle): LaidNode {
-    val unvalidatedAdvance = node.mu * fontSize(style) / 18f
-    val advance = validatedResolvedDimension(
-        sourceText = "${node.mu}mu",
-        resolvedPx = unvalidatedAdvance,
-        range = node.range,
-    ) ?: 0f
-    val width = advance.coerceAtLeast(0f)
-    decision(
-        "TeXExplicitMathSpace",
-        node.range,
-        "command" to node.command,
-        "mu" to node.mu,
-        "style" to style,
-        "fontSizePx" to fontSize(style),
-        "advancePx" to unvalidatedAdvance,
-        "acceptedAdvancePx" to advance,
-        "boxWidthPx" to width,
-        "policy" to if (advance < 0f) "TeXFixedSignedMuKern" else "NamedTeXMuSkip",
-    )
-    return LaidNode(
-        node = node,
-        box = MathBox(
-            width = width,
-            ascent = 0f,
-            descent = 0f,
-            inkBounds = MathRect(0f, 0f, 0f, 0f),
-            glyphs = emptyList(),
-            rules = emptyList(),
-            range = node.range,
-            texCleanBoxMetrics = MathTeXCleanBoxMetrics(
-                ascent = 0f,
-                descent = 0f,
-                policy = MathTeXCleanBoxPolicy.CompletedLayoutBox,
-                evidence = setOf(MathTeXCleanBoxEvidence.Empty),
-            ),
-        ),
-        atomClass = MathAtomClass.Ordinary,
-        italicCorrectionPx = 0f,
-        style = style,
-        scriptBaseKind = ScriptBaseKind.CompoundBox,
-        horizontalKernPx = advance.coerceAtMost(0f),
-    )
-}
 
 internal fun MathLayoutPass.layoutNegation(
     node: MathNegation,
@@ -142,21 +94,17 @@ internal fun MathLayoutPass.layoutNegation(
         laidTarget
     } else {
         laidTarget.copy(
-            box = laidTarget.box.translated(interveningAdvancePx, 0f).copy(
+            box = laidTarget.box.translated(
+                interveningAdvancePx, 0f,
                 width = (laidTarget.box.width + interveningAdvancePx).coerceAtLeast(0f),
             ),
         )
     }
-    val nucleusFaceIds = laidTarget.box.glyphs.map { it.faceId }.distinct()
+    val nucleusFaceIds = laidTarget.box.glyphs.mapTo(linkedSetOf()) { it.faceId }
     val overlayFaceId = nucleusFaceIds.singleOrNull()
     val overlayMathFont = overlayFaceId?.let(::mathFontForFaceOrNull)
     val overlayGlyphId = if (resolvedSymbolWithOverlay == null) {
-        val scriptStyleLevel = when (style.level) {
-            MathStyleLevel.Display, MathStyleLevel.Text -> 0
-            MathStyleLevel.Script -> 1
-            MathStyleLevel.ScriptScript -> 2
-        }
-        overlayMathFont?.glyphForScalar(NOT_ACCENT_SCALAR, scriptStyleLevel)
+        overlayMathFont?.glyphForScalar(NOT_ACCENT_SCALAR, style.openTypeScriptLevel)
     } else {
         resolvedSymbolWithOverlay.second.requiredGlyphId.takeIf {
             resolvedSymbolWithOverlay.second.owningFaceId == overlayFaceId
@@ -218,44 +166,22 @@ internal fun MathLayoutPass.layoutNegation(
     // XeTeX's `mathaccentoverlay` box trace places the slash so its glyph bottom meets the
     // nucleus baseline. This consumes the selected font outline instead of a visual offset.
     val overlayBaselineY = -measuredOverlay.inkBounds.bottom
-    val positionedOverlay = MathGlyphPlacement(
-        glyphId = measuredOverlay.glyphId,
-        x = overlayX,
-        baselineY = overlayBaselineY,
-        advance = measuredOverlay.advance,
-        inkBounds = measuredOverlay.inkBounds.translated(overlayX, overlayBaselineY),
-        fontSizePx = size,
-        sourceRange = node.commandRange,
-        style = style,
-        faceId = measuredOverlay.faceId,
-        fontClass = measuredOverlay.fontClass,
-        requestedWeight = measuredOverlay.requestedWeight,
-        resolvedWeight = measuredOverlay.resolvedWeight,
-        fallbackReason = measuredOverlay.fallbackReason,
-    )
+    val positionedOverlay = measuredOverlay.place(node.commandRange, style, size, overlayX, overlayBaselineY)
     val glyphs = laidBase.box.glyphs + positionedOverlay
-    val geometry = geometryExtents(
+    val overlayAscent = (-positionedOverlay.inkBounds.top).coerceAtLeast(0f)
+    val overlayDescent = positionedOverlay.inkBounds.bottom.coerceAtLeast(0f)
+    val box = completedGeometry(
         width = laidBase.box.width,
         glyphs = glyphs,
         rules = laidBase.box.rules,
         range = node.range,
         constructionPaintGroups = laidBase.box.constructionPaintGroups,
         hostTextRuns = laidBase.box.hostTextRuns,
-    )
-    val overlayAscent = (-positionedOverlay.inkBounds.top).coerceAtLeast(0f)
-    val overlayDescent = positionedOverlay.inkBounds.bottom.coerceAtLeast(0f)
-    val box = geometry.copy(
-        width = laidBase.box.width,
         ascent = max(laidBase.box.ascent, overlayAscent),
         descent = max(laidBase.box.descent, overlayDescent),
-        texCleanBoxMetrics = MathTeXCleanBoxMetrics(
-            ascent = max(laidBase.box.texCleanBoxMetrics.ascent, overlayAscent),
-            descent = max(laidBase.box.texCleanBoxMetrics.descent, overlayDescent),
-            policy = MathTeXCleanBoxPolicy.CompletedLayoutBox,
-            evidence = geometry.texCleanBoxMetrics.evidence +
-                laidBase.box.texCleanBoxMetrics.evidence + MathTeXCleanBoxEvidence.CompletedChildBox,
-        ),
-    )
+        cleanAscent = max(laidBase.box.texCleanBoxMetrics.ascent, overlayAscent),
+        cleanDescent = max(laidBase.box.texCleanBoxMetrics.descent, overlayDescent),
+    ) { paint -> paint.withCompletedChild(laidBase.box) }
     val resultAtomClass = if (node.interveningSpaces.isEmpty()) {
         // unicode-math's overlay fallback is a math accent box. XeTeX therefore completes it as
         // an ordinary atom; precomposed negated relations above retain their relation class.
@@ -359,30 +285,29 @@ internal fun MathLayoutPass.layoutCancel(
         paintRole = MathRulePaintRole.Cancellation,
         lineSegment = line,
     )
-    val painted = geometryExtents(
+    val strokeTop = minOf(geometry.startY, geometry.endY) - cancelLineThicknessPx / 2f
+    val strokeBottom = maxOf(geometry.startY, geometry.endY) + cancelLineThicknessPx / 2f
+    val ascent = max(content.ascent, -strokeTop)
+    val descent = max(content.descent, strokeBottom)
+    val box = completedGeometry(
         width = content.width,
         glyphs = content.glyphs,
         rules = content.rules + stroke,
         range = node.range,
         constructionPaintGroups = content.constructionPaintGroups,
         hostTextRuns = content.hostTextRuns,
-    )
-    val strokeTop = minOf(geometry.startY, geometry.endY) - cancelLineThicknessPx / 2f
-    val strokeBottom = maxOf(geometry.startY, geometry.endY) + cancelLineThicknessPx / 2f
-    val ascent = max(content.ascent, -strokeTop)
-    val descent = max(content.descent, strokeBottom)
-    val box = painted.copy(
-        width = content.width,
         ascent = ascent,
         descent = descent,
-        texCleanBoxMetrics = MathTeXCleanBoxMetrics(
-            ascent = max(clean.ascent, -strokeTop),
-            descent = max(clean.descent, strokeBottom),
-            policy = MathTeXCleanBoxPolicy.CompletedLayoutBox,
-            evidence = clean.evidence + MathTeXCleanBoxEvidence.RuleGeometry +
-                MathTeXCleanBoxEvidence.CompletedChildBox,
-        ),
-    )
+        cleanAscent = max(clean.ascent, -strokeTop),
+        cleanDescent = max(clean.descent, strokeBottom),
+        outlines = OutlineUse.None,
+    ) {
+        buildSet {
+            addAll(clean.evidence)
+            add(MathTeXCleanBoxEvidence.RuleGeometry)
+            add(MathTeXCleanBoxEvidence.CompletedChildBox)
+        }
+    }
     decision(
         "LatexCancelStroke",
         node.range,
@@ -422,6 +347,18 @@ internal fun MathLayoutPass.layoutCancel(
         ScriptBaseKind.CompoundBox,
     )
 }
+
+private class CancelStrokeGeometry(
+    val startX: Float,
+    val startY: Float,
+    val endX: Float,
+    val endY: Float,
+    val slopeX: Int,
+    val slopeY: Int,
+    val shapeClass: String,
+    val classificationWidth: Float,
+    val classificationHeight: Float,
+)
 
 private fun cancelStrokeGeometry(
     width: Float,
@@ -487,17 +424,17 @@ internal fun MathLayoutPass.layoutGroup(
 private fun MathLayoutPass.completeGroupLayout(
     node: MathGroup,
     style: MathStyle,
-    horizontal: MathLayoutPass.HorizontalLayout,
+    horizontal: HorizontalLayout,
 ): LaidNode {
-    decision(
-        "TeXOrdSubMlist",
-        node.range,
-        "outerClass" to MathAtomClass.Ordinary,
-        "innerClasses" to horizontal.items.joinToString(",") { it.atomClass.name },
-        "innerStyles" to horizontal.items.joinToString(",") { it.laid.style.toString() },
-        "innerBreaksExported" to false,
-        "scriptBaseKind" to ScriptBaseKind.CompoundBox,
-    )
+    decisionLog.record("TeXOrdSubMlist", node.range, capacity = 5) {
+        val items = horizontal.items
+        val single = items.singleOrNull()
+        putDetail("outerClass", MathAtomClass.Ordinary)
+        putDetail("innerClasses", single?.atomClass?.name ?: items.joinToString(",") { it.atomClass.name })
+        putDetail("innerStyles", single?.laid?.style?.toString() ?: items.joinToString(",") { it.laid.style.toString() })
+        putDetail("innerBreaksExported", false)
+        putDetail("scriptBaseKind", ScriptBaseKind.CompoundBox)
+    }
     return horizontal.laid.copy(
         node = node,
         box = horizontal.laid.box.copy(range = node.range),
@@ -590,35 +527,12 @@ internal fun MathLayoutPass.layoutBoxed(
     } else {
         ordinaryContent
     }
-    val width = content.width + 2f * inset
-    val ascent = content.ascent + inset
-    val descent = content.descent + inset
-    val shiftedContent = content.translated(inset, 0f)
-    val rules = listOf(
-        MathRulePlacement(0f, -ascent, width, -ascent + fboxRuleThicknessPx, node.commandRange),
-        MathRulePlacement(0f, descent - fboxRuleThicknessPx, width, descent, node.commandRange),
-        MathRulePlacement(0f, -ascent, fboxRuleThicknessPx, descent, node.commandRange),
-        MathRulePlacement(width - fboxRuleThicknessPx, -ascent, width, descent, node.commandRange),
-    )
-    val painted = geometryExtents(
-        width = width,
-        glyphs = shiftedContent.glyphs,
-        rules = shiftedContent.rules + rules,
-        range = node.range,
-        constructionPaintGroups = shiftedContent.constructionPaintGroups,
-        hostTextRuns = shiftedContent.hostTextRuns,
-    )
-    val box = painted.copy(
-        ascent = ascent,
-        descent = descent,
-        texCleanBoxMetrics = MathTeXCleanBoxMetrics(
-            ascent = content.texCleanBoxMetrics.ascent + inset,
-            descent = content.texCleanBoxMetrics.descent + inset,
-            policy = MathTeXCleanBoxPolicy.CompletedLayoutBox,
-            evidence = content.texCleanBoxMetrics.evidence +
-                MathTeXCleanBoxEvidence.CompletedChildBox + MathTeXCleanBoxEvidence.RuleGeometry,
-        ),
-    )
+    val frame = BoxFrame(content, inset)
+    val rules = buildList(content.rules.size + 4) {
+        frame.appendContentRulesTo(this)
+        frame.appendBorderTo(this, fboxRuleThicknessPx, node.commandRange)
+    }
+    val box = frame.complete(this, node.range, rules)
     decision(
         "AmsmathBoxedNoad",
         node.range,
@@ -636,9 +550,9 @@ internal fun MathLayoutPass.layoutBoxed(
         "contentWidthPx" to content.width,
         "contentAscentPx" to content.ascent,
         "contentDescentPx" to content.descent,
-        "logicalWidthPx" to width,
-        "logicalAscentPx" to ascent,
-        "logicalDescentPx" to descent,
+        "logicalWidthPx" to box.width,
+        "logicalAscentPx" to box.ascent,
+        "logicalDescentPx" to box.descent,
         "atomClass" to MathAtomClass.Ordinary,
         "scriptBaseKind" to ScriptBaseKind.CompoundBox,
         "policy" to "AmsmathFboxDisplayStyleWithTeXFboxsepAndFboxrule",
@@ -651,6 +565,56 @@ internal fun MathLayoutPass.layoutBoxed(
         style = style,
         scriptBaseKind = ScriptBaseKind.CompoundBox,
     )
+}
+
+/** Both frame commands expand logical and clean dimensions independently of the painted union. */
+private class BoxFrame(private val content: MathBox, private val inset: Float) {
+    val width = content.width + 2f * inset
+    val ascent = content.ascent + inset
+    val descent = content.descent + inset
+
+    fun appendContentRulesTo(out: MutableList<MathRulePlacement>) {
+        content.rules.mapTo(out) { it.translated(inset, 0f) }
+    }
+
+    fun appendBorderTo(
+        out: MutableList<MathRulePlacement>,
+        thickness: Float,
+        range: SourceRange,
+        color: MathPaintColor? = null,
+        role: MathRulePaintRole = MathRulePaintRole.MathRule,
+    ) {
+        fun edge(left: Float, top: Float, right: Float, bottom: Float) {
+            out.add(MathRulePlacement(left, top, right, bottom, range, paintColor = color, paintRole = role))
+        }
+        edge(0f, -ascent, width, -ascent + thickness)
+        edge(0f, descent - thickness, width, descent)
+        edge(0f, -ascent, thickness, descent)
+        edge(width - thickness, -ascent, width, descent)
+    }
+
+    fun complete(pass: MathLayoutPass, range: SourceRange, rules: List<MathRulePlacement>): MathBox {
+        val clean = content.texCleanBoxMetrics
+        return pass.completedGeometry(
+            width,
+            content.glyphs.mapChanged { it.translated(inset, 0f) },
+            rules,
+            range,
+            content.constructionPaintGroups,
+            content.hostTextRuns.mapChanged { it.translated(inset, 0f) },
+            ascent = ascent,
+            descent = descent,
+            cleanAscent = clean.ascent + inset,
+            cleanDescent = clean.descent + inset,
+            outlines = OutlineUse.None,
+        ) {
+            buildSet {
+                addAll(clean.evidence)
+                add(MathTeXCleanBoxEvidence.CompletedChildBox)
+                if (rules.size > content.rules.size) add(MathTeXCleanBoxEvidence.RuleGeometry)
+            }
+        }
+    }
 }
 
 internal fun MathLayoutPass.layoutBbox(
@@ -668,19 +632,12 @@ internal fun MathLayoutPass.layoutBbox(
         0f
     }
     val inset = paddingPx + borderWidthPx
-    val width = content.width + 2f * inset
-    val ascent = content.ascent + inset
-    val descent = content.descent + inset
-    val shiftedContent = content.translated(inset, 0f)
-    val decorations = buildList {
+    val frame = BoxFrame(content, inset)
+    val rules = buildList {
         node.options.background?.let { background ->
             add(
                 MathRulePlacement(
-                    left = 0f,
-                    top = -ascent,
-                    right = width,
-                    bottom = descent,
-                    sourceRange = background.range,
+                    0f, -frame.ascent, frame.width, frame.descent, background.range,
                     paintColor = background.color,
                     paintLayer = MathPaintLayer.Background,
                     paintRole = MathRulePaintRole.BackgroundFill,
@@ -688,57 +645,11 @@ internal fun MathLayoutPass.layoutBbox(
             )
         }
         if (borderWidthPx > 0f && border != null) {
-            val color = border.color?.color
-            add(
-                MathRulePlacement(
-                    0f, -ascent, width, -ascent + borderWidthPx, border.range,
-                    paintColor = color,
-                    paintRole = MathRulePaintRole.Border,
-                ),
-            )
-            add(
-                MathRulePlacement(
-                    0f, descent - borderWidthPx, width, descent, border.range,
-                    paintColor = color,
-                    paintRole = MathRulePaintRole.Border,
-                ),
-            )
-            add(
-                MathRulePlacement(
-                    0f, -ascent, borderWidthPx, descent, border.range,
-                    paintColor = color,
-                    paintRole = MathRulePaintRole.Border,
-                ),
-            )
-            add(
-                MathRulePlacement(
-                    width - borderWidthPx, -ascent, width, descent, border.range,
-                    paintColor = color,
-                    paintRole = MathRulePaintRole.Border,
-                ),
-            )
+            frame.appendBorderTo(this, borderWidthPx, border.range, border.color?.color, MathRulePaintRole.Border)
         }
+        frame.appendContentRulesTo(this)
     }
-    val painted = geometryExtents(
-        width = width,
-        glyphs = shiftedContent.glyphs,
-        rules = decorations + shiftedContent.rules,
-        range = node.range,
-        constructionPaintGroups = shiftedContent.constructionPaintGroups,
-        hostTextRuns = shiftedContent.hostTextRuns,
-    )
-    val extraEvidence = if (decorations.isEmpty()) emptySet() else setOf(MathTeXCleanBoxEvidence.RuleGeometry)
-    val box = painted.copy(
-        ascent = ascent,
-        descent = descent,
-        texCleanBoxMetrics = MathTeXCleanBoxMetrics(
-            ascent = content.texCleanBoxMetrics.ascent + inset,
-            descent = content.texCleanBoxMetrics.descent + inset,
-            policy = MathTeXCleanBoxPolicy.CompletedLayoutBox,
-            evidence = content.texCleanBoxMetrics.evidence +
-                MathTeXCleanBoxEvidence.CompletedChildBox + extraEvidence,
-        ),
-    )
+    val box = frame.complete(this, node.range, rules)
     decision(
         "MathJaxBboxExtension",
         node.range,
@@ -757,9 +668,9 @@ internal fun MathLayoutPass.layoutBbox(
         "contentWidthPx" to content.width,
         "contentAscentPx" to content.ascent,
         "contentDescentPx" to content.descent,
-        "logicalWidthPx" to width,
-        "logicalAscentPx" to ascent,
-        "logicalDescentPx" to descent,
+        "logicalWidthPx" to box.width,
+        "logicalAscentPx" to box.ascent,
+        "logicalDescentPx" to box.descent,
         "paintOrder" to "BackgroundFillThenMathThenForegroundBorder",
         "atomClass" to MathAtomClass.Ordinary,
         "scriptBaseKind" to ScriptBaseKind.CompoundBox,
@@ -830,8 +741,11 @@ internal fun MathLayoutPass.layoutLap(
     alphabetOverride: MathAlphabetOverride?,
 ): LaidNode {
     val content = layoutNode(node.body, style, alphabetOverride).completedTeXMathField().box
-    val shifted = if (node.kind == MathLapKind.Left) content.translated(-content.width, 0f) else content
-    val box = shifted.copy(width = 0f, range = node.range)
+    val box = if (node.kind == MathLapKind.Left) {
+        content.translated(-content.width, 0f, width = 0f, range = node.range)
+    } else {
+        content.copy(width = 0f, range = node.range)
+    }
     decision(
         "LatexLapBox",
         node.range,

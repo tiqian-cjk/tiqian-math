@@ -13,32 +13,8 @@ internal fun unicodeLabel(scalar: Int): String = "U+${scalar.toString(16).upperc
 internal const val RADICAL_SIGN = "\u221A"
 internal const val AMSMATH_RELBAR = "\u2212"
 
-internal fun scalarString(scalar: Int): String = if (scalar <= 0xFFFF) {
-    scalar.toChar().toString()
-} else {
-    val adjusted = scalar - 0x10000
-    charArrayOf(
-        ((adjusted ushr 10) + 0xD800).toChar(),
-        ((adjusted and 0x3FF) + 0xDC00).toChar(),
-    ).concatToString()
-}
-
-internal enum class ScriptBaseKind {
-    Character,
-    CompoundBox,
-    ExtendedShape,
-}
-
 internal fun MathBox.singleGlyphOrNull(): MathGlyphPlacement? =
     if (rules.isEmpty() && hostTextRuns.isEmpty() && glyphs.size == 1) glyphs.single() else null
-
-internal fun MathBox.sideScriptVerticalMetrics(): SideScriptBoxVerticalMetrics =
-    SideScriptBoxVerticalMetrics(
-        logicalAscentPx = ascent,
-        logicalDescentPx = descent,
-        inkTopPx = inkBounds.top,
-        inkBottomPx = inkBounds.bottom,
-    )
 
 internal fun MathBox.texCleanSideScriptVerticalMetrics(): SideScriptBoxVerticalMetrics =
     SideScriptBoxVerticalMetrics(
@@ -48,58 +24,134 @@ internal fun MathBox.texCleanSideScriptVerticalMetrics(): SideScriptBoxVerticalM
         inkBottomPx = texCleanBoxMetrics.descent,
     )
 
-internal fun MathBox.translated(dx: Float, dy: Float): MathBox = copy(
+/** Place the contents and apply any enclosing field's logical width in the same copy. */
+internal fun MathBox.translated(
+    dx: Float,
+    dy: Float,
+    width: Float = this.width,
+    range: SourceRange = this.range,
+): MathBox = copy(
+    width = width,
+    range = range,
     inkBounds = inkBounds.translated(dx, dy),
-    glyphs = glyphs.map { glyph ->
-        glyph.copy(
-            x = glyph.x + dx,
-            baselineY = glyph.baselineY + dy,
-            inkBounds = glyph.inkBounds.translated(dx, dy),
-        )
-    },
-    rules = rules.map { rule ->
-        rule.copy(
-            left = rule.left + dx,
-            right = rule.right + dx,
-            top = rule.top + dy,
-            bottom = rule.bottom + dy,
-            lineSegment = rule.lineSegment?.let { line ->
-                line.copy(
-                    startX = line.startX + dx,
-                    startY = line.startY + dy,
-                    endX = line.endX + dx,
-                    endY = line.endY + dy,
-                )
-            },
-        )
-    },
-    hostTextRuns = hostTextRuns.map { run ->
-        run.copy(
-            x = run.x + dx,
-            baselineY = run.baselineY + dy,
-            inkBounds = run.inkBounds.translated(dx, dy),
+    glyphs = glyphs.mapChanged { it.translated(dx, dy) },
+    rules = rules.mapChanged { it.translated(dx, dy) },
+    hostTextRuns = hostTextRuns.mapChanged { it.translated(dx, dy) },
+)
+
+/** Reuse a bound only when all four replay coordinates match, including the sign of zero. */
+internal fun MathRect.withEdges(left: Float, top: Float, right: Float, bottom: Float): MathRect =
+    if (this.left.compareTo(left) == 0 && this.top.compareTo(top) == 0 &&
+        this.right.compareTo(right) == 0 && this.bottom.compareTo(bottom) == 0
+    ) this else MathRect(left, top, right, bottom)
+
+internal fun MathRect.positionedAt(x: Float, baselineY: Float, previous: MathRect = this): MathRect =
+    previous.withEdges(left + x, top + baselineY, right + x, bottom + baselineY)
+
+internal fun MathGlyphPlacement.translated(
+    dx: Float,
+    dy: Float,
+    constructionGroupId: Int? = this.constructionGroupId,
+): MathGlyphPlacement {
+    // At the origin an immutable placement can be shared by every enclosing box.
+    // Adding +0 normalizes -0, which is observable in data class equality and replay.
+    if (dx == 0f && dy == 0f && constructionGroupId == this.constructionGroupId &&
+        !x.isNegativeZero() && !baselineY.isNegativeZero() &&
+        !inkBounds.left.isNegativeZero() && !inkBounds.top.isNegativeZero() &&
+        !inkBounds.right.isNegativeZero() && !inkBounds.bottom.isNegativeZero()
+    ) return this
+    return moved({ it + dx }, { it + dy }, constructionGroupId)
+}
+
+private fun Float.isNegativeZero(): Boolean = this == 0f && toRawBits() == Int.MIN_VALUE
+
+internal fun MathRulePlacement.translated(dx: Float, dy: Float) = moved({ it + dx }, { it + dy })
+
+internal fun MathHostTextPlacement.translated(dx: Float, dy: Float) = moved({ it + dx }, { it + dy })
+
+/**
+ * Position a child in a stack, then inset the stack. Grouping the offsets changes Float
+ * rounding. Apply both additions per coordinate, including the outer +0 on the baseline,
+ * without creating a second set of glyphs, rules and host runs.
+ */
+internal class InsetTranslation(private val dx: Float, private val dy: Float, private val inset: Float) {
+    private fun horizontal(value: Float): Float = value + dx + inset
+    private fun vertical(value: Float): Float = value + dy + 0f
+
+    fun glyph(placement: MathGlyphPlacement, group: Int? = placement.constructionGroupId) =
+        placement.moved(::horizontal, ::vertical, group)
+
+    fun rule(placement: MathRulePlacement) = placement.moved(::horizontal, ::vertical)
+
+    fun host(placement: MathHostTextPlacement) = placement.moved(::horizontal, ::vertical)
+}
+
+private inline fun MathRect.moved(horizontal: (Float) -> Float, vertical: (Float) -> Float) =
+    MathRect(horizontal(left), vertical(top), horizontal(right), vertical(bottom))
+
+private inline fun MathGlyphPlacement.moved(
+    horizontal: (Float) -> Float,
+    vertical: (Float) -> Float,
+    group: Int?,
+) = copy(
+    constructionGroupId = group,
+    x = horizontal(x),
+    baselineY = vertical(baselineY),
+    inkBounds = inkBounds.moved(horizontal, vertical),
+)
+
+private inline fun MathRulePlacement.moved(horizontal: (Float) -> Float, vertical: (Float) -> Float) = copy(
+    left = horizontal(left),
+    right = horizontal(right),
+    top = vertical(top),
+    bottom = vertical(bottom),
+    lineSegment = lineSegment?.let { line ->
+        line.copy(
+            startX = horizontal(line.startX),
+            startY = vertical(line.startY),
+            endX = horizontal(line.endX),
+            endY = vertical(line.endY),
         )
     },
 )
 
-/** Applies a surrounding color declaration without overwriting a nested declaration. */
-internal fun MathBox.withInheritedPaintColor(color: MathPaintColor): MathBox = copy(
-    glyphs = glyphs.map { glyph ->
-        if (glyph.paintColor == null) glyph.copy(paintColor = color) else glyph
-    },
-    rules = rules.map { rule ->
-        if (rule.paintColor == null) rule.copy(paintColor = color) else rule
-    },
-    constructionPaintGroups = constructionPaintGroups.map { group ->
-        if (group.paintColor == null) group.copy(paintColor = color) else group
-    },
-    hostTextRuns = hostTextRuns.map { run ->
-        if (run.paintColor == null) run.copy(paintColor = color) else run
-    },
+private inline fun MathHostTextPlacement.moved(horizontal: (Float) -> Float, vertical: (Float) -> Float) = copy(
+    x = horizontal(x),
+    baselineY = vertical(baselineY),
+    inkBounds = inkBounds.moved(horizontal, vertical),
 )
+
+/** Preserve the input list when every placement already has the requested properties. */
+internal inline fun <T : Any> List<T>.mapChanged(transform: (T) -> T): List<T> {
+    var output: ArrayList<T>? = null
+    forEachIndexed { index, item ->
+        val mapped = transform(item)
+        if (mapped !== item && output == null) {
+            output = ArrayList<T>(size).also { if (index > 0) it.addAll(subList(0, index)) }
+        }
+        output?.add(mapped)
+    }
+    return output ?: this
+}
+
+/** Applies a surrounding color declaration without overwriting a nested declaration. */
+internal fun MathBox.withInheritedPaintColor(color: MathPaintColor): MathBox {
+    val tintedGlyphs = glyphs.mapChanged { if (it.paintColor == null) it.copy(paintColor = color) else it }
+    val tintedRules = rules.mapChanged { if (it.paintColor == null) it.copy(paintColor = color) else it }
+    val tintedGroups = constructionPaintGroups.mapChanged { if (it.paintColor == null) it.copy(paintColor = color) else it }
+    val tintedRuns = hostTextRuns.mapChanged { if (it.paintColor == null) it.copy(paintColor = color) else it }
+    if (tintedGlyphs === glyphs && tintedRules === rules &&
+        tintedGroups === constructionPaintGroups && tintedRuns === hostTextRuns
+    ) return this
+    return copy(
+        glyphs = tintedGlyphs,
+        rules = tintedRules,
+        constructionPaintGroups = tintedGroups,
+        hostTextRuns = tintedRuns,
+    )
+}
 
 internal fun MathBox.withHorizontalKerns(left: Float, right: Float): MathBox {
     require(left >= 0f && right >= 0f) { "math limit kerns must not be negative" }
-    val shifted = translated(left, 0f)
-    return shifted.copy(width = left + width + right)
+    return translated(left, 0f, width = left + width + right)
 }

@@ -1,17 +1,11 @@
 package org.tiqian.math.layout
 
 import org.tiqian.math.core.*
-import org.tiqian.math.font.MathConstructionOutlineEvidence
-import org.tiqian.math.font.MathConstructionOutlineUnavailableReason
 import org.tiqian.math.font.MathFontFace
-import org.tiqian.math.font.MathGlyphBoundsSource
 import org.tiqian.math.font.MathTextRunProvider
 import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.MeasuredOutlineConstructionRun
-import org.tiqian.math.font.opentype.MathDeviceAdjustment
-import org.tiqian.math.font.opentype.MathVerticalConstruction
 import org.tiqian.math.font.opentype.OpenTypeMathConstants
-import org.tiqian.math.font.opentype.OpenTypeMathException
 import org.tiqian.math.font.opentype.OpenTypeMathFont
 
 /** Per-call mutable state; a public engine can safely serve concurrent layout requests. */
@@ -21,8 +15,12 @@ internal class MathLayoutPass(
     internal val resourceLimits: MathResourceLimits,
 ) {
     internal val diagnostics = mutableListOf<MathDiagnostic>()
-    internal val decisions = mutableListOf<MathLayoutDecision>()
-    private var generatedExtenderCount = 0L
+    internal val decisionLog = LayoutDecisionLog()
+    internal val decisions: List<MathLayoutDecision> get() = decisionLog.entries
+    internal val extenders = ExtenderBudget(resourceLimits, diagnostics)
+    internal var arrowMeasurements: ArrowLabelMeasurements? = null
+    internal var alignmentMeasurements: AlignmentRowMeasurements? = null
+    internal var hostTextRequests = 0L
     internal var baseFontSizePx: Float = 24f
     internal var nullDelimiterSpacePx: Float = 2.88f
     internal var scriptSpacePx: Float = DEFAULT_SCRIPT_SPACE_PT * TEX_POINT_TO_PX
@@ -65,27 +63,35 @@ internal class MathLayoutPass(
      * materialized, so it consumes the formula-wide safety budget and any resulting resource
      * diagnostic survives the rollback.
      */
-    internal fun <T> probeLayout(block: () -> T): T {
-        val decisionMark = decisions.size
+    internal fun <T> probeLayout(
+        keepResourceDiagnostics: Boolean = true,
+        scriptPlacements: MutableList<String>? = null,
+        block: () -> T,
+    ): T {
         val diagnosticMark = diagnostics.size
         val paintGroupMark = nextConstructionPaintGroupId
         val taggedDisplayMark = taggedDisplay.mark()
         try {
-            return block()
+            return decisionLog.measuring(scriptPlacements, block)
         } finally {
-            val resourceDiagnostics = diagnostics
-                .subList(diagnosticMark, diagnostics.size)
-                .filter { it.isLayoutResourceLimitDiagnostic() }
-                .distinct()
-            decisions.subList(decisionMark, decisions.size).clear()
-            diagnostics.subList(diagnosticMark, diagnostics.size).clear()
-            diagnostics += resourceDiagnostics.filterNot(diagnostics::contains)
+            // Arrow labels collect all measurement diagnostics themselves, then merge both
+            // labels in source order. Table probes keep just the resource failures here.
+            if (diagnostics.size > diagnosticMark) {
+                val added = diagnostics.subList(diagnosticMark, diagnostics.size)
+                val retained = if (keepResourceDiagnostics) {
+                    added.filter { it.isLayoutResourceLimitDiagnostic() }
+                } else emptyList()
+                added.clear()
+                for (diagnostic in retained) if (diagnostic !in diagnostics) diagnostics += diagnostic
+            }
             nextConstructionPaintGroupId = paintGroupMark
             taggedDisplay.rollback(taggedDisplayMark)
         }
     }
     internal var nextConstructionPaintGroupId: Int = 1
-    private val outlineGlyphMeasurements = mutableMapOf<OutlineGlyphMeasurementKey, MeasuredMathRun>()
+    private val outlineGlyphMeasurements = GlyphOutlineMeasurements(glyphSource)
+    internal val symbolDecisions = SymbolResolutionDecisions()
+    internal val spacing = MathListSpacing(decisionLog)
 
     /**
      * Keep legacy/decorated single-face adapters virtual while allowing a real family to resolve
@@ -98,72 +104,12 @@ internal class MathLayoutPass(
     internal fun mathFontForFaceOrNull(faceId: MathFaceId): OpenTypeMathFont? =
         if (faceId == glyphSource.faceId) glyphSource.mathFont else glyphSource.mathFontForOrNull(faceId)
 
-    internal fun limitsForNextConstruction(): MathResourceLimits {
-        val remaining = (resourceLimits.maximumExtenderCount - generatedExtenderCount)
-            .coerceAtLeast(0L)
-            .toInt()
-        return resourceLimits.copy(maximumExtenderCount = remaining)
-    }
-
-    internal fun consumeConstructionExtenders(
-        construction: MathVerticalConstruction,
-        range: SourceRange,
-    ): Boolean {
-        val extenderRecords = construction.assemblyValidation?.extenderCount ?: 0
-        val count = construction.extenderRepetitions.toLong() * extenderRecords.toLong()
-        return consumeExtenders(count, range)
-    }
-
-    private fun saturatingNonNegativeAdd(left: Long, right: Long): Long = when {
-        right < 0L -> Long.MAX_VALUE
-        left > Long.MAX_VALUE - right -> Long.MAX_VALUE
-        else -> left + right
-    }
-
     private fun MathDiagnostic.isLayoutResourceLimitDiagnostic(): Boolean = when (code) {
         DiagnosticCode.BreakpointCountLimitExceeded,
         DiagnosticCode.ExtenderCountLimitExceeded,
         DiagnosticCode.InvalidResolvedDimension,
         -> true
         else -> false
-    }
-
-    internal fun consumeExtenders(count: Long, range: SourceRange): Boolean {
-        val maximum = resourceLimits.maximumExtenderCount.toLong()
-        val exceedsLimit = count < 0L || count > maximum - generatedExtenderCount
-        if (exceedsLimit) {
-            diagnostics += mathResourceLimitDiagnostic(
-                code = DiagnosticCode.ExtenderCountLimitExceeded,
-                resource = "extenderCount",
-                actual = saturatingNonNegativeAdd(generatedExtenderCount, count),
-                limit = resourceLimits.maximumExtenderCount,
-                range = range,
-            )
-            return false
-        }
-        generatedExtenderCount += count
-        return true
-    }
-
-    internal fun recordConstructionFailure(failure: OpenTypeMathException, range: SourceRange) {
-        diagnostics += if (failure.diagnosticCode == DiagnosticCode.ExtenderCountLimitExceeded) {
-            mathResourceLimitDiagnostic(
-                code = failure.diagnosticCode,
-                resource = "extenderCount",
-                actual = saturatingNonNegativeAdd(
-                    generatedExtenderCount,
-                    failure.resourceActual ?: (resourceLimits.maximumExtenderCount + 1L),
-                ),
-                limit = resourceLimits.maximumExtenderCount,
-                range = range,
-            )
-        } else {
-            MathDiagnostic(
-                code = failure.diagnosticCode,
-                message = failure.message ?: "OpenType math construction exceeded its resource limit",
-                range = range,
-            )
-        }
     }
 
     internal fun measureGlyphForFace(
@@ -184,16 +130,7 @@ internal class MathLayoutPass(
         size: Float,
         style: MathStyle,
         range: SourceRange,
-    ): MeasuredMathRun {
-        val key = OutlineGlyphMeasurementKey(faceId, glyphId, size.toRawBits(), style)
-        return outlineGlyphMeasurements.getOrPut(key) {
-            if (faceId == glyphSource.faceId) {
-                glyphSource.measureGlyphOutlineBounds(glyphId, size, style, range)
-            } else {
-                glyphSource.measureGlyphOutlineBoundsForFace(faceId, glyphId, size, style, range)
-            }
-        }
-    }
+    ): MeasuredMathRun = outlineGlyphMeasurements.measure(faceId, glyphId, size, style, range)
 
     internal fun measureConstructionGlyphForFace(
         faceId: MathFaceId,
@@ -305,32 +242,22 @@ internal class MathLayoutPass(
             MathMode.Inline -> MathLineBreakPolicy.InlineTrailingOperators
             MathMode.Display -> MathLineBreakPolicy.ResponsiveDisplayLeadingOperators
         }
-        val internalBreakpointCount = mathBreakpointCount(fragments, breakPolicy)
-        if (internalBreakpointCount > resourceLimits.maximumBreakpointCount) {
-            diagnostics += mathResourceLimitDiagnostic(
-                code = DiagnosticCode.BreakpointCountLimitExceeded,
-                resource = "breakpointCount",
-                actual = internalBreakpointCount,
-                limit = resourceLimits.maximumBreakpointCount,
-                range = parsed.root.range,
-            )
-        }
+        breakpointLimitDiagnostic(fragments, breakPolicy, resourceLimits.maximumBreakpointCount, parsed.root.range)
+            ?.let { diagnostics += it }
         val lineMetrics = formulaLineMetrics(horizontal.laid.box, initialStyle)
-        decision(
-            "Os2TypographicMathLineExtents",
-            parsed.root.range,
-            "fontAscentPx" to lineMetrics.fontAscentPx,
-            "fontDescentPx" to lineMetrics.fontDescentPx,
-            "fontLineGapPx" to lineMetrics.fontLineGapPx,
-            "mathLeadingPx" to lineMetrics.mathLeadingPx,
-            "inkAscentPx" to lineMetrics.inkAscentPx,
-            "inkDescentPx" to lineMetrics.inkDescentPx,
-            "texBoxAscentPx" to horizontal.laid.box.ascent,
-            "texBoxDescentPx" to horizontal.laid.box.descent,
-            "hostReservePolicy" to "MaxOfTypographicLineTeXBoxAndPaintInk",
-            "logicalAscentPx" to lineMetrics.logicalAscentPx,
-            "logicalDescentPx" to lineMetrics.logicalDescentPx,
-        )
+        decisionLog.record("Os2TypographicMathLineExtents", parsed.root.range, capacity = 11) {
+            putDetail("fontAscentPx", lineMetrics.fontAscentPx)
+            putDetail("fontDescentPx", lineMetrics.fontDescentPx)
+            putDetail("fontLineGapPx", lineMetrics.fontLineGapPx)
+            putDetail("mathLeadingPx", lineMetrics.mathLeadingPx)
+            putDetail("inkAscentPx", lineMetrics.inkAscentPx)
+            putDetail("inkDescentPx", lineMetrics.inkDescentPx)
+            putDetail("texBoxAscentPx", horizontal.laid.box.ascent)
+            putDetail("texBoxDescentPx", horizontal.laid.box.descent)
+            putDetail("hostReservePolicy", "MaxOfTypographicLineTeXBoxAndPaintInk")
+            putDetail("logicalAscentPx", lineMetrics.logicalAscentPx)
+            putDetail("logicalDescentPx", lineMetrics.logicalDescentPx)
+        }
         val resultDiagnostics = diagnostics.distinct()
         val resultDecisions = decisions.toList()
         val dumpMetadata = MathLayoutDebugDumpMetadata(
@@ -389,14 +316,6 @@ internal class MathLayoutPass(
         is MathDisplayRows -> layoutDisplayRows(node, alphabetOverride)
         is MathTaggedEquation -> layoutTaggedEquation(node, alphabetOverride)
         is MathEquationTag -> layoutMisplacedEquationTag(node, style)
-        is MathExplicitRowBreak -> LaidNode(
-            node,
-            emptyBox(node.range),
-            MathAtomClass.Ordinary,
-            0f,
-            style,
-            ScriptBaseKind.CompoundBox,
-        )
         is MathScripts -> when (val base = node.base) {
             is MathOperator -> layoutOperatorScripts(node, base, style, alphabetOverride)
             is MathOperatorName -> layoutOperatorNameScripts(node, base, style, alphabetOverride)
@@ -416,49 +335,15 @@ internal class MathLayoutPass(
             style,
             ScriptBaseKind.CompoundBox,
         )
-        is MathStyleDeclaration -> LaidNode(
-            node,
-            emptyBox(node.range),
-            MathAtomClass.Ordinary,
-            0f,
-            style,
-            ScriptBaseKind.CompoundBox,
-        )
         is MathTexLogo -> layoutTexLogo(node, style, alphabetOverride)
-        is MathSizeDeclaration -> LaidNode(
-            node,
-            emptyBox(node.range),
-            MathAtomClass.Ordinary,
-            0f,
-            style,
-            ScriptBaseKind.CompoundBox,
-        )
-        is MathColorDeclaration -> LaidNode(
-            node,
-            emptyBox(node.range),
-            MathAtomClass.Ordinary,
-            0f,
-            style,
-            ScriptBaseKind.CompoundBox,
-        )
-        is MathAlphabetDeclaration -> LaidNode(
-            node,
-            emptyBox(node.range),
-            MathAtomClass.Ordinary,
-            0f,
-            style,
-            ScriptBaseKind.CompoundBox,
-        )
-        is MathVersionDeclaration -> LaidNode(
-            node,
-            emptyBox(node.range),
-            MathAtomClass.Ordinary,
-            0f,
-            style,
-            ScriptBaseKind.CompoundBox,
-        )
         is MathAlphabetScope -> layoutAlphabetScopeNode(node, style)
         is MathVersionScope -> layoutMathVersionScopeNode(node, style)
+        is MathExplicitRowBreak,
+        is MathStyleDeclaration,
+        is MathSizeDeclaration,
+        is MathColorDeclaration,
+        is MathAlphabetDeclaration,
+        is MathVersionDeclaration,
         is MathErrorNode -> LaidNode(
             node,
             emptyBox(node.range),
@@ -486,93 +371,18 @@ internal class MathLayoutPass(
         range = sourceRange,
     )
 
-
     /**
      * XeTeX native character noads use the glyph's exact bounding box in `make_scripts`.
      * Replace the replayed leaf box itself so the constraint calculation, painted baseline,
      * completed MathBox, and recursive clean-box metric all share one placement. Compound boxes
      * already carry their completed TeX metrics and must not be flattened back to glyph ink.
      */
-    internal fun LaidNode.withNativeOutlineBoxForSideScriptPlacement(): LaidNode {
-        if (scriptBaseKind != ScriptBaseKind.Character || box.glyphs.isEmpty()) {
-            return copy(box = box.completedTeXBox())
+    internal fun LaidNode.withNativeOutlineBoxForSideScriptPlacement(): LaidNode =
+        if (scriptBaseKind == ScriptBaseKind.Character && box.glyphs.isNotEmpty()) {
+            withBox(characterOutlineBox(box))
+        } else {
+            withBox(box.completedTeXBox())
         }
-        val evidence = mutableSetOf<MathTeXCleanBoxEvidence>()
-        val outlineGlyphs = box.glyphs.map { placement ->
-            if (mathFontForFaceOrNull(placement.faceId) == null) {
-                evidence += MathTeXCleanBoxEvidence.GlyphOutline
-                return@map placement
-            }
-            val measured = measureGlyphOutlineForFace(
-                placement.faceId,
-                placement.glyphId,
-                placement.fontSizePx,
-                placement.style,
-                placement.sourceRange,
-            )
-            evidence += if (measured.boundsSource == MathGlyphBoundsSource.Outline) {
-                MathTeXCleanBoxEvidence.GlyphOutline
-            } else {
-                MathTeXCleanBoxEvidence.FontReportedGlyphBounds
-            }
-            val glyph = measured.glyphs.singleOrNull() ?: return@map placement
-            placement.copy(inkBounds = glyph.inkBounds.translated(placement.x, placement.baselineY))
-        }
-        val left = outlineGlyphs.minOfOrNull { it.inkBounds.left } ?: 0f
-        val top = outlineGlyphs.minOfOrNull { it.inkBounds.top } ?: 0f
-        val right = outlineGlyphs.maxOfOrNull { it.inkBounds.right } ?: 0f
-        val bottom = outlineGlyphs.maxOfOrNull { it.inkBounds.bottom } ?: 0f
-        val logicalAdvance = outlineGlyphs.maxOfOrNull { it.x + it.advance } ?: box.width
-        val ascent = (-top).coerceAtLeast(0f)
-        val descent = bottom.coerceAtLeast(0f)
-        return copy(
-            box = box.copy(
-                width = logicalAdvance,
-                ascent = ascent,
-                descent = descent,
-                inkBounds = MathRect(left, top, right, bottom),
-                glyphs = outlineGlyphs,
-                texCleanBoxMetrics = MathTeXCleanBoxMetrics(
-                    ascent = ascent,
-                    descent = descent,
-                    policy = MathTeXCleanBoxPolicy.GlyphOutlineUnion,
-                    evidence = evidence,
-                ),
-            ),
-        )
-    }
-
-    internal fun MathBox.completedTeXBox(): MathBox = copy(
-        ascent = texCleanBoxMetrics.ascent,
-        descent = texCleanBoxMetrics.descent,
-    )
-
-    /** XeTeX `clean_box` completes a math field with its terminal italic correction. */
-    internal fun LaidNode.completedTeXMathField(): LaidNode = copy(
-        box = box.completedTeXBox().copy(width = box.width + italicCorrectionPx.coerceAtLeast(0f)),
-        italicCorrectionPx = 0f,
-    )
-
-    /** XeTeX `clean_box` retains a character field's terminal italic correction. */
-    internal fun LaidNode.completedTeXScriptFieldWidth(): Float =
-        box.width + italicCorrectionPx.coerceAtLeast(0f)
-
-    internal fun PendingHorizontalItem.layoutIndividually(): HorizontalItem {
-        val laid = withUserSizeScale(sizeScale) {
-            layoutNode(node, style, alphabetOverride).let { result ->
-                if (paintColor == null) result else result.copy(box = result.box.withInheritedPaintColor(paintColor))
-            }
-        }
-        return HorizontalItem(
-            node = node,
-            laid = laid,
-            glueBefore = MathGlueAdjustment.Zero,
-            atomClass = MathAtomClass.Ordinary,
-            participatesInNoadSpacing = node !is MathExplicitSpace,
-            leadingKernPx = laid.horizontalKernPx,
-            sizeScale = sizeScale,
-        )
-    }
 
     internal fun fontSize(style: MathStyle): Float = userSizeScale * when (style.level) {
         MathStyleLevel.Display, MathStyleLevel.Text -> baseFontSizePx
@@ -591,162 +401,8 @@ internal class MathLayoutPass(
     }
 
     internal fun decision(name: String, range: SourceRange, vararg details: Pair<String, Any?>) {
-        decisions += MathLayoutDecision(name, range, details.associate { it.first to it.second.toString() })
+        decisionLog.record(name, range, details)
     }
-
-    internal data class LaidNode(
-        val node: MathNode,
-        val box: MathBox,
-        val atomClass: MathAtomClass,
-        val italicCorrectionPx: Float,
-        val style: MathStyle,
-        val scriptBaseKind: ScriptBaseKind,
-        val horizontalKernPx: Float = 0f,
-    )
-
-    private data class OutlineGlyphMeasurementKey(
-        val faceId: MathFaceId,
-        val glyphId: UShort,
-        val fontSizeBits: Int,
-        val style: MathStyle,
-    )
-
-    internal data class StackedLimitsPlacement(
-        val box: MathBox,
-        val base: LaidNode,
-        val upper: LaidNode?,
-        val lower: LaidNode?,
-        val upperGapMin: Float,
-        val upperBaselineRiseMin: Float,
-        val lowerGapMin: Float,
-        val lowerBaselineDropMin: Float,
-        val upperOuterPadding: Float,
-        val lowerOuterPadding: Float,
-        val upperShift: Float?,
-        val lowerShift: Float?,
-        val halfItalicCorrection: Float,
-        val logicalWidth: Float,
-        val baseX: Float,
-        val upperX: Float?,
-        val lowerX: Float?,
-    ) {
-        val actualUpperGap: Float?
-            get() = upper?.let { upperShift!! - base.box.ascent - it.box.descent }
-        val actualUpperRise: Float?
-            get() = upperShift?.minus(base.box.ascent)
-        val actualLowerGap: Float?
-            get() = lower?.let { lowerShift!! - base.box.descent - it.box.ascent }
-        val actualLowerDrop: Float?
-            get() = lowerShift?.minus(base.box.descent)
-
-    }
-
-    internal data class AccentAttachmentEvidence(
-        val valuePx: Float,
-        val policy: String,
-        val ignoredDeviceAdjustment: MathDeviceAdjustment? = null,
-    )
-
-    internal data class MeasurementLayoutNode(
-        val node: LaidNode,
-        val diagnostics: List<MathDiagnostic>,
-        val decisions: List<MathLayoutDecision>,
-    )
-
-    internal data class AmsmathArrowFaceEvidence(
-        val faceId: MathFaceId,
-        val head: MeasuredOutlineConstructionRun,
-        val relbar: MeasuredOutlineConstructionRun,
-    )
-
-    internal data class DelimiterTargetEvidence(
-        val innerCleanAscentPx: Float,
-        val innerCleanDescentPx: Float,
-        val axisHeightPx: Float,
-        val maxAxisDistancePx: Float,
-        val factor: Int,
-        val shortfallPx: Float,
-        val factorTargetPx: Float,
-        val shortfallTargetPx: Float,
-        val targetPx: Float,
-        val targetPolicy: String = "XeTeXMakeLeftRightAxisFactorShortfall",
-        val fixedSize: MathFixedDelimiterSize? = null,
-        val amsmathFactor: Float? = null,
-        val mathStrutAscentPx: Float? = null,
-        val mathStrutDescentPx: Float? = null,
-        val bigSizePx: Float? = null,
-        val requestedExtentPx: Float? = null,
-        val vcenterAscentPx: Float? = null,
-        val vcenterDescentPx: Float? = null,
-    )
-
-    internal data class PlacedVerticalConstruction(
-        val width: Float,
-        val glyphs: List<MathGlyphPlacement>,
-        val boxAscentPx: Float,
-        val boxDescentPx: Float,
-        val topStrokeEvidence: MathConstructionOutlineEvidence.Available?,
-        val outlineEvidenceFailure: MathConstructionOutlineUnavailableReason?,
-        val componentHorizontalOriginsPx: List<Float>,
-        val componentBottomOriginsPx: List<Float>,
-        val componentBaselineOriginsPx: List<Float>,
-        val placementOrigin: String,
-        val placementPolicy: String,
-    )
-
-    internal data class HorizontalItem(
-        val node: MathNode,
-        val laid: LaidNode,
-        val glueBefore: MathGlueAdjustment,
-        val atomClass: MathAtomClass,
-        val leadingKernPx: Float = 0f,
-        val trailingItalicCorrectionPx: Float = 0f,
-        /** False for explicit glue/kern nodes, which never become TeX noads or alter Bin repair. */
-        val participatesInNoadSpacing: Boolean = true,
-        /** The size declaration active over this atom; the pair glue before it uses this scale. */
-        val sizeScale: Float? = null,
-    )
-
-    internal data class PendingHorizontalItem(
-        val node: MathNode,
-        val style: MathStyle,
-        val alphabetOverride: MathAlphabetOverride?,
-        val paintColor: MathPaintColor?,
-        /** Absolute size override from a LaTeX size declaration; null inherits the ambient size. */
-        val sizeScale: Float? = null,
-    )
-
-    internal data class HorizontalLayout(
-        val laid: LaidNode,
-        val items: List<HorizontalItem>,
-    )
-
-    internal data class MathAlphabetOverride(
-        val family: MathFamily? = null,
-        val alphabet: MathAlphabet? = null,
-        val version: MathVersion? = null,
-    )
-
-    internal data class CancelStrokeGeometry(
-        val startX: Float,
-        val startY: Float,
-        val endX: Float,
-        val endY: Float,
-        val slopeX: Int,
-        val slopeY: Int,
-        val shapeClass: String,
-        val classificationWidth: Float,
-        val classificationHeight: Float,
-    )
-
-    internal data class OperatorLimitsSemantics(
-        val identity: String,
-        val declaredPolicy: MathLimitsPolicy,
-        val explicit: Boolean,
-        val modifierRange: SourceRange?,
-        val sideScriptHorizontalPolicy: SideScriptHorizontalPolicy,
-        val sideScriptGeometry: String,
-    )
 }
 
 private const val DEFAULT_NULL_DELIMITER_SPACE_EM = 0.12f

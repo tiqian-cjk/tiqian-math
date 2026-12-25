@@ -193,5 +193,63 @@ class MathMacroExpanderTest {
         assertEquals(1, parsed.root.children.size)
     }
 
+    @Test
+    fun nestedCallsCannotReadPastTheirReplacementIntoTheParentInput() {
+        val expander = MathMacroExpander(
+            listOf(
+                MathMacroDefinition("wrapper", 0, "p\\need"),
+                MathMacroDefinition("need", 1, "[#1]"),
+            ),
+        )
+        val source = "\\wrapper{z}"
+        val result = expander.expand(tokens(source))
+
+        assertEquals(listOf("p", "need", "{", "z", "}", ""), result.tokens.map { it.text })
+        val error = result.diagnostics.single()
+        assertEquals(DiagnosticCode.MissingMacroArgument, error.code)
+        assertEquals(SourceRange(0, source.indexOf('{')), error.range)
+        assertEquals(result.tokens[1].range, error.range)
+        assertEquals(tokens("{z}").map { it.kind }, result.tokens.drop(2).map { it.kind })
+    }
+
+    @Test
+    fun nestedOutputUsesOneBudgetButPreservesEachTokenRangeAndOneFinalEnd() {
+        val expander = MathMacroExpander(
+            listOf(
+                MathMacroDefinition("wrap", 1, "L\\double{#1}R"),
+                MathMacroDefinition("double", 1, "#1#1"),
+            ),
+        )
+        val source = "p\\wrap{a}q"
+        val invocation = SourceRange(1, 9)
+        val argument = SourceRange(7, 8)
+        val suffix = SourceRange(9, 10)
+        val end = MathToken(MathTokenKind.End, "", SourceRange(source.length, source.length))
+        val input = tokens(source)
+        val whole = expander.expand(input)
+        assertTrue(whole.diagnostics.isEmpty())
+        for (limit in 2..5) {
+            val prefix = expander.expand(input, MathResourceLimits(maximumTokenCount = limit))
+            assertEquals(whole.tokens.take(limit) + end, prefix.tokens)
+            val error = prefix.diagnostics.single()
+            assertEquals(DiagnosticCode.TokenCountLimitExceeded, error.code)
+            assertEquals(whole.tokens[limit].range, error.range)
+        }
+        assertEquals(listOf("p", "L", "a", "a", "R", "q", ""), whole.tokens.map { it.text })
+        assertEquals(
+            listOf(SourceRange(0, 1), invocation, argument, argument, invocation, suffix, end.range),
+            whole.tokens.map { it.range },
+        )
+    }
+
+    @Test
+    fun definitionNamesFollowAsciiControlWordGrammar() {
+        for (name in listOf("", "foo1", "α", "x_y", "bad\n")) {
+            assertFailsWith<IllegalArgumentException> { MathMacroDefinition(name, 0, "x") }
+        }
+        val expander = MathMacroExpander(listOf(MathMacroDefinition("aZ", 0, "x")))
+        assertEquals("x", expander.expand(tokens("\\aZ")).tokens.first().text)
+    }
+
     private fun tokens(source: String): List<MathToken> = MathTokenizer().tokenize(source).tokens
 }

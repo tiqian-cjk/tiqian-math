@@ -3,7 +3,6 @@ package org.tiqian.math.font.opentype
 import org.tiqian.math.core.DiagnosticCode
 import org.tiqian.math.core.MathResourceLimits
 import kotlin.math.abs
-import kotlin.math.ceil
 
 data class OpenTypeMathFont(
     val bytes: ByteArray,
@@ -98,8 +97,10 @@ data class OpenTypeMathFont(
             // XeTeX make_math_accent keeps the largest variant whose advance does not exceed
             // the clean nucleus width. The first wider variant terminates the search without
             // being selected.
-            val variant = construction.variants.take(firstAtOrAbove + 1)
-                .lastOrNull { it.advanceMeasurement <= target }
+            val candidate = construction.variants[firstAtOrAbove]
+            val variant = if (candidate.advanceMeasurement <= target) candidate else {
+                construction.variants.getOrNull(firstAtOrAbove - 1)
+            }
             if (variant == null || variant.glyphId == request.baseGlyphId) {
                 return MathVerticalConstruction(
                     kind = MathConstructionKind.BaseGlyph,
@@ -271,45 +272,15 @@ data class OpenTypeMathFont(
     fun verticalAssemblyValidation(baseGlyphId: UShort): MathGlyphAssemblyValidation? =
         verticalConstructions[baseGlyphId]?.assembly?.let(::validateAssembly)
 
-    private fun validateAssembly(assembly: MathGlyphAssembly): MathGlyphAssemblyValidation {
-        val extenders = assembly.parts.filter { it.extender }
-        val extenderAdvance = extenders.sumOf { it.fullAdvance.toLong() }
-        val nonOverlappingAdvance = extenderAdvance -
-            assembly.minimumConnectorOverlap.toLong() * extenders.size
-        // Only connector ends that can meet another part are constrained. The bottom
-        // non-extender's outer start and top non-extender's outer end are not connections;
-        // real Lete/STIX constructions intentionally store zero there.
-        val adjacentConnections = assembly.parts.zipWithNext()
-        val shortAdjacentConnector = adjacentConnections.any { (lower, upper) ->
-            lower.endConnectorLength < assembly.minimumConnectorOverlap ||
-                upper.startConnectorLength < assembly.minimumConnectorOverlap
+    /** Iterate the selected records in font order without materializing the expanded part list. */
+    private inline fun MathGlyphAssembly.forEachSelectedPart(
+        repetitions: Int,
+        action: (MathGlyphAssemblyPart, Int) -> Unit,
+    ) {
+        for (part in parts) {
+            val count = if (part.extender) repetitions else 1
+            if (count > 0) action(part, count)
         }
-        // An extender can be repeated next to itself even when it appears only once in the
-        // source part list, so both of its connector ends participate in a possible join.
-        val shortExtenderSelfConnector = extenders.any {
-            it.startConnectorLength < assembly.minimumConnectorOverlap ||
-                it.endConnectorLength < assembly.minimumConnectorOverlap
-        }
-        val reasons = buildSet {
-            if (extenders.isEmpty()) add(MathGlyphAssemblyInvalidReason.NoExtender)
-            if (nonOverlappingAdvance <= 0L) {
-                add(MathGlyphAssemblyInvalidReason.NonPositiveExtenderGrowth)
-            }
-            if (shortAdjacentConnector || shortExtenderSelfConnector) {
-                add(MathGlyphAssemblyInvalidReason.ConnectorShorterThanMinimumOverlap)
-            }
-        }
-        return MathGlyphAssemblyValidation(
-            valid = reasons.isEmpty(),
-            invalidReasons = reasons,
-            extenderCount = extenders.size,
-            nonExtenderCount = assembly.parts.size - extenders.size,
-            extenderNonOverlappingAdvance = nonOverlappingAdvance,
-            checkedConnectionCount = adjacentConnections.size + extenders.size,
-            validationPolicy = "TiqianOpenTypeTerminalConnectorCompatibility",
-            specificationDivergence =
-                "MathMLCore5.3.1RequiresEveryTerminalConnectorAtLeastMinimum",
-        )
     }
 
     private fun assemble(
@@ -321,37 +292,43 @@ data class OpenTypeMathFont(
     ): MathVerticalConstruction {
         check(validation.valid)
         val rMin = mathMlExtenderRepetitions(assembly, validation, target, resourceLimits)
-        val minimumOverlap = assembly.minimumConnectorOverlap.toFloat()
-        val sequence = buildList {
-            assembly.parts.forEach { part ->
-                if (!part.extender) add(part) else repeat(rMin) { add(part) }
-            }
-        }
-        check(sequence.isNotEmpty())
+        val componentCount = validation.nonExtenderCount + validation.extenderCount * rMin
+        check(componentCount > 0)
 
-        val connectionMaxima = sequence.zipWithNext { lower, upper ->
-            minOf(lower.endConnectorLength, upper.startConnectorLength).toFloat()
+        // MathML Core 5.3.1 o_max is uniform. A repeated part contributes one
+        // connector maximum against itself, regardless of how many times it repeats.
+        var zeroOverlapSize = 0
+        var previous: MathGlyphAssemblyPart? = null
+        var connectorLimit = Int.MAX_VALUE
+        assembly.forEachSelectedPart(rMin) { part, count ->
+            zeroOverlapSize += part.fullAdvance * count
+            previous?.let { lower ->
+                connectorLimit = minOf(connectorLimit, lower.endConnectorLength, part.startConnectorLength)
+            }
+            if (count > 1) {
+                connectorLimit = minOf(connectorLimit, part.endConnectorLength, part.startConnectorLength)
+            }
+            previous = part
         }
-        val zeroOverlapSize = sequence.sumOf { it.fullAdvance }.toFloat()
-        // MathML Core 5.3.1 o_max: one overlap for all connections, bounded by both
-        // the target-derived theoretical value and every participating connector pair.
-        val oMax = if (sequence.size <= 1) {
+        val oMax = if (componentCount == 1) {
             0f
         } else {
-            val oMaxTheoretical = (zeroOverlapSize - target) / (sequence.size - 1)
-            minOf(oMaxTheoretical, connectionMaxima.min()).coerceAtLeast(minimumOverlap)
+            val theoretical = (zeroOverlapSize.toFloat() - target) / (componentCount - 1)
+            minOf(theoretical, connectorLimit.toFloat()).coerceAtLeast(assembly.minimumConnectorOverlap.toFloat())
         }
-        val overlaps = List(connectionMaxima.size) { oMax }
-
-        var offset = 0f
-        val components = sequence.mapIndexed { index, part ->
-            MathGlyphComponent(part.glyphId, offset).also {
-                if (index < sequence.lastIndex) {
-                    offset += part.fullAdvance - overlaps[index]
+        val overlaps = List(componentCount - 1) { oMax }
+        val components = ArrayList<MathGlyphComponent>(componentCount)
+        var actualAdvance = 0f
+        assembly.forEachSelectedPart(rMin) { part, count ->
+            repeat(count) {
+                components += MathGlyphComponent(part.glyphId, actualAdvance)
+                actualAdvance += if (components.size < componentCount) {
+                    part.fullAdvance - oMax
+                } else {
+                    part.fullAdvance.toFloat()
                 }
             }
         }
-        val actualAdvance = offset + sequence.last().fullAdvance
         return MathVerticalConstruction(
             MathConstructionKind.Assembly,
             components,
@@ -367,32 +344,6 @@ data class OpenTypeMathFont(
             // every part record, including an extender skipped when rMin is zero.
             orthogonalAdvancePx = assembly.parts.maxOf { glyphAdvanceWidthPx(it.glyphId) },
         )
-    }
-
-    /** Resolves MathML Core r_min and checks the extender budget before list materialization. */
-    private fun mathMlExtenderRepetitions(
-        assembly: MathGlyphAssembly,
-        validation: MathGlyphAssemblyValidation,
-        target: Float,
-        resourceLimits: MathResourceLimits,
-    ): Int {
-        check(validation.valid)
-        val nonExtenderAdvance = assembly.parts.sumOf { part ->
-            if (part.extender) 0L else part.fullAdvance.toLong()
-        }
-        val repetitionsNumerator = target.toDouble() - nonExtenderAdvance.toDouble() +
-            assembly.minimumConnectorOverlap.toDouble() * (validation.nonExtenderCount - 1)
-        val minimumRepetitions = if (validation.nonExtenderCount == 0) 1L else 0L
-        val calculatedRepetitions = ceil(
-            repetitionsNumerator / validation.extenderNonOverlappingAdvance.toDouble(),
-        ).coerceAtLeast(minimumRepetitions.toDouble())
-        if (!calculatedRepetitions.isFinite() || calculatedRepetitions > Int.MAX_VALUE.toDouble()) {
-            throw extenderLimitException(Long.MAX_VALUE, resourceLimits.maximumExtenderCount)
-        }
-        val repetitions = calculatedRepetitions.toLong()
-        val extenderCount = repetitions * validation.extenderCount.toLong()
-        checkExtenderLimit(extenderCount, resourceLimits.maximumExtenderCount)
-        return repetitions.toInt()
     }
 
     /**
@@ -418,46 +369,57 @@ data class OpenTypeMathFont(
             resourceLimits = resourceLimits,
         )
 
-        val sequence = buildList {
-            assembly.parts.forEach { part ->
-                if (part.extender) repeat(repetitions) { add(part) } else add(part)
-            }
-        }
-        check(sequence.isNotEmpty())
-        val glyphExtents = sequence.map { part ->
-            resolvedConstructionDesignUnits(
+        val componentCount = validation.nonExtenderCount + validation.extenderCount * repetitions
+        check(componentCount > 0)
+        val connectorCount = componentCount - 1
+        val glyphExtents = ArrayList<Float>(componentCount)
+        val maximumOverlaps = ArrayList<Float>(connectorCount)
+        val minimumOverlaps = ArrayList<Float>(connectorCount)
+        var previousEndConnector = 0f
+        var extentSum = 0f
+        var maximumOverlapSum = 0f
+        var capacity = 0.0
+        assembly.forEachSelectedPart(repetitions) { part, count ->
+            // Repetitions of one record use the same glyph at the same size. Keep
+            // separate records independent, even if their glyph IDs coincide.
+            val extent = resolvedConstructionDesignUnits(
                 valuePx = glyphVerticalExtentPx(part.glyphId),
                 fontSizePx = fontSizePx,
                 resourceLimits = resourceLimits,
                 label = "assembly glyph extent",
             )
-        }
-        val maximumOverlaps = mutableListOf<Float>()
-        val minimumOverlaps = mutableListOf<Float>()
-        var previousEndConnector = 0f
-        sequence.forEachIndexed { index, part ->
-            val maximumOverlap = minOf(part.startConnectorLength.toFloat(), previousEndConnector)
-            if (index > 0) {
-                maximumOverlaps += maximumOverlap
-                minimumOverlaps += minOf(maximumOverlap, assembly.minimumConnectorOverlap.toFloat())
+            // Preserve both Float sums in component order. The stretch differences
+            // are computed in Float, then accumulated in Double as in XeTeX replay.
+            repeat(count) {
+                if (glyphExtents.isNotEmpty()) {
+                    val maximum = minOf(part.startConnectorLength.toFloat(), previousEndConnector)
+                    val minimum = minOf(maximum, assembly.minimumConnectorOverlap.toFloat())
+                    maximumOverlaps += maximum
+                    minimumOverlaps += minimum
+                    maximumOverlapSum += maximum
+                    capacity += (maximum - minimum).toDouble()
+                }
+                glyphExtents += extent
+                extentSum += extent
+                previousEndConnector = part.endConnectorLength.toFloat()
             }
-            previousEndConnector = part.endConnectorLength.toFloat()
         }
-        val naturalAdvance = glyphExtents.sum() - maximumOverlaps.sum()
-        val stretchCapacity = maximumOverlaps.zip(minimumOverlaps).sumOf { (maximum, minimum) ->
-            (maximum - minimum).toDouble()
-        }.toFloat()
+        val naturalAdvance = extentSum - maximumOverlapSum
+        val stretchCapacity = capacity.toFloat()
         val appliedStretch = (target - naturalAdvance).coerceIn(0f, stretchCapacity)
         val glueRatio = if (stretchCapacity > 0f) appliedStretch / stretchCapacity else 0f
-        val actualOverlaps = maximumOverlaps.zip(minimumOverlaps).map { (maximum, minimum) ->
-            maximum - glueRatio * (maximum - minimum)
-        }
-
+        val actualOverlaps = ArrayList<Float>(connectorCount)
+        val components = ArrayList<MathGlyphComponent>(componentCount)
         var offset = 0f
-        val components = sequence.mapIndexed { index, part ->
-            MathGlyphComponent(part.glyphId, offset).also {
-                if (index < sequence.lastIndex) {
-                    offset += glyphExtents[index] - actualOverlaps[index]
+        assembly.forEachSelectedPart(repetitions) { part, count ->
+            repeat(count) {
+                val index = components.size
+                components += MathGlyphComponent(part.glyphId, offset)
+                if (index < connectorCount) {
+                    val maximum = maximumOverlaps[index]
+                    val overlap = maximum - glueRatio * (maximum - minimumOverlaps[index])
+                    actualOverlaps += overlap
+                    offset += glyphExtents[index] - overlap
                 }
             }
         }
@@ -481,80 +443,6 @@ data class OpenTypeMathFont(
             assemblyMaximumConnectorOverlaps = maximumOverlaps,
             assemblyMinimumConnectorOverlaps = minimumOverlaps,
         )
-    }
-
-    /**
-     * Closed-form XeTeX repetition search at minimum connector overlap.
-     *
-     * Repetition zero is structurally special because extender records disappear, and is only
-     * valid when a non-extender remains. From one repetition onward, every additional round
-     * contributes the validated non-overlapping extender advance exactly once. Exact integer
-     * design-unit sums avoid the old Float
-     * accumulation boundary drift, keep selection O(part count), and let the selected extender
-     * total be checked before the O(output size) sequence is materialized.
-     */
-    private fun xeTeXExtenderRepetitions(
-        assembly: MathGlyphAssembly,
-        validation: MathGlyphAssemblyValidation,
-        target: Float,
-        resourceLimits: MathResourceLimits,
-    ): Int {
-        val zeroRepetitionAdvance = xeTeXMinimumOverlapAdvance(assembly, repetitions = 0)
-        val repetitions = if (
-            validation.nonExtenderCount > 0 &&
-            zeroRepetitionAdvance.toDouble() >= target.toDouble()
-        ) {
-            0L
-        } else {
-            val oneRepetitionAdvance = xeTeXMinimumOverlapAdvance(assembly, repetitions = 1)
-            if (oneRepetitionAdvance.toDouble() >= target.toDouble()) {
-                1L
-            } else {
-                val additional = ceil(
-                    (target.toDouble() - oneRepetitionAdvance.toDouble()) /
-                        validation.extenderNonOverlappingAdvance.toDouble(),
-                )
-                if (!additional.isFinite() || additional > Int.MAX_VALUE.toDouble()) {
-                    throw extenderLimitException(Long.MAX_VALUE, resourceLimits.maximumExtenderCount)
-                }
-                1L + additional.toLong()
-            }
-        }
-        val extenderCount = repetitions * validation.extenderCount.toLong()
-        checkExtenderLimit(extenderCount, resourceLimits.maximumExtenderCount)
-        if (repetitions > Int.MAX_VALUE.toLong()) {
-            throw extenderLimitException(extenderCount, resourceLimits.maximumExtenderCount)
-        }
-        return repetitions.toInt()
-    }
-
-    private fun xeTeXMinimumOverlapAdvance(
-        assembly: MathGlyphAssembly,
-        repetitions: Int,
-    ): Long {
-        var advance = 0L
-        var previousEndConnector = 0
-        assembly.parts.forEach { part ->
-            val count = if (part.extender) repetitions else 1
-            if (count == 0) return@forEach
-            val firstOverlap = minOf(
-                part.startConnectorLength,
-                assembly.minimumConnectorOverlap,
-                previousEndConnector,
-            )
-            advance += part.fullAdvance.toLong() - firstOverlap.toLong()
-            if (count > 1) {
-                val repeatedOverlap = minOf(
-                    part.startConnectorLength,
-                    assembly.minimumConnectorOverlap,
-                    part.endConnectorLength,
-                )
-                advance += (count - 1).toLong() *
-                    (part.fullAdvance.toLong() - repeatedOverlap.toLong())
-            }
-            previousEndConnector = part.endConnectorLength
-        }
-        return advance
     }
 
     private companion object {
@@ -588,17 +476,6 @@ data class OpenTypeMathFont(
         }
         return resolved
     }
-
-    private fun checkExtenderLimit(actual: Long, limit: Int) {
-        if (actual > limit.toLong()) throw extenderLimitException(actual, limit)
-    }
-
-    private fun extenderLimitException(actual: Long, limit: Int): OpenTypeMathException =
-        OpenTypeMathException(
-            DiagnosticCode.ExtenderCountLimitExceeded,
-            "Math resource extenderCount=$actual exceeds limit $limit",
-            resourceActual = actual,
-        )
 }
 
 class OpenTypeMathException(

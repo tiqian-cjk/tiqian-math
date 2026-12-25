@@ -13,6 +13,8 @@ import org.tiqian.math.core.MathPaintColor
 import org.tiqian.math.core.MathPaintLayer
 import org.tiqian.math.core.MathReplayFaceOwnership
 import org.tiqian.math.core.MathRulePaintRole
+import org.tiqian.math.core.MathRulePlacement
+import org.tiqian.math.layout.MathConstructionPaintIndex
 import org.tiqian.math.layout.MathPositionedBox
 import org.tiqian.math.layout.MathRenderPlan
 
@@ -76,21 +78,25 @@ class SkiaMathRenderer(
             }
         }
         val fonts = mutableMapOf<Pair<MathFaceId, Float>, Font>()
+        fun drawRect(positioned: MathPositionedBox, rule: MathRulePlacement) {
+            paint.color = resolvedMathPaintArgb(rule.paintColor, color)
+            canvas.drawRect(
+                Rect.makeLTRB(
+                    positioned.x + rule.left,
+                    positioned.baselineFromTop + rule.top,
+                    positioned.x + rule.right,
+                    positioned.baselineFromTop + rule.bottom,
+                ),
+                paint,
+            )
+        }
+
         try {
-            boxes.forEach { positioned ->
-                positioned.box.rules.filter {
-                    it.constructionGroupId == null && it.paintLayer == MathPaintLayer.Background
-                }.forEach { rule ->
-                    paint.color = resolvedMathPaintArgb(rule.paintColor, color)
-                    canvas.drawRect(
-                        Rect.makeLTRB(
-                            positioned.x + rule.left,
-                            positioned.baselineFromTop + rule.top,
-                            positioned.x + rule.right,
-                            positioned.baselineFromTop + rule.bottom,
-                        ),
-                        paint,
-                    )
+            for (positioned in boxes) {
+                for (rule in positioned.box.rules) {
+                    if (rule.constructionGroupId == null && rule.paintLayer == MathPaintLayer.Background) {
+                        drawRect(positioned, rule)
+                    }
                 }
             }
 
@@ -101,35 +107,20 @@ class SkiaMathRenderer(
 
             drawHostText?.invoke()
 
-            boxes.forEach { positioned ->
-                positioned.box.rules.filter {
-                    it.constructionGroupId == null && it.paintLayer == MathPaintLayer.Foreground &&
-                        it.paintRole != MathRulePaintRole.Border && it.lineSegment == null
-                }.forEach { rule ->
-                    paint.color = resolvedMathPaintArgb(rule.paintColor, color)
-                    canvas.drawRect(
-                        Rect.makeLTRB(
-                            positioned.x + rule.left,
-                            positioned.baselineFromTop + rule.top,
-                            positioned.x + rule.right,
-                            positioned.baselineFromTop + rule.bottom,
-                        ),
-                        paint,
-                    )
+            for (positioned in boxes) {
+                for (rule in positioned.box.rules) {
+                    if (rule.constructionGroupId != null || rule.paintLayer != MathPaintLayer.Foreground) continue
+                    if (rule.paintRole != MathRulePaintRole.Border && rule.lineSegment == null) {
+                        drawRect(positioned, rule)
+                    }
                 }
-                val knownGroupIds = positioned.box.constructionPaintGroups.mapTo(mutableSetOf()) { it.id }
-                val referencedGroupIds = buildSet {
-                    positioned.box.glyphs.mapNotNullTo(this) { it.constructionGroupId }
-                    positioned.box.rules.mapNotNullTo(this) { it.constructionGroupId }
-                }
-                check(knownGroupIds == referencedGroupIds) {
-                    "Construction paint ownership mismatch: known=$knownGroupIds referenced=$referencedGroupIds"
-                }
+                val constructions = MathConstructionPaintIndex(positioned.box)
+                constructions.checkGroupIds()
                 positioned.box.constructionPaintGroups.forEach { group ->
                     val constructionFace = checkNotNull(faces.constructionFace(group.faceId)) {
                         "No Skia construction face ${group.faceId}"
                     }
-                    when (val outline = constructionFace.constructionOutline(positioned.box, group)) {
+                    when (val outline = constructionFace.constructionOutline(constructions, group)) {
                         is MathConstructionOutlineResult.Available -> {
                             val saveCount = canvas.save()
                             try {
@@ -144,11 +135,9 @@ class SkiaMathRenderer(
                             throw MathConstructionOutlineUnavailableException(outline)
                     }
                 }
-                positioned.box.rules.filter {
-                    it.constructionGroupId == null && it.paintLayer == MathPaintLayer.Foreground &&
-                        it.lineSegment != null
-                }.forEach { rule ->
-                    val line = checkNotNull(rule.lineSegment)
+                for (rule in positioned.box.rules) {
+                    if (rule.constructionGroupId != null || rule.paintLayer != MathPaintLayer.Foreground) continue
+                    val line = rule.lineSegment ?: continue
                     paint.color = resolvedMathPaintArgb(rule.paintColor, color)
                     paint.mode = PaintMode.STROKE
                     paint.strokeWidth = line.thickness
@@ -157,24 +146,13 @@ class SkiaMathRenderer(
                         positioned.baselineFromTop + line.startY,
                         positioned.x + line.endX,
                         positioned.baselineFromTop + line.endY,
-                    paint,
+                        paint,
                     )
                     paint.mode = PaintMode.FILL
                 }
-                positioned.box.rules.filter {
-                    it.constructionGroupId == null && it.paintLayer == MathPaintLayer.Foreground &&
-                        it.paintRole == MathRulePaintRole.Border
-                }.forEach { rule ->
-                    paint.color = resolvedMathPaintArgb(rule.paintColor, color)
-                    canvas.drawRect(
-                        Rect.makeLTRB(
-                            positioned.x + rule.left,
-                            positioned.baselineFromTop + rule.top,
-                            positioned.x + rule.right,
-                            positioned.baselineFromTop + rule.bottom,
-                        ),
-                        paint,
-                    )
+                for (rule in positioned.box.rules) {
+                    if (rule.constructionGroupId != null || rule.paintLayer != MathPaintLayer.Foreground) continue
+                    if (rule.paintRole == MathRulePaintRole.Border) drawRect(positioned, rule)
                 }
             }
         } finally {
@@ -190,55 +168,47 @@ class SkiaMathRenderer(
         paint: Paint,
         fonts: MutableMap<Pair<MathFaceId, Float>, Font>,
     ) {
-        val replayGlyphs = boxes.flatMap { positioned ->
-            positioned.box.glyphs.filter { it.constructionGroupId == null }.map { glyph ->
-                Triple(
-                    glyph,
-                    positioned.x + glyph.x,
-                    positioned.baselineFromTop + glyph.baselineY,
-                )
-            }
-        }
-        var glyphIndex = 0
-        while (glyphIndex < replayGlyphs.size) {
-            val first = replayGlyphs[glyphIndex]
-            val groupKey = Triple(
-                first.first.faceId,
-                first.first.fontSizePx,
-                resolvedMathPaintArgb(first.first.paintColor, color),
-            )
-            var groupEnd = glyphIndex + 1
-            while (groupEnd < replayGlyphs.size) {
-                val candidate = replayGlyphs[groupEnd].first
-                val candidateKey = Triple(
-                    candidate.faceId,
-                    candidate.fontSizePx,
-                    resolvedMathPaintArgb(candidate.paintColor, color),
-                )
-                if (candidateKey != groupKey) break
-                groupEnd += 1
-            }
-            val glyphs = replayGlyphs.subList(glyphIndex, groupEnd)
-            val (faceId, size, groupColor) = groupKey
-            val fontKey = faceId to size
+        // A run can span multiple boxes and skip construction glyphs, which paint later.
+        // Keep only the current run and reuse the buffers when its font or color changes.
+        var ids = ShortArray(16)
+        val positions = ArrayList<Point>()
+        fun flush(fontKey: Pair<MathFaceId, Float>, runColor: Int) {
+            val (faceId, size) = fontKey
             check(faces.replayFaceOwnership(faceId) != MathReplayFaceOwnership.Conflict) {
                 "Replay face ownership conflict for $faceId"
             }
             val replayFace = checkNotNull(faces.replayFace(faceId)) { "No Skia replay face $faceId" }
             val font = fonts.getOrPut(fontKey) { replayFace.font(size) }
             TextBlobBuilder().use { builder ->
-                builder.appendRunPos(
-                    font,
-                    glyphs.map { it.first.glyphId.toShort() }.toShortArray(),
-                    glyphs.map { Point(it.second, it.third) }.toTypedArray(),
-                )
+                val glyphs = if (positions.size == ids.size) ids else ids.copyOf(positions.size)
+                builder.appendRunPos(font, glyphs, positions.toTypedArray())
                 builder.build()?.use { blob ->
-                    paint.color = groupColor
+                    paint.color = runColor
                     canvas.drawTextBlob(blob, 0f, 0f, paint)
                 }
             }
-            glyphIndex = groupEnd
+            positions.clear()
         }
+
+        var fontKey: Pair<MathFaceId, Float>? = null
+        var runColor = 0
+        for (positioned in boxes) {
+            for (glyph in positioned.box.glyphs) {
+                if (glyph.constructionGroupId != null) continue
+                val glyphColor = resolvedMathPaintArgb(glyph.paintColor, color)
+                if (fontKey == null || fontKey.first != glyph.faceId ||
+                    fontKey.second.toBits() != glyph.fontSizePx.toBits() || runColor != glyphColor
+                ) {
+                    if (fontKey != null) flush(fontKey, runColor)
+                    fontKey = glyph.faceId to glyph.fontSizePx
+                    runColor = glyphColor
+                }
+                if (positions.size == ids.size) ids = ids.copyOf(ids.size * 2)
+                ids[positions.size] = glyph.glyphId.toShort()
+                positions += Point(positioned.x + glyph.x, positioned.baselineFromTop + glyph.baselineY)
+            }
+        }
+        if (fontKey != null) flush(fontKey, runColor)
     }
 
     private fun drawGlyphOutlines(
@@ -247,8 +217,9 @@ class SkiaMathRenderer(
         color: Int,
         paint: Paint,
     ) {
-        boxes.forEach { positioned ->
-            positioned.box.glyphs.filter { it.constructionGroupId == null }.forEach { glyph ->
+        for (positioned in boxes) {
+            for (glyph in positioned.box.glyphs) {
+                if (glyph.constructionGroupId != null) continue
                 check(faces.replayFaceOwnership(glyph.faceId) != MathReplayFaceOwnership.Conflict) {
                     "Replay face ownership conflict for ${glyph.faceId}"
                 }

@@ -3,72 +3,50 @@ package org.tiqian.math.layout
 import org.tiqian.math.core.*
 import org.tiqian.math.font.MathConstructionOutlineEvidence
 import org.tiqian.math.font.MathGlyphBoundsSource
-import org.tiqian.math.font.MeasuredOutlineConstructionRun
+import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.opentype.MathConstructionKind
 import org.tiqian.math.font.opentype.MathVerticalAssemblyPolicy
-import org.tiqian.math.font.opentype.MathVerticalConstruction
 import org.tiqian.math.font.opentype.OpenTypeMathFont
-import org.tiqian.math.layout.MathLayoutPass.LaidNode
-import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
 import kotlin.math.max
 
 /** Uses the composable TeX box metric produced with the radicand; no content guessing. */
 private fun MathLayoutPass.refineRadicalCleanBox(box: MathBox, node: MathRadical): MathBox {
     val clean = box.texCleanBoxMetrics
-    // Replay exact outlines for the radical's painted radicand without deriving its TeX box
-    // from that flattened union. The already completed clean metric remains authoritative.
-    val paintedGlyphs = box.glyphs.map { placement ->
-        if (mathFontForFaceOrNull(placement.faceId) == null) return@map placement
-        val glyph = measureGlyphOutlineForFace(
-            placement.faceId,
-            placement.glyphId,
-            placement.fontSizePx,
-            placement.style,
-            placement.sourceRange,
-        ).glyphs.singleOrNull() ?: return@map placement
-        placement.copy(inkBounds = glyph.inkBounds.translated(placement.x, placement.baselineY))
-    }
-    val painted = geometryExtents(
-        box.width,
-        paintedGlyphs,
-        box.rules,
-        box.range,
-        box.constructionPaintGroups,
-        box.hostTextRuns,
-    )
-    val refined = painted.copy(
-        ascent = clean.ascent,
-        descent = clean.descent,
-        texCleanBoxMetrics = clean,
-    )
+    val refined = radicalCleanBox(box)
     val exactOutlineBoundsAvailable =
         MathTeXCleanBoxEvidence.FontReportedGlyphBounds !in clean.evidence
     val cleanMinusPaintedInkAbove = clean.ascent - (-box.inkBounds.top).coerceAtLeast(0f)
     val cleanMinusPaintedInkBelow = clean.descent - box.inkBounds.bottom.coerceAtLeast(0f)
-    decision(
-        "TeXRadicalCleanBox",
-        node.radicand.range,
-        "policy" to clean.policy,
-        "evidence" to clean.evidence,
-        "exactGlyphOutlineBoundsAvailable" to exactOutlineBoundsAvailable,
-        "logicalAdvanceBeforePx" to box.width,
-        "logicalAdvanceAfterPx" to refined.width,
-        "logicalAscentBeforePx" to box.ascent,
-        "logicalDescentBeforePx" to box.descent,
-        "inkTopBeforePx" to box.inkBounds.top,
-        "inkBottomBeforePx" to box.inkBounds.bottom,
-        "cleanAscentPx" to refined.ascent,
-        "cleanDescentPx" to refined.descent,
-        "cleanHeightPx" to refined.height,
-        "inkTopAfterPx" to refined.inkBounds.top,
-        "inkBottomAfterPx" to refined.inkBounds.bottom,
-        "cleanMinusPaintedInkAbovePx" to cleanMinusPaintedInkAbove,
-        "cleanMinusPaintedInkBelowPx" to cleanMinusPaintedInkBelow,
-        "completedChildBoxMetricsPreserved" to
-            (clean.policy == MathTeXCleanBoxPolicy.CompletedLayoutBox),
-    )
+    decisionLog.record("TeXRadicalCleanBox", node.radicand.range, capacity = 17) {
+        putDetail("policy", clean.policy)
+        putDetail("evidence", clean.evidence)
+        putDetail("exactGlyphOutlineBoundsAvailable", exactOutlineBoundsAvailable)
+        putDetail("logicalAdvanceBeforePx", box.width)
+        putDetail("logicalAdvanceAfterPx", refined.width)
+        putDetail("logicalAscentBeforePx", box.ascent)
+        putDetail("logicalDescentBeforePx", box.descent)
+        putDetail("inkTopBeforePx", box.inkBounds.top)
+        putDetail("inkBottomBeforePx", box.inkBounds.bottom)
+        putDetail("cleanAscentPx", refined.ascent)
+        putDetail("cleanDescentPx", refined.descent)
+        putDetail("cleanHeightPx", refined.height)
+        putDetail("inkTopAfterPx", refined.inkBounds.top)
+        putDetail("inkBottomAfterPx", refined.inkBounds.bottom)
+        putDetail("cleanMinusPaintedInkAbovePx", cleanMinusPaintedInkAbove)
+        putDetail("cleanMinusPaintedInkBelowPx", cleanMinusPaintedInkBelow)
+        putDetail("completedChildBoxMetricsPreserved", (clean.policy == MathTeXCleanBoxPolicy.CompletedLayoutBox))
+    }
     return refined
 }
+
+private class RadicalTarget(
+    val mathFont: OpenTypeMathFont,
+    val gapMin: Float,
+    val ruleThickness: Float,
+    val extraAscender: Float,
+    val targetHeight: Float,
+    val base: VerticalGlyphRun,
+)
 
 internal fun MathLayoutPass.layoutRadical(
     node: MathRadical,
@@ -83,68 +61,38 @@ internal fun MathLayoutPass.layoutRadical(
     val degreeStyle = MathStyle.ScriptScript
     val degree = node.degree?.let { layoutNode(it, degreeStyle, alphabetOverride).box }
     val size = fontSize(style)
-    data class RadicalFaceCandidate(
-        val measurement: MeasuredOutlineConstructionRun,
-        val faceId: MathFaceId,
-        val mathFont: OpenTypeMathFont,
-        val gapMin: Float,
-        val ruleThickness: Float,
-        val extraAscender: Float,
-        val targetHeight: Float,
-        val baseBox: MathBox,
-        val construction: MathVerticalConstruction?,
-    )
-    val faceCandidates = constructionBaseCandidates(
-        RADICAL_SIGN,
-        size,
-        node.commandRange,
-    ).mapNotNull { measurement ->
-        val run = measurement.run
-        val glyph = run.glyphs.singleOrNull() ?: return@mapNotNull null
-        if (run.missingGlyph) return@mapNotNull null
-        val faceMathFont = mathFontForFace(glyph.faceId)
-        val faceConstants = faceMathFont.constants
-        val candidateGap = faceMathFont.scaleDesignUnits(
-            if (style.level == MathStyleLevel.Display) {
-                faceConstants.radicalDisplayStyleVerticalGap
-            } else {
-                faceConstants.radicalVerticalGap
-            },
+    fun targetFor(run: MeasuredMathRun, faceId: MathFaceId): RadicalTarget {
+        val mathFont = mathFontForFace(faceId)
+        val constants = mathFont.constants
+        val gap = mathFont.scaleDesignUnits(
+            if (style.level == MathStyleLevel.Display) constants.radicalDisplayStyleVerticalGap
+            else constants.radicalVerticalGap,
             size,
         )
-        val candidateRule = faceMathFont.scaleDesignUnits(faceConstants.radicalRuleThickness, size)
-        val candidateExtra = faceMathFont.scaleDesignUnits(faceConstants.radicalExtraAscender, size)
-        val candidateTarget = radicand.height + candidateGap + candidateRule
-        val candidateBox = measuredRunBox(run, node.commandRange, style, size)
-        RadicalFaceCandidate(
-            measurement,
-            glyph.faceId,
-            faceMathFont,
-            candidateGap,
-            candidateRule,
-            candidateExtra,
-            candidateTarget,
-            candidateBox,
-            selectVerticalConstruction(
-                baseGlyphId = glyph.glyphId,
-                normalRun = run,
-                targetHeight = candidateTarget,
-                size = size,
-                style = style,
-                range = node.commandRange,
-                assemblyPolicy = MathVerticalAssemblyPolicy.TectonicXeTeXStretchGlue,
-            ),
+        val rule = mathFont.scaleDesignUnits(constants.radicalRuleThickness, size)
+        // XeTeX selects the sign from the completed clean_box height and depth.
+        // Nested roots can carry a logical reserve outside their painted outlines.
+        return RadicalTarget(
+            mathFont = mathFont,
+            gapMin = gap,
+            ruleThickness = rule,
+            extraAscender = mathFont.scaleDesignUnits(constants.radicalExtraAscender, size),
+            targetHeight = radicand.height + gap + rule,
+            base = run.verticalGlyphs(node.commandRange, style, size),
         )
     }
-    val selectedFace = faceCandidates.firstOrNull { it.construction?.reachesTarget == true }
-        ?: faceCandidates.firstOrNull()
+    val selectedFace = selectVerticalCandidate<RadicalTarget>(
+        RADICAL_SIGN, size, style, node.commandRange,
+        MathVerticalAssemblyPolicy.TectonicXeTeXStretchGlue,
+        height = { it.targetHeight },
+        targetFor = ::targetFor,
+    )
     val baseMeasurement = selectedFace?.measurement
         ?: glyphSource.shapeOutlineConstructionBase(RADICAL_SIGN, size, node.commandRange)
     val baseRun = baseMeasurement.run
-    val constructionFaceId = selectedFace?.faceId
-        ?: baseRun.glyphs.singleOrNull()?.faceId
-        ?: glyphSource.faceId
-    val constructionMathFont = selectedFace?.mathFont ?: mathFontForFace(constructionFaceId)
+    val constructionFaceId = baseRun.glyphs.singleOrNull()?.faceId ?: glyphSource.faceId
+    val target = selectedFace?.target ?: targetFor(baseRun, constructionFaceId)
+    val constructionMathFont = target.mathFont
     val constructionConstants = constructionMathFont.constants
     val baseGlyphId = baseRun.glyphs.singleOrNull()?.glyphId
     if (baseRun.missingGlyph || baseGlyphId == null) {
@@ -155,52 +103,29 @@ internal fun MathLayoutPass.layoutRadical(
         )
     }
 
-    val gapMin = selectedFace?.gapMin ?: constructionMathFont.scaleDesignUnits(
-        if (style.level == MathStyleLevel.Display) constructionConstants.radicalDisplayStyleVerticalGap
-        else constructionConstants.radicalVerticalGap,
-        size,
-    )
-    val ruleThickness = selectedFace?.ruleThickness
-        ?: constructionMathFont.scaleDesignUnits(constructionConstants.radicalRuleThickness, size)
-    val extraAscender = selectedFace?.extraAscender
-        ?: constructionMathFont.scaleDesignUnits(constructionConstants.radicalExtraAscender, size)
-    // XeTeX make_radical selects the delimiter from clean_box height + depth. A leaf native
-    // math glyph contributes its exact glyph bbox to that box, while a compound nucleus
-    // contributes the already-completed logical box (including an inner radical's reserve).
-    // The painted subtree ink union is deliberately not a substitute for clean_box.
-    val targetHeight = selectedFace?.targetHeight ?: radicand.height + gapMin + ruleThickness
-    val baseRadical = selectedFace?.baseBox ?: measuredRunBox(baseRun, node.commandRange, style, size)
-    val baseGlyphHeight = baseRadical.inkBounds.height
+    val gapMin = target.gapMin
+    val ruleThickness = target.ruleThickness
+    val extraAscender = target.extraAscender
+    val targetHeight = target.targetHeight
+    val baseRadical = target.base
+    val baseGlyphHeight = baseRadical.boxHeight
     val construction = selectedFace?.construction ?: baseGlyphId?.let {
         selectVerticalConstruction(it, baseRun, targetHeight, size, style, node.commandRange,
             MathVerticalAssemblyPolicy.TectonicXeTeXStretchGlue)
     }
     val baseGlyphCoversTarget = construction?.kind == MathConstructionKind.BaseGlyph
-    val constructionMeasurements = construction?.components?.map { component ->
-        component to measureConstructionGlyphForFace(
-            constructionFaceId,
-            component.glyphId,
-            size,
-            style,
-            node.commandRange,
-        )
-    }
-    val constructionRuns = constructionMeasurements?.map { (component, measurement) ->
-        component to measurement.run
-    }
-    val placedConstruction = if (construction == null || constructionRuns == null) {
-        null
-    } else {
-        placeVerticalConstruction(
-            construction = construction,
-            componentRuns = constructionRuns,
-            componentOutlineEvidences = constructionMeasurements.map { it.second.evidence },
+    val measuredConstruction = construction?.let {
+        measureAndPlaceVerticalConstruction(
+            construction = it,
+            faceId = constructionFaceId,
             size = size,
             style = style,
             sourceRange = node.commandRange,
-            centerComponentsHorizontally = false,
+            role = VerticalConstructionRole.Radical,
         )
     }
+    val placedConstruction = measuredConstruction?.placement
+    val constructionMeasurements = measuredConstruction?.components
     val assemblyValidation = construction?.assemblyValidation
         ?: baseGlyphId?.let(constructionMathFont::verticalAssemblyValidation)
     val assemblyTable = baseGlyphId?.let {
@@ -211,41 +136,30 @@ internal fun MathLayoutPass.layoutRadical(
     } ?: baseGlyphHeight
     val constructionExcess = (achievedAdvance - targetHeight).coerceAtLeast(0f)
     val actualClearance = gapMin + constructionExcess / 2f
-    val rawRadical = if (placedConstruction == null) {
-        baseRadical
-    } else {
-        geometryExtents(
-            placedConstruction.width,
-            placedConstruction.glyphs,
-            emptyList(),
-            node.commandRange,
-        )
+    val rawRadical = placedConstruction?.run ?: baseRadical
+    // A GlyphAssembly's advance is its selection extent. Use the placed outline
+    // union for its box and the font's own metrics for a single glyph or variant.
+    val singleRun = when {
+        measuredConstruction == null -> baseRun
+        construction.kind == MathConstructionKind.Assembly -> null
+        else -> measuredConstruction.components.single().run
     }
-    val radicalGlyphAscent = when (construction?.kind) {
-        // GlyphAssembly advance is the nominal stretch/selection extent. Its actual box
-        // ascent comes from the union of the same outlines that the renderer paints and can
-        // protrude beyond that nominal extent. Selection advance and paint bounds stay
-        // separate; the latter anchors the radical's top stroke to the rule top.
-        MathConstructionKind.Assembly -> placedConstruction!!.boxAscentPx
-        MathConstructionKind.BaseGlyph,
-        MathConstructionKind.Variant -> constructionRuns!!.single().second.ascent
-        null -> baseRun.ascent
-    }
-    val radicalGlyphDescent = when (construction?.kind) {
-        MathConstructionKind.Assembly -> placedConstruction!!.boxDescentPx
-        MathConstructionKind.BaseGlyph,
-        MathConstructionKind.Variant -> constructionRuns!!.single().second.descent
-        null -> baseRun.descent
-    }
+    val radicalGlyphAscent = singleRun?.ascent ?: (-rawRadical.inkTop).coerceAtLeast(0f)
+    val radicalGlyphDescent = singleRun?.descent ?: rawRadical.inkBottom.coerceAtLeast(0f)
     val radicalGlyphBlockSize = radicalGlyphAscent + radicalGlyphDescent
-    val radicalBoundsSources = when (construction?.kind) {
-        MathConstructionKind.Assembly -> constructionRuns.orEmpty().map { it.second.boundsSource }.distinct()
-        MathConstructionKind.BaseGlyph,
-        MathConstructionKind.Variant -> listOf(constructionRuns!!.single().second.boundsSource)
-        null -> listOf(baseRun.boundsSource)
+    val componentBoundsSources = if (decisionLog.recording && constructionMeasurements != null) {
+        buildList<MathGlyphBoundsSource> {
+            for (component in constructionMeasurements) {
+                val source = component.run.boundsSource
+                if (source !in this) add(source)
+            }
+        }
+    } else null
+    val allRadicalBoundsAreOutline = if (measuredConstruction == null) {
+        baseRun.boundsSource == MathGlyphBoundsSource.Outline
+    } else {
+        measuredConstruction.components.isNotEmpty() && measuredConstruction.placement.hasOutlineBounds
     }
-    val allRadicalBoundsAreOutline = radicalBoundsSources.isNotEmpty() &&
-        radicalBoundsSources.all { it == MathGlyphBoundsSource.Outline }
     val radicalLogicalAdvancePolicy = if (construction?.kind == MathConstructionKind.Assembly) {
         "MathAssemblyOrthogonalAdvanceAllPartRecords"
     } else {
@@ -302,7 +216,7 @@ internal fun MathLayoutPass.layoutRadical(
     val radicalTopStrokeBottomPx = topStroke?.bottomPx ?: (-radicalGlyphAscent + ruleThickness)
     val radicalTopStrokeRightPx = topStroke?.rightPx ?: rawRadical.width
     val radicalBaselineInB = ruleTopInB - radicalTopStrokeTopPx
-    val radicalInkTopInB = radicalBaselineInB + rawRadical.inkBounds.top
+    val radicalInkTopInB = radicalBaselineInB + rawRadical.boxTop
     // Tectonic 0.17.0/XeTeX rewrites the OpenType delimiter box to height=rule and
     // depth=nominalAdvance-rule, shifts it by ruleBottom, and builds overbar as
     // kern(rule), rule(rule), kern(clearance), cleanBox. This is the TeX logical box;
@@ -318,55 +232,9 @@ internal fun MathLayoutPass.layoutRadical(
     val unindexedDescent = max(radicand.descent, texDelimiterDescentInB).coerceAtLeast(0f)
     val actualGap = -radicand.ascent - ruleBottomInB
     val radicandXInB = rawRadical.width
-    val radicalInB = rawRadical.translated(0f, radicalBaselineInB)
-    val radicandInB = radicand.translated(radicandXInB, 0f)
-    val constructionPaintGroup = MathConstructionPaintGroup(
-        id = nextConstructionPaintGroupId++,
-        kind = MathConstructionPaintKind.Radical,
-        shapeKind = when (construction?.kind) {
-            MathConstructionKind.Assembly -> MathConstructionShapeKind.Assembly
-            MathConstructionKind.Variant -> MathConstructionShapeKind.Variant
-            MathConstructionKind.BaseGlyph, null -> MathConstructionShapeKind.BaseGlyph
-        },
-        sourceRange = node.commandRange,
-        outlinePolicy = MathConstructionOutlinePolicy.RequireOutlineUnion,
-        faceId = constructionFaceId,
+    val constructionPaintGroup = verticalPaintGroup(
+        MathConstructionPaintKind.Radical, construction?.kind, node.commandRange, constructionFaceId,
     )
-    val groupedRadicalInB = radicalInB.copy(
-        glyphs = radicalInB.glyphs.map {
-            it.copy(constructionGroupId = constructionPaintGroup.id)
-        },
-        constructionPaintGroups = radicalInB.constructionPaintGroups + constructionPaintGroup,
-    )
-    val ruleInB = MathRulePlacement(
-        left = radicalTopStrokeRightPx,
-        top = ruleTopInB,
-        right = radicandXInB + radicand.width,
-        bottom = ruleBottomInB,
-        sourceRange = node.commandRange,
-        constructionGroupId = constructionPaintGroup.id,
-    )
-    val unindexedGeometry = geometryExtents(
-        width = radicandXInB + radicand.width,
-        glyphs = groupedRadicalInB.glyphs + radicandInB.glyphs,
-        rules = groupedRadicalInB.rules + radicandInB.rules + ruleInB,
-        range = node.range,
-        constructionPaintGroups =
-            groupedRadicalInB.constructionPaintGroups + radicandInB.constructionPaintGroups,
-        hostTextRuns = groupedRadicalInB.hostTextRuns + radicandInB.hostTextRuns,
-    )
-    val unindexedBox = unindexedGeometry.copy(
-        ascent = unindexedAscent,
-        descent = unindexedDescent,
-        texCleanBoxMetrics = MathTeXCleanBoxMetrics(
-            ascent = unindexedAscent,
-            descent = unindexedDescent,
-            policy = MathTeXCleanBoxPolicy.CompletedLayoutBox,
-            evidence = unindexedGeometry.texCleanBoxMetrics.evidence +
-                MathTeXCleanBoxEvidence.CompletedChildBox,
-        ),
-    )
-
     // unicode-math's XeTeX root wrapper supplies signed MATH kerns and raises the degree by
     // (height(B) - depth(B)) * RadicalDegreeBottomRaisePercent. Horizontal TeX clamping is
     // independent and remains unchanged.
@@ -378,35 +246,17 @@ internal fun MathLayoutPass.layoutRadical(
         constructionConstants.radicalKernAfterDegree,
         size,
     )
-    val degreeHorizontalPlacement = degree?.let {
-        resolveRadicalDegreeHorizontalPlacement(
-            degreeWidthPx = it.width,
-            kernBeforeDegreePx = kernBeforeDegree,
-            kernAfterDegreePx = kernAfterDegree,
+    val degreeRaisePercent = constructionConstants.radicalDegreeBottomRaisePercent
+    val index = degree?.let {
+        RadicalDegreePlacement(
+            it, kernBeforeDegree, kernAfterDegree, unindexedAscent - unindexedDescent, degreeRaisePercent,
         )
     }
-    val adjustedKernAfterDegree = degreeHorizontalPlacement?.adjustedKernAfterDegreePx ?: 0f
-    val degreeX = degreeHorizontalPlacement?.degreeX
+    val degreeHorizontalPlacement = index?.horizontal
     val unindexedX = degreeHorizontalPlacement?.radicalX ?: 0f
-    val logicalWidth = unindexedX + unindexedBox.width
-    val degreeRaisePercent = constructionConstants.radicalDegreeBottomRaisePercent
-    val degreeRaiseReferencePx = if (degree == null) null else unindexedBox.ascent - unindexedBox.descent
-    val degreeRaisePx = if (degree == null) {
-        null
-    } else {
-        degreeRaiseReferencePx!! * degreeRaisePercent / 100f
-    }
-    val degreeBaselineY = if (degree == null) {
-        null
-    } else {
-        -degreeRaisePx!!
-    }
-    val shiftedUnindexed = unindexedBox.translated(unindexedX, 0f)
-    val shiftedDegree = degree?.translated(degreeX!!, degreeBaselineY!!)
-    val shiftedRadical = groupedRadicalInB.translated(unindexedX, 0f)
-    val shiftedRadicand = radicandInB.translated(unindexedX, 0f)
-    val coversRadicandBottom =
-        shiftedRadical.inkBounds.bottom + GEOMETRY_EPSILON_PX >= shiftedRadicand.inkBounds.bottom
+    val radicalInkBottom = rawRadical.boxBottom + radicalBaselineInB + 0f
+    val radicandInkBottom = radicand.inkBounds.bottom + 0f
+    val coversRadicandBottom = radicalInkBottom + GEOMETRY_EPSILON_PX >= radicandInkBottom
     if (!coversRadicandBottom) {
         diagnostics += MathDiagnostic(
             DiagnosticCode.MathVariantTooShort,
@@ -415,97 +265,93 @@ internal fun MathLayoutPass.layoutRadical(
             DiagnosticSeverity.Warning,
         )
     }
-    val inkBox = geometryExtentsPreservingLogicalChildren(
-        width = logicalWidth,
-        glyphs = shiftedUnindexed.glyphs + shiftedDegree?.glyphs.orEmpty(),
-        rules = shiftedUnindexed.rules + shiftedDegree?.rules.orEmpty(),
+    val rule = MathRulePlacement(
+        left = radicalTopStrokeRightPx + unindexedX,
+        top = ruleTopInB + 0f,
+        right = radicandXInB + radicand.width + unindexedX,
+        bottom = ruleBottomInB + 0f,
+        sourceRange = node.commandRange,
+        constructionGroupId = constructionPaintGroup.id,
+    )
+    val box = placeRadical(
+        sign = rawRadical,
+        signBaseline = radicalBaselineInB,
+        radicand = radicand,
+        bar = rule,
+        group = constructionPaintGroup,
+        bodyAscent = unindexedAscent,
+        bodyDescent = unindexedDescent,
+        index = index,
         range = node.range,
-        children = buildList {
-            add(unindexedBox to 0f)
-            degree?.let { add(it to degreeBaselineY!!) }
-        },
-        hostTextRuns = shiftedUnindexed.hostTextRuns + shiftedDegree?.hostTextRuns.orEmpty(),
     )
-    val box = inkBox
-    val rule = shiftedUnindexed.rules.last()
-    val radicalX = unindexedX
-    val radicandX = unindexedX + radicandXInB
-    val degreeLogicalBottomY = if (degree == null) null else degreeBaselineY!! + degree.descent
-    val degreeInkBottomY = shiftedDegree?.inkBounds?.bottom
 
-    decision(
-        "TeXRadicalNoad",
-        node.range,
-        "sourceText" to node.sourceText,
-        "commandRange" to node.commandRange,
-        "degreeRange" to node.degreeRange,
-        "radicandRange" to node.radicand.range,
-        "atomClass" to node.atomClass,
-        "style" to style,
-        "radicandStyle" to radicandStyle,
-        "degreeStyle" to if (degree == null) null else degreeStyle,
-        "scriptBaseKind" to ScriptBaseKind.CompoundBox,
-        "italicCorrectionPx" to 0f,
-    )
-    decision(
-        "OpenTypeRadicalConstruction",
-        node.commandRange,
-        "baseGlyphId" to baseGlyphId,
-        "constructionFaceId" to constructionFaceId,
-        "fontClass" to baseRun.glyphs.firstOrNull()?.fontClass,
-        "requestedWeight" to baseRun.glyphs.firstOrNull()?.requestedWeight,
-        "resolvedWeight" to baseRun.glyphs.firstOrNull()?.resolvedWeight,
-        "fallbackReason" to baseRun.glyphs.firstOrNull()?.fallbackReason,
-        "construction" to constructionLabel,
-        "componentGlyphIds" to construction?.components?.joinToString(",") { it.glyphId.toString() },
-        "componentOffsetsDesignUnits" to construction?.components?.joinToString(",") { it.offset.toString() },
-        "connectorOverlapsDesignUnits" to construction?.connectorOverlaps,
-        "extenderRepetitions" to construction?.extenderRepetitions,
-        "assemblyMinimumConnectorOverlapDesignUnits" to assemblyTable?.minimumConnectorOverlap,
-        "assemblySourcePartRecords" to assemblyTable?.parts?.joinToString(";") {
+    decisionLog.record("TeXRadicalNoad", node.range, capacity = 10) {
+        putDetail("sourceText", node.sourceText)
+        putDetail("commandRange", node.commandRange)
+        putDetail("degreeRange", node.degreeRange)
+        putDetail("radicandRange", node.radicand.range)
+        putDetail("atomClass", node.atomClass)
+        putDetail("style", style)
+        putDetail("radicandStyle", radicandStyle)
+        putDetail("degreeStyle", if (degree == null) null else degreeStyle)
+        putDetail("scriptBaseKind", ScriptBaseKind.CompoundBox)
+        putDetail("italicCorrectionPx", 0f)
+    }
+    decisionLog.record("OpenTypeRadicalConstruction", node.commandRange, capacity = 54) {
+        putDetail("baseGlyphId", baseGlyphId)
+        putDetail("constructionFaceId", constructionFaceId)
+        putDetail("fontClass", baseRun.glyphs.firstOrNull()?.fontClass)
+        putDetail("requestedWeight", baseRun.glyphs.firstOrNull()?.requestedWeight)
+        putDetail("resolvedWeight", baseRun.glyphs.firstOrNull()?.resolvedWeight)
+        putDetail("fallbackReason", baseRun.glyphs.firstOrNull()?.fallbackReason)
+        putDetail("construction", constructionLabel)
+        putDetail("componentGlyphIds", construction?.components?.joinToString(",") { it.glyphId.toString() })
+        putDetail("componentOffsetsDesignUnits", construction?.components?.joinToString(",") { it.offset.toString() })
+        putDetail("connectorOverlapsDesignUnits", construction?.connectorOverlaps)
+        putDetail("extenderRepetitions", construction?.extenderRepetitions)
+        putDetail("assemblyMinimumConnectorOverlapDesignUnits", assemblyTable?.minimumConnectorOverlap)
+        putDetail("assemblySourcePartRecords", assemblyTable?.parts?.joinToString(";") {
             "${it.glyphId}:${it.startConnectorLength}:${it.endConnectorLength}:" +
                 "${it.fullAdvance}:${it.extender}"
-        },
-        "constructionPolicy" to (construction?.constructionPolicy ?: if (assemblyValidation?.valid == false) {
+        })
+        putDetail("constructionPolicy", (construction?.constructionPolicy ?: if (assemblyValidation?.valid == false) {
             "MathMLCore5.3.2FailureAfterInvalidAssembly"
-        } else null),
-        "assemblyValid" to assemblyValidation?.valid,
-        "assemblyInvalidReasons" to assemblyValidation?.invalidReasons,
-        "assemblyValidationPolicy" to assemblyValidation?.validationPolicy,
-        "assemblySpecificationDivergence" to assemblyValidation?.specificationDivergence,
-        "assemblyCheckedConnectionCount" to assemblyValidation?.checkedConnectionCount,
-        "uniformConnectorOverlapDesignUnits" to construction?.uniformConnectorOverlap,
-        "assemblyNaturalAdvanceDesignUnits" to construction?.assemblyNaturalAdvance,
-        "assemblyStretchCapacityDesignUnits" to construction?.assemblyStretchCapacity,
-        "assemblyAppliedStretchDesignUnits" to construction?.assemblyAppliedStretch,
-        "assemblyGlyphExtentsDesignUnits" to construction?.assemblyGlyphExtents,
-        "assemblyMaximumConnectorOverlapsDesignUnits" to
-            construction?.assemblyMaximumConnectorOverlaps,
-        "assemblyMinimumConnectorOverlapsDesignUnits" to
-            construction?.assemblyMinimumConnectorOverlaps,
-        "orthogonalAdvancePx" to construction?.orthogonalAdvancePx,
-        "selectionStep" to selectionStep,
-        "selectionPolicy" to "MathMLCore5.3.2NormalGlyphFirst",
-        "targetMetric" to "TeXCleanBoxHeightPlusGapAndRule",
-        "cleanBoxPolicy" to "XeTeXMakeRadicalCleanBoxCrampedStyle",
-        "cleanRadicandAscentPx" to radicand.ascent,
-        "cleanRadicandDescentPx" to radicand.descent,
-        "cleanRadicandHeightPx" to radicand.height,
-        "radicandInkHeightPx" to radicand.inkBounds.height,
-        "radicandLogicalHeightPx" to radicand.height,
-        "baseGlyphHeightPx" to baseGlyphHeight,
-        "baseGlyphBoundsSource" to baseRun.boundsSource,
-        "componentBoundsSources" to constructionRuns?.map { it.second.boundsSource }?.distinct(),
-        "baseOutlineEvidence" to baseMeasurement.evidence.evidenceLabel(),
-        "componentOutlineEvidences" to constructionMeasurements?.map { it.second.evidence.evidenceLabel() },
-        "baseGlyphCoversTarget" to baseGlyphCoversTarget,
-        "targetHeightPx" to targetHeight,
-        "achievedAdvancePx" to achievedAdvance,
-        "reachesTarget" to (achievedAdvance + GEOMETRY_EPSILON_PX >= targetHeight),
-        "constructionBoxAscentPx" to placedConstruction?.boxAscentPx,
-        "constructionBoxDescentPx" to placedConstruction?.boxDescentPx,
-        "constructionBoxHeightPx" to placedConstruction?.let { it.boxAscentPx + it.boxDescentPx },
-        "constructionExtentPolicy" to if (construction?.kind == MathConstructionKind.Assembly) {
+        } else null))
+        putDetail("assemblyValid", assemblyValidation?.valid)
+        putDetail("assemblyInvalidReasons", assemblyValidation?.invalidReasons)
+        putDetail("assemblyValidationPolicy", assemblyValidation?.validationPolicy)
+        putDetail("assemblySpecificationDivergence", assemblyValidation?.specificationDivergence)
+        putDetail("assemblyCheckedConnectionCount", assemblyValidation?.checkedConnectionCount)
+        putDetail("uniformConnectorOverlapDesignUnits", construction?.uniformConnectorOverlap)
+        putDetail("assemblyNaturalAdvanceDesignUnits", construction?.assemblyNaturalAdvance)
+        putDetail("assemblyStretchCapacityDesignUnits", construction?.assemblyStretchCapacity)
+        putDetail("assemblyAppliedStretchDesignUnits", construction?.assemblyAppliedStretch)
+        putDetail("assemblyGlyphExtentsDesignUnits", construction?.assemblyGlyphExtents)
+        putDetail("assemblyMaximumConnectorOverlapsDesignUnits", construction?.assemblyMaximumConnectorOverlaps)
+        putDetail("assemblyMinimumConnectorOverlapsDesignUnits", construction?.assemblyMinimumConnectorOverlaps)
+        putDetail("orthogonalAdvancePx", construction?.orthogonalAdvancePx)
+        putDetail("selectionStep", selectionStep)
+        putDetail("selectionPolicy", "MathMLCore5.3.2NormalGlyphFirst")
+        putDetail("targetMetric", "TeXCleanBoxHeightPlusGapAndRule")
+        putDetail("cleanBoxPolicy", "XeTeXMakeRadicalCleanBoxCrampedStyle")
+        putDetail("cleanRadicandAscentPx", radicand.ascent)
+        putDetail("cleanRadicandDescentPx", radicand.descent)
+        putDetail("cleanRadicandHeightPx", radicand.height)
+        putDetail("radicandInkHeightPx", radicand.inkBounds.height)
+        putDetail("radicandLogicalHeightPx", radicand.height)
+        putDetail("baseGlyphHeightPx", baseGlyphHeight)
+        putDetail("baseGlyphBoundsSource", baseRun.boundsSource)
+        putDetail("componentBoundsSources", componentBoundsSources)
+        putDetail("baseOutlineEvidence", baseMeasurement.evidence.evidenceLabel())
+        putDetail("componentOutlineEvidences", constructionMeasurements?.map { it.evidence.evidenceLabel() })
+        putDetail("baseGlyphCoversTarget", baseGlyphCoversTarget)
+        putDetail("targetHeightPx", targetHeight)
+        putDetail("achievedAdvancePx", achievedAdvance)
+        putDetail("reachesTarget", (achievedAdvance + GEOMETRY_EPSILON_PX >= targetHeight))
+        putDetail("constructionBoxAscentPx", placedConstruction?.boxAscentPx)
+        putDetail("constructionBoxDescentPx", placedConstruction?.boxDescentPx)
+        putDetail("constructionBoxHeightPx", placedConstruction?.let { it.boxAscentPx + it.boxDescentPx })
+        putDetail("constructionExtentPolicy", if (construction?.kind == MathConstructionKind.Assembly) {
             if (allRadicalBoundsAreOutline) {
                 "NominalAdvanceForSelectionActualPlacedOutlineBoundsForBox"
             } else {
@@ -513,74 +359,75 @@ internal fun MathLayoutPass.layoutRadical(
             }
         } else {
             if (allRadicalBoundsAreOutline) "ShapedOutlineBounds" else "ShapedReportedBoundsFallback"
-        },
-        "componentBottomOriginsPx" to placedConstruction?.componentBottomOriginsPx?.joinToString(","),
-        "componentBaselineOriginsPx" to placedConstruction?.componentBaselineOriginsPx?.joinToString(","),
-        "componentHorizontalOriginsPx" to placedConstruction?.componentHorizontalOriginsPx?.joinToString(","),
-        "placementOrigin" to (placedConstruction?.placementOrigin ?: "normal-glyph-baseline"),
-        "placementPolicy" to (placedConstruction?.placementPolicy ?: "NormalGlyphShaping"),
-    )
-    decision(
-        "OpenTypeMathRadical",
-        node.range,
-        "style" to style,
-        "radicandStyle" to radicandStyle,
-        "degreeStyle" to if (degree == null) null else degreeStyle,
-        "unindexedBoxPolicy" to "XeTeXMakeRadicalCleanBoxNominalDelimiterAndOverbar",
-        "degreePlacementPolicy" to if (degree == null) {
+        })
+        putDetail("componentBottomOriginsPx", placedConstruction?.componentBottomOriginsPx?.joinToString(","))
+        putDetail("componentBaselineOriginsPx", placedConstruction?.baselineOrigins())
+        putDetail("componentHorizontalOriginsPx", placedConstruction?.horizontalOrigins())
+        putDetail("placementOrigin", (placedConstruction?.placementOrigin ?: "normal-glyph-baseline"))
+        putDetail("placementPolicy", (placedConstruction?.placementPolicy ?: "NormalGlyphShaping"))
+    }
+    decisionLog.record("OpenTypeMathRadical", node.range, capacity = 85) {
+        putDetail("style", style)
+        putDetail("radicandStyle", radicandStyle)
+        putDetail("degreeStyle", if (degree == null) null else degreeStyle)
+        putDetail("unindexedBoxPolicy", "XeTeXMakeRadicalCleanBoxNominalDelimiterAndOverbar")
+        putDetail("degreePlacementPolicy", if (degree == null) {
             null
         } else {
             "UnicodeMathXeTeXRootHeightMinusDepthRaise"
-        },
-        "degreePlacementSpecificationDivergence" to if (degree == null) {
+        })
+        putDetail("degreePlacementSpecificationDivergence", if (degree == null) {
             null
         } else {
             "unicode-math-xetex-r@@t;NotLuaTeXOrMathMLBlockSizeMapping"
-        },
-        "radicalVerticalGapPx" to gapMin,
-        "minimumRadicalGapPx" to gapMin,
-        "constructionExcessPx" to constructionExcess,
-        "constructionExcessMetric" to "SelectedOpenTypeConstructionAdvanceMinusStretchTarget",
-        "clearancePolicy" to "MinimumGapPlusHalfPositiveConstructionExcess",
-        "clearanceSpecificationDivergence" to
+        })
+        putDetail("radicalVerticalGapPx", gapMin)
+        putDetail("minimumRadicalGapPx", gapMin)
+        putDetail("constructionExcessPx", constructionExcess)
+        putDetail("constructionExcessMetric", "SelectedOpenTypeConstructionAdvanceMinusStretchTarget")
+        putDetail("clearancePolicy", "MinimumGapPlusHalfPositiveConstructionExcess")
+        putDetail(
+            "clearanceSpecificationDivergence",
             "TeXMakeRadicalClearanceWithOpenTypeConstructionAdvance;NotMathMLCore3.3.3.2Clearance",
-        "actualRadicalGapPx" to actualGap,
-        "radicalRuleThicknessPx" to ruleThickness,
-        "radicalExtraAscenderPx" to extraAscender,
-        "radicalExtraAscenderUsed" to false,
-        "overbarLeadingReservePx" to overbarLeadingReserve,
-        "overbarLeadingReservePolicy" to "XeTeXOverbarLeadingRuleThickness",
-        "overbarLeadingReserveSpecificationDivergence" to
+        )
+        putDetail("actualRadicalGapPx", actualGap)
+        putDetail("radicalRuleThicknessPx", ruleThickness)
+        putDetail("radicalExtraAscenderPx", extraAscender)
+        putDetail("radicalExtraAscenderUsed", false)
+        putDetail("overbarLeadingReservePx", overbarLeadingReserve)
+        putDetail("overbarLeadingReservePolicy", "XeTeXOverbarLeadingRuleThickness")
+        putDetail(
+            "overbarLeadingReserveSpecificationDivergence",
             "Tectonic0.17.0DoesNotConsumeOpenTypeMATH.RadicalExtraAscender",
-        "radicalKernBeforeDegreePx" to kernBeforeDegree,
-        "radicalKernAfterDegreePx" to kernAfterDegree,
-        "usedRadicalKernBeforeDegreePx" to degreeHorizontalPlacement?.rawKernBeforeDegreePx,
-        "radicalDegreeAfterKernClampLowerBoundPx" to
-            degreeHorizontalPlacement?.afterKernClampLowerBoundPx,
-        "adjustedRadicalKernAfterDegreePx" to adjustedKernAfterDegree,
-        "degreeHorizontalPlacementPolicy" to if (degree == null) {
+        )
+        putDetail("radicalKernBeforeDegreePx", kernBeforeDegree)
+        putDetail("radicalKernAfterDegreePx", kernAfterDegree)
+        putDetail("usedRadicalKernBeforeDegreePx", degreeHorizontalPlacement?.rawKernBeforeDegreePx)
+        putDetail("radicalDegreeAfterKernClampLowerBoundPx", degreeHorizontalPlacement?.afterKernClampLowerBoundPx)
+        putDetail("adjustedRadicalKernAfterDegreePx", degreeHorizontalPlacement?.adjustedKernAfterDegreePx ?: 0f)
+        putDetail("degreeHorizontalPlacementPolicy", if (degree == null) {
             null
         } else {
             "TeXMakeRadicalSignedBeforeAndWidthPlusBeforeAfterClamp"
-        },
-        "radicalDegreeBottomRaisePercent" to degreeRaisePercent,
-        "degreeRaiseReferencePx" to degreeRaiseReferencePx,
-        "degreeRaiseReferenceAscentPx" to if (degree == null) null else unindexedBox.ascent,
-        "degreeRaiseReferenceDescentPx" to if (degree == null) null else unindexedBox.descent,
-        "degreeRaiseReferenceMetric" to if (degree == null) {
+        })
+        putDetail("radicalDegreeBottomRaisePercent", degreeRaisePercent)
+        putDetail("degreeRaiseReferencePx", index?.raiseReference)
+        putDetail("degreeRaiseReferenceAscentPx", if (degree == null) null else unindexedAscent)
+        putDetail("degreeRaiseReferenceDescentPx", if (degree == null) null else unindexedDescent)
+        putDetail("degreeRaiseReferenceMetric", if (degree == null) {
             null
         } else {
             "UnindexedRadicalBoxHeightMinusDepth"
-        },
-        "degreeRaiseReferencePolicy" to if (degree == null) {
+        })
+        putDetail("degreeRaiseReferencePolicy", if (degree == null) {
             null
         } else {
             "unicode-math-xetex-r@@t-times-OpenTypeMATH.RadicalDegreeBottomRaisePercent"
-        },
-        "radicalGlyphAscentPx" to radicalGlyphAscent,
-        "radicalGlyphDescentPx" to radicalGlyphDescent,
-        "radicalGlyphBlockSizePx" to radicalGlyphBlockSize,
-        "radicalGlyphBoxMetricSource" to if (construction?.kind == MathConstructionKind.Assembly) {
+        })
+        putDetail("radicalGlyphAscentPx", radicalGlyphAscent)
+        putDetail("radicalGlyphDescentPx", radicalGlyphDescent)
+        putDetail("radicalGlyphBlockSizePx", radicalGlyphBlockSize)
+        putDetail("radicalGlyphBoxMetricSource", if (construction?.kind == MathConstructionKind.Assembly) {
             if (allRadicalBoundsAreOutline) "PlacedAssemblyOutlineBounds" else "PlacedAssemblyReportedBoundsFallback"
         } else {
             if (allRadicalBoundsAreOutline) {
@@ -588,69 +435,69 @@ internal fun MathLayoutPass.layoutRadical(
             } else {
                 "ShapedConstructionReportedBoundsFallback"
             }
-        },
-        "radicalGlyphBoundsSources" to radicalBoundsSources,
-        "radicalBoxAdvancePx" to rawRadical.width,
-        "radicalLogicalAdvancePolicy" to radicalLogicalAdvancePolicy,
-        "radicalPaintOriginY" to radicalBaselineInB,
-        "radicalTopStrokeEvidence" to (topStrokeEvidence?.evidenceLabel()
-            ?: "Unavailable($outlineEvidenceFailure)"),
-        "radicalTopStrokeEvidenceSource" to topStrokeEvidence?.source,
-        "radicalTopStrokeEvidenceFailure" to outlineEvidenceFailure,
-        "radicalTopStrokeTopPx" to radicalTopStrokeTopPx,
-        "radicalTopStrokeBottomPx" to radicalTopStrokeBottomPx,
-        "radicalTopStrokeRightPx" to radicalTopStrokeRightPx,
-        "overbarAnchorPolicy" to if (outlineEvidenceAvailable) {
+        })
+        putDetail("radicalGlyphBoundsSources", componentBoundsSources ?: listOf(baseRun.boundsSource))
+        putDetail("radicalBoxAdvancePx", rawRadical.width)
+        putDetail("radicalLogicalAdvancePolicy", radicalLogicalAdvancePolicy)
+        putDetail("radicalPaintOriginY", radicalBaselineInB)
+        putDetail("radicalTopStrokeEvidence", (topStrokeEvidence?.evidenceLabel()
+            ?: "Unavailable($outlineEvidenceFailure)"))
+        putDetail("radicalTopStrokeEvidenceSource", topStrokeEvidence?.source)
+        putDetail("radicalTopStrokeEvidenceFailure", outlineEvidenceFailure)
+        putDetail("radicalTopStrokeTopPx", radicalTopStrokeTopPx)
+        putDetail("radicalTopStrokeBottomPx", radicalTopStrokeBottomPx)
+        putDetail("radicalTopStrokeRightPx", radicalTopStrokeRightPx)
+        putDetail("overbarAnchorPolicy", if (outlineEvidenceAvailable) {
             "FontAdapterTopStrokeTopAndRight"
         } else if (allRadicalBoundsAreOutline) {
             "SelectedConstructionOutlineBoundsAndLogicalAdvanceFallback"
         } else {
             "ReportedBoundsAndLogicalAdvanceFallback"
-        },
-        "overbarThicknessSource" to "OpenTypeMATH.RadicalRuleThickness",
-        "overbarLeftPolicy" to if (outlineEvidenceAvailable) {
+        })
+        putDetail("overbarThicknessSource", "OpenTypeMATH.RadicalRuleThickness")
+        putDetail("overbarLeftPolicy", if (outlineEvidenceAvailable) {
             "FontAdapterTopStrokeRight"
         } else {
             "RadicalBoxAdvanceFallback"
-        },
-        "targetHeightPx" to targetHeight,
-        "achievedAdvancePx" to achievedAdvance,
-        "texDelimiterBoxHeightPx" to texDelimiterBoxHeight,
-        "texDelimiterBoxDepthPx" to texDelimiterBoxDepth,
-        "texDelimiterBoxShiftPx" to texDelimiterBoxShift,
-        "texDelimiterContributedAscentPx" to texDelimiterAscentInB,
-        "texDelimiterContributedDescentPx" to texDelimiterDescentInB,
-        "radicandAscentPx" to radicand.ascent,
-        "radicandDescentPx" to radicand.descent,
-        "unindexedAscentPx" to unindexedBox.ascent,
-        "unindexedDescentPx" to unindexedBox.descent,
-        "unindexedBlockSizePx" to unindexedBox.height,
-        "unindexedX" to unindexedX,
-        "degreeWidthPx" to degree?.width,
-        "degreeAscentPx" to degree?.ascent,
-        "degreeDescentPx" to degree?.descent,
-        "degreeRaisePx" to degreeRaisePx,
-        "degreeBaselineY" to degreeBaselineY,
-        "degreeLogicalBottomY" to degreeLogicalBottomY,
-        "degreeInkBottomY" to degreeInkBottomY,
-        "degreeX" to degreeX,
-        "radicalX" to radicalX,
-        "radicandX" to radicandX,
-        "radicandWidthPx" to radicand.width,
-        "radicalInkTopPx" to shiftedRadical.inkBounds.top,
-        "radicalInkBottomPx" to shiftedRadical.inkBounds.bottom,
-        "radicandInkTopPx" to shiftedRadicand.inkBounds.top,
-        "radicandInkBottomPx" to shiftedRadicand.inkBounds.bottom,
-        "coversRadicandBottom" to coversRadicandBottom,
-        "ruleLeft" to rule.left,
-        "ruleTop" to rule.top,
-        "ruleRight" to rule.right,
-        "ruleBottom" to rule.bottom,
-        "logicalWidthPx" to logicalWidth,
-        "visualLeftPx" to box.visualLeft,
-        "visualRightPx" to box.visualRight,
-        "reservedTopPx" to -unindexedBox.ascent,
-    )
+        })
+        putDetail("targetHeightPx", targetHeight)
+        putDetail("achievedAdvancePx", achievedAdvance)
+        putDetail("texDelimiterBoxHeightPx", texDelimiterBoxHeight)
+        putDetail("texDelimiterBoxDepthPx", texDelimiterBoxDepth)
+        putDetail("texDelimiterBoxShiftPx", texDelimiterBoxShift)
+        putDetail("texDelimiterContributedAscentPx", texDelimiterAscentInB)
+        putDetail("texDelimiterContributedDescentPx", texDelimiterDescentInB)
+        putDetail("radicandAscentPx", radicand.ascent)
+        putDetail("radicandDescentPx", radicand.descent)
+        putDetail("unindexedAscentPx", unindexedAscent)
+        putDetail("unindexedDescentPx", unindexedDescent)
+        putDetail("unindexedBlockSizePx", unindexedAscent + unindexedDescent)
+        putDetail("unindexedX", unindexedX)
+        putDetail("degreeWidthPx", degree?.width)
+        putDetail("degreeAscentPx", degree?.ascent)
+        putDetail("degreeDescentPx", degree?.descent)
+        putDetail("degreeRaisePx", index?.raise)
+        putDetail("degreeBaselineY", index?.child?.baseline)
+        putDetail("degreeLogicalBottomY", index?.child?.let { it.baseline + it.box.descent })
+        putDetail("degreeInkBottomY", index?.child?.let { it.box.inkBounds.bottom + it.baseline })
+        putDetail("degreeX", index?.child?.x)
+        putDetail("radicalX", unindexedX)
+        putDetail("radicandX", unindexedX + radicandXInB)
+        putDetail("radicandWidthPx", radicand.width)
+        putDetail("radicalInkTopPx", radicalInkTopInB + 0f)
+        putDetail("radicalInkBottomPx", radicalInkBottom)
+        putDetail("radicandInkTopPx", radicand.inkBounds.top + 0f)
+        putDetail("radicandInkBottomPx", radicandInkBottom)
+        putDetail("coversRadicandBottom", coversRadicandBottom)
+        putDetail("ruleLeft", rule.left)
+        putDetail("ruleTop", rule.top)
+        putDetail("ruleRight", rule.right)
+        putDetail("ruleBottom", rule.bottom)
+        putDetail("logicalWidthPx", box.width)
+        putDetail("visualLeftPx", box.visualLeft)
+        putDetail("visualRightPx", box.visualRight)
+        putDetail("reservedTopPx", -unindexedAscent)
+    }
     return LaidNode(
         node = node,
         box = box,

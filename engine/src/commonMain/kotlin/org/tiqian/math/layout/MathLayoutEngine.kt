@@ -5,6 +5,7 @@ import org.tiqian.math.font.MathFontFace
 import org.tiqian.math.font.MathTextRunProvider
 import org.tiqian.math.parser.MathFormulaParser
 import org.tiqian.math.parser.MathParser
+import org.tiqian.math.parser.parseForLayout
 
 data class MathLayoutOptions(
     val mode: MathMode = MathMode.Inline,
@@ -122,39 +123,10 @@ class MathLayoutEngine(
     internal val textRunProvider: MathTextRunProvider? = null,
     val resourceLimits: MathResourceLimits = MathResourceLimits.Default,
 ) : MathFormulaProductionPipeline {
-    override fun prepare(source: String): MathPreparedFormula {
-        if (source.length > resourceLimits.maximumSourceLength) {
-            return MathPreparedFormula(
-                parseResult = MathParseResult(
-                    source = source,
-                    root = MathList(emptyList(), SourceRange.Empty),
-                    diagnostics = listOf(
-                        mathResourceLimitDiagnostic(
-                            code = DiagnosticCode.SourceLengthLimitExceeded,
-                            resource = "sourceLength",
-                            actual = source.length,
-                            limit = resourceLimits.maximumSourceLength,
-                            range = SourceRange(0, source.length),
-                        ),
-                    ),
-                ),
-                resourceLimits = resourceLimits,
-            )
-        }
-        val parsed = parser.parse(source, resourceLimits)
-        val resourceDiagnostic = inspectMathAstResources(parsed.root, resourceLimits)
-        return MathPreparedFormula(
-            parseResult = if (resourceDiagnostic == null) {
-                parsed
-            } else {
-                parsed.copy(
-                    root = MathList(emptyList(), SourceRange.Empty),
-                    diagnostics = (parsed.diagnostics + resourceDiagnostic).distinct(),
-                )
-            },
-            resourceLimits = resourceLimits,
-        )
-    }
+    override fun prepare(source: String): MathPreparedFormula = MathPreparedFormula(
+        parseResult = parser.parseForLayout(source, resourceLimits),
+        resourceLimits = resourceLimits,
+    )
 
     fun layout(source: String, options: MathLayoutOptions = MathLayoutOptions()): MathLayoutResult =
         layout(prepare(source), options)

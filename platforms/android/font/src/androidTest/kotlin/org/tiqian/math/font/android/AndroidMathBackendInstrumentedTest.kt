@@ -23,6 +23,9 @@ import org.tiqian.math.core.MathMode
 import org.tiqian.math.core.MathStyle
 import org.tiqian.math.core.MathSymbolIdentity
 import org.tiqian.math.core.SourceRange
+import org.tiqian.math.font.MathConstructionOutlineCapability
+import org.tiqian.math.font.MathConstructionOutlineEvidence
+import org.tiqian.math.font.MathConstructionOutlineUnavailableReason
 import org.tiqian.math.font.MathGlyphBoundsSource
 import org.tiqian.math.font.MathSymbolGlyphRequest
 import org.tiqian.math.font.MathTextRunProvider
@@ -127,6 +130,99 @@ class AndroidMathBackendInstrumentedTest {
             assertEquals(1, stats.glyphMeasurements.entries)
             assertEquals(1, stats.glyphMeasurements.hits)
             assertEquals(1, stats.glyphMeasurements.misses)
+        }
+    }
+
+    @Test
+    fun repeatedGlyphsShareLocalMetricsButKeepTheirPositionsClustersAndMissingEvidence() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val face = AndroidMathFontFace.loadLete(context)
+        val missing = String(Character.toChars(0x10FFFF))
+        val text = "x$missing x${missing}x"
+        val range = SourceRange(0, text.length)
+        face.use {
+            assertTrue(face.shape("", 32f, MathStyle.Text, SourceRange.Empty).glyphs.isEmpty())
+            val run = face.shape(text, 32f, MathStyle.Text, range)
+            assertTrue(run.missingGlyph)
+            assertEquals(listOf(0, 1, 3, 4, 5, 7), run.glyphs.map { it.textCluster })
+            assertEquals(0.toUShort(), run.glyphs[1].glyphId)
+            assertSame(run.glyphs[0].inkBounds, run.glyphs[3].inkBounds)
+            assertSame(run.glyphs[0].inkBounds, run.glyphs[5].inkBounds)
+            assertSame(run.glyphs[1].inkBounds, run.glyphs[4].inkBounds)
+            assertSame(run, face.shape(text, 32f, MathStyle.Text, SourceRange(20, 20 + text.length)))
+            assertEquals(0, face.measurementCacheStats().glyphMeasurements.entries)
+
+            var pen = 0f
+            var ascent = 0f
+            var descent = 0f
+            for (glyph in run.glyphs) {
+                val scalar = Character.codePointAt(text, glyph.textCluster)
+                val glyphId = face.mathFont.glyphForScalar(scalar) ?: 0.toUShort()
+                val direct = face.measureGlyph(glyphId, 32f, MathStyle.Text, range).glyphs.single()
+                assertEquals(direct.copy(x = pen, textCluster = glyph.textCluster), glyph)
+                pen += direct.advance
+                ascent = maxOf(ascent, -direct.inkBounds.top)
+                descent = maxOf(descent, direct.inkBounds.bottom)
+            }
+            assertEquals(pen, run.width)
+            assertEquals(ascent, run.ascent)
+            assertEquals(descent, run.descent)
+            assertEquals(1, face.shape(missing, 32f, MathStyle.Text, SourceRange(0, 2)).glyphs.size)
+        }
+        assertEquals(0, face.measurementCacheStats().shapedRuns.entries)
+        assertFailsWith<IllegalStateException> { face.shape(text, 32f, MathStyle.Text, range) }
+    }
+
+    @Test
+    fun outlineEvidenceSurvivesMutationOfCallerOwnedPathsAndKeepsTheCurrentRun() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val face = AndroidMathFontFace.loadLete(context)
+        val range = SourceRange(0, 1)
+        try {
+            val first = face.shapeOutlineConstructionBase("√", 32f, range)
+            val glyph = first.run.glyphs.single().glyphId
+            val later = SourceRange(8, 9)
+            val originalPath = assertNotNull(face.glyphPath(glyph, 32f))
+            originalPath.reset()
+            val repeated = face.shapeOutlineConstructionBase("√", 32f, later)
+            val measured = face.measureOutlineConstructionGlyph(glyph, 32f, MathStyle.Script, later)
+
+            assertTrue(!assertNotNull(face.glyphPath(glyph, 32f)).isEmpty)
+            assertSame(first.evidence, repeated.evidence)
+            assertSame(first.evidence, measured.evidence)
+            assertSame(face.measureGlyphOutlineBounds(glyph, 32f, MathStyle.Text, range), measured.run)
+            assertEquals(MathConstructionOutlineCapability.Replayable, measured.outlineCapability)
+            assertEquals(AndroidMeasuredRunCacheStats(1, 2, 1), face.measurementCacheStats().outlineEvidence)
+
+            val adjacentSize = Float.fromBits(32f.toRawBits() + 1)
+            face.measureOutlineConstructionGlyph(glyph, adjacentSize, MathStyle.Text, range)
+            face.shapeOutlineConstructionBase("(", 32f, range)
+            val multiple = face.shapeOutlineConstructionBase("√√", 32f, SourceRange(0, 2))
+            assertEquals(
+                MathConstructionOutlineUnavailableReason.ExpectedSingleGlyphRun,
+                assertIs<MathConstructionOutlineEvidence.Unavailable>(multiple.evidence).reason,
+            )
+            assertEquals(AndroidMeasuredRunCacheStats(3, 2, 3), face.measurementCacheStats().outlineEvidence)
+        } finally {
+            face.close()
+        }
+        face.close()
+        assertEquals(0, face.measurementCacheStats().outlineEvidence.entries)
+        assertFailsWith<IllegalStateException> { face.shapeOutlineConstructionBase("√", 32f, range) }
+    }
+
+    @Test
+    fun blankGlyphCachesItsMissingOutlineWithoutInventingAReplayablePath() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        AndroidMathFontFace.loadLete(context).use { face ->
+            val space = checkNotNull(face.mathFont.glyphForScalar(' '.code))
+            repeat(2) {
+                val measured = face.measureOutlineConstructionGlyph(space, 32f, MathStyle.Text, SourceRange(0, 1))
+                val reason = MathConstructionOutlineUnavailableReason.GlyphOutlineUnavailable
+                assertEquals(MathConstructionOutlineEvidence.Unavailable(reason), measured.evidence)
+                assertEquals(MathConstructionOutlineCapability.Unavailable(reason), measured.outlineCapability)
+            }
+            assertEquals(AndroidMeasuredRunCacheStats(1, 1, 1), face.measurementCacheStats().outlineEvidence)
         }
     }
 

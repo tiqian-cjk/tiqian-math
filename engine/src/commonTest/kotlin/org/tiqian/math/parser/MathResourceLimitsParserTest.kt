@@ -13,6 +13,26 @@ import kotlin.test.assertTrue
 
 class MathResourceLimitsParserTest {
     @Test
+    fun layoutEnforcesSourceAndTreeBudgetsForInjectedParsers() {
+        var calls = 0
+        val parser = object : MathFormulaParser {
+            override fun parse(source: String, resourceLimits: MathResourceLimits): MathParseResult {
+                calls++
+                return MathParser().parse(source, MathResourceLimits.Default)
+            }
+        }
+        val limits = MathResourceLimits.Default.copy(maximumSourceLength = 4, maximumNodeCount = 2)
+        val long = parser.parseForLayout("abcde", limits)
+        assertEquals(DiagnosticCode.SourceLengthLimitExceeded, long.diagnostics.single().code)
+        assertEquals(0, calls)
+
+        val oversized = parser.parseForLayout("x+y", limits)
+        assertEquals(DiagnosticCode.AstNodeCountLimitExceeded, oversized.diagnostics.single().code)
+        assertTrue(oversized.root.children.isEmpty())
+        assertEquals(1, calls)
+    }
+
+    @Test
     fun defaultLimitsAreStableAndPositive() {
         val limits = MathResourceLimits.Default
 

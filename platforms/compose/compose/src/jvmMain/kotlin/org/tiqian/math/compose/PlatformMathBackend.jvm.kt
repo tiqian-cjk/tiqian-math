@@ -82,19 +82,19 @@ internal actual fun platformFormulaCapabilityEngine(
 
 internal actual fun DrawScope.drawPlatformMathPlan(
     face: MathReplayableFontFace,
-    textRunProvider: MathTextRunProvider?,
+    textReplay: FormulaTextReplay,
     plan: MathRenderPlan,
     color: Color,
 ) {
     val mathCatalog = face as? SkiaReplayCatalog ?: error("Desktop Compose requires a replayable Skia catalog")
-    val textCatalog = textRunProvider as? SkiaReplayCatalog
+    val textCatalog = textReplay.provider as? SkiaReplayCatalog
     val renderer = SkiaMathRenderer(combineSkiaReplayCatalogs(mathCatalog, textCatalog))
     drawIntoCanvas { canvas ->
         renderer.drawPlan(
             canvas = canvas.skiaCanvas,
             plan = plan,
             color = color.toArgb(),
-            drawHostText = { canvas.drawComposeMathTextRuns(textRunProvider, plan.boxes, color) },
+            drawHostText = { canvas.drawComposeMathTextRuns(textReplay, plan.boxes, color) },
         )
     }
 }

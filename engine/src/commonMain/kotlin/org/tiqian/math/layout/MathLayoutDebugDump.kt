@@ -21,11 +21,23 @@ internal data class DefaultMathLayoutDebugDumpRenderer(
         buildMathLayoutDebugDump(result, metadata)
 }
 
+/**
+ * Approximate the repeated record sizes before writing. Count decision fields,
+ * since a construction describes many more values than an ordinary boundary.
+ * These are allocation hints only. No record or field is truncated.
+ */
+private fun MathLayoutResult.debugDumpCapacity(): Int {
+    val fields = decisions.sumOf { it.details.size.toLong() }
+    val estimate = source.length + 32L * fields + 64L * decisions.size +
+        320L * box.glyphs.size + 160L * fragments.size + 96L * breakOpportunities.size
+    return estimate.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+}
+
 private fun buildMathLayoutDebugDump(
     result: MathLayoutResult,
     metadata: MathLayoutDebugDumpMetadata,
-): String = buildString {
-    appendLine("source=${result.source}")
+): String = buildString(result.debugDumpCapacity()) {
+    append("source=").append(result.source).appendLine()
     appendLine("mode=${result.mode} style=${result.initialStyle} upm=${metadata.unitsPerEm}")
     appendLine(
         "math axis=${metadata.axisHeight} rule=${metadata.fractionRuleThickness} " +
@@ -56,68 +68,81 @@ private fun buildMathLayoutDebugDump(
             "logical=${lineMetrics.logicalAscentPx}/${lineMetrics.logicalDescentPx}",
     )
     result.decisions.forEach { decision ->
-        appendLine(
-            "decision ${decision.name} range=${decision.range.start}..${decision.range.endExclusive} " +
-                decision.details.entries.joinToString(" ") { "${it.key}=${it.value}" },
-        )
+        append("decision ").append(decision.name)
+        appendRange(decision.range)
+        append(' ')
+        var first = true
+        for ((key, value) in decision.details) {
+            if (!first) append(' ')
+            append(key).append('=').append(value)
+            first = false
+        }
+        appendLine()
     }
     box.glyphs.forEachIndexed { index, glyph ->
-        appendLine(
-            "glyph[$index] id=${glyph.glyphId} range=${glyph.sourceRange.start}..${glyph.sourceRange.endExclusive} " +
-                "style=${glyph.style} size=${glyph.fontSizePx} x=${glyph.x} baseline=${glyph.baselineY} " +
-                "face=${glyph.faceId} class=${glyph.fontClass} weight=${glyph.requestedWeight}->${glyph.resolvedWeight} " +
-                "mathFallback=${glyph.fallbackReason} " +
-                "hostDecision=${glyph.hostTextDecision} " +
-                "ink=${glyph.inkBounds.left},${glyph.inkBounds.top},${glyph.inkBounds.right},${glyph.inkBounds.bottom} " +
-                "constructionGroup=${glyph.constructionGroupId}",
-        )
+        append("glyph[").append(index).append("] id=").append(glyph.glyphId.toInt())
+        appendRange(glyph.sourceRange)
+        append(" style=").append(glyph.style).append(" size=").append(glyph.fontSizePx)
+        append(" x=").append(glyph.x).append(" baseline=").append(glyph.baselineY)
+        append(" face=").append(glyph.faceId).append(" class=").append(glyph.fontClass)
+        append(" weight=").append(glyph.requestedWeight).append("->").append(glyph.resolvedWeight)
+        append(" mathFallback=").append(glyph.fallbackReason)
+        append(" hostDecision=").append(glyph.hostTextDecision)
+        appendInk(glyph.inkBounds)
+        append(" constructionGroup=").append(glyph.constructionGroupId).appendLine()
     }
     box.hostTextRuns.forEachIndexed { index, run ->
-        appendLine(
-            "hostText[$index] id=${run.runId} range=${run.sourceRange.start}..${run.sourceRange.endExclusive} " +
-                "x=${run.x} baseline=${run.baselineY} advance=${run.width} " +
-                "logical=${run.ascent}/${run.descent} weight=${run.requestedWeight} " +
-                "ink=${run.inkBounds.left},${run.inkBounds.top},${run.inkBounds.right},${run.inkBounds.bottom}",
-        )
+        append("hostText[").append(index).append("] id=").append(run.runId)
+        appendRange(run.sourceRange)
+        append(" x=").append(run.x).append(" baseline=").append(run.baselineY).append(" advance=").append(run.width)
+        append(" logical=").append(run.ascent).append('/').append(run.descent)
+        append(" weight=").append(run.requestedWeight)
+        appendInk(run.inkBounds)
+        appendLine()
     }
     box.rules.forEachIndexed { index, rule ->
-        val line = rule.lineSegment?.let { " line=$it" }.orEmpty()
-        appendLine(
-            "rule[$index] ${rule.left},${rule.top},${rule.right},${rule.bottom} " +
-                "layer=${rule.paintLayer} role=${rule.paintRole} color=${rule.paintColor} " +
-                "constructionGroup=${rule.constructionGroupId}$line",
-        )
+        append("rule[").append(index).append("] ").append(rule.left).append(',').append(rule.top)
+            .append(',').append(rule.right).append(',').append(rule.bottom)
+        append(" layer=").append(rule.paintLayer).append(" role=").append(rule.paintRole)
+        append(" color=").append(rule.paintColor).append(" constructionGroup=").append(rule.constructionGroupId)
+        rule.lineSegment?.let { append(" line=").append(it) }
+        appendLine()
     }
     box.constructionPaintGroups.forEach { group ->
-        appendLine(
-            "constructionPaintGroup[${group.id}] kind=${group.kind} shape=${group.shapeKind} " +
-                "face=${group.faceId} " +
-                "range=${group.sourceRange.start}..${group.sourceRange.endExclusive} " +
-                "outlinePolicy=${group.outlinePolicy}",
-        )
+        append("constructionPaintGroup[").append(group.id).append("] kind=").append(group.kind)
+        append(" shape=").append(group.shapeKind).append(" face=").append(group.faceId)
+        appendRange(group.sourceRange)
+        append(" outlinePolicy=").append(group.outlinePolicy).appendLine()
     }
     result.fragments.forEach { fragment ->
-        appendLine(
-            "fragment[${fragment.index}] range=${fragment.sourceRange.start}..${fragment.sourceRange.endExclusive} " +
-                "advance=${fragment.box.width} ink=${fragment.box.inkBounds.left}..${fragment.box.inkBounds.right} " +
-                "leadingKern=${fragment.leadingKernPx} " +
-                "italicCorrection=${fragment.trailingItalicCorrectionPx} " +
-                "glue=${fragment.trailingGlue.kind}/${fragment.trailingGlue.naturalPx}/" +
-                "${fragment.trailingGlue.minimumPx}/${fragment.trailingGlue.maximumPx}/" +
-                "${fragment.trailingGlue.priority}",
-        )
+        append("fragment[").append(fragment.index).append(']')
+        appendRange(fragment.sourceRange)
+        val ink = fragment.box.inkBounds
+        append(" advance=").append(fragment.box.width).append(" ink=").append(ink.left).append("..").append(ink.right)
+        append(" leadingKern=").append(fragment.leadingKernPx)
+        append(" italicCorrection=").append(fragment.trailingItalicCorrectionPx)
+        val glue = fragment.trailingGlue
+        append(" glue=").append(glue.kind).append('/').append(glue.naturalPx)
+            .append('/').append(glue.minimumPx).append('/').append(glue.maximumPx)
+            .append('/').append(glue.priority).appendLine()
     }
     result.breakOpportunities.forEach { opportunity ->
-        appendLine(
-            "break after=${opportunity.afterFragmentIndex} offset=${opportunity.sourceOffset} " +
-                "kind=${opportunity.kind} priority=${opportunity.priority} " +
-                "discard=${opportunity.discardedTrailingGlue.naturalPx}",
-        )
+        append("break after=").append(opportunity.afterFragmentIndex).append(" offset=").append(opportunity.sourceOffset)
+        append(" kind=").append(opportunity.kind).append(" priority=").append(opportunity.priority)
+        append(" discard=").append(opportunity.discardedTrailingGlue.naturalPx).appendLine()
     }
     result.diagnostics.forEach { diagnostic ->
-        appendLine(
-            "diagnostic ${diagnostic.severity}/${diagnostic.code} " +
-                "range=${diagnostic.range.start}..${diagnostic.range.endExclusive}",
-        )
+        append("diagnostic ").append(diagnostic.severity).append('/').append(diagnostic.code)
+        appendRange(diagnostic.range)
+        appendLine()
     }
+}
+
+private fun StringBuilder.appendRange(range: SourceRange) {
+    append(" range=").append(range.start).append("..").append(range.endExclusive)
+}
+
+private fun StringBuilder.appendInk(ink: MathRect) {
+    append(" ink=").append(ink.left).append(',').append(ink.top)
+        .append(',').append(ink.right).append(',').append(ink.bottom)
 }

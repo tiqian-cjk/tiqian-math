@@ -45,6 +45,7 @@ data class MathGlyphPlacement(
     /** Baseline position relative to the formula baseline; down is positive. */
     val baselineY: Float,
     val advance: Float,
+    /** Ink in the containing box. This already includes [x] and [baselineY]. */
     val inkBounds: MathRect,
     val fontSizePx: Float,
     val sourceRange: SourceRange,
@@ -367,11 +368,16 @@ data class MathFormulaLineMetrics(
 ) {
     val logicalHeightPx: Float get() = logicalAscentPx + logicalDescentPx
 
+    internal fun ascentForInk(inkAscent: Float): Float =
+        maxOf(fontAscentPx + fontLineGapPx, inkAscent + mathLeadingPx)
+
+    internal fun descentForInk(inkDescent: Float): Float = maxOf(fontDescentPx, inkDescent)
+
     fun forInk(inkAscent: Float, inkDescent: Float): MathFormulaLineMetrics = copy(
         inkAscentPx = inkAscent,
         inkDescentPx = inkDescent,
-        logicalAscentPx = maxOf(fontAscentPx + fontLineGapPx, inkAscent + mathLeadingPx),
-        logicalDescentPx = maxOf(fontDescentPx, inkDescent),
+        logicalAscentPx = ascentForInk(inkAscent),
+        logicalDescentPx = descentForInk(inkDescent),
     )
 }
 

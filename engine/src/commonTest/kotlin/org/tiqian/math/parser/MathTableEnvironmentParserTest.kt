@@ -9,6 +9,36 @@ import org.tiqian.math.core.*
 
 class MathTableEnvironmentParserTest {
     @Test
+    fun rowTagsKeepOriginalRowAndCleanCellRangesAndFollowClosingDiagnostics() {
+        val source = """\begin{aligned}a&b\\\tag{A}&c&d\tag{B}\end{matrix}"""
+        val parsed = MathParser().parse(source)
+        assertEquals(
+            listOf(DiagnosticCode.MismatchedEnvironmentEnd, DiagnosticCode.MultipleEquationTags),
+            parsed.diagnostics.map { it.code },
+        )
+        fun SourceRange.slice() = source.substring(start, endExclusive)
+        assertEquals("""\tag{B}""", parsed.diagnostics.last().range.slice())
+        val rows = assertIs<MathTable>(parsed.root.children.single()).rows
+        assertEquals(listOf(null, "A"), rows.map { it.tag?.text })
+        assertEquals(listOf("a", "b"), rows.first().cells.map { it.range.slice() })
+        assertEquals("""\tag{A}&c&d\tag{B}""", rows.last().range.slice())
+        assertEquals(listOf("", "c", "d"), rows.last().cells.map { it.range.slice() })
+        assertEquals(rows.last().range.start, rows.last().cells.first().range.start)
+        assertTrue(rows.all { row -> row.cells.all { it.range == it.body.range } })
+    }
+
+    @Test
+    fun horizontalRulesDistinguishEmptyCellsFromEarlierContentAndTags() {
+        val source = """\begin{array}{ccc}a&\hline b\\&&\hline c\\\tag{1}&\hline d\end{array}"""
+        val parsed = MathParser().parse(source)
+        assertEquals(List(2) { DiagnosticCode.MisplacedHorizontalRule }, parsed.diagnostics.map { it.code })
+        val table = assertIs<MathTable>(parsed.root.children.single())
+        assertEquals(1, table.horizontalRules.single().boundaryIndex)
+        assertEquals(listOf(2, 3, 2), table.rows.map { it.cells.size })
+        assertEquals("1", table.rows.last().tag?.text)
+    }
+
+    @Test
     fun alignedRowsAndColumnsRetainStructuredRanges() {
         val source = "\\begin{aligned}a&=b\\\\c&=\\frac{d}{e}\\end{aligned}"
         val parsed = MathParser().parse(source)

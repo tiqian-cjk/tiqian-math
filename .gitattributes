@@ -2,5 +2,8 @@
 
 *.bat text eol=crlf
 
+# The metadata generator checks the encoded manifest byte for byte.
+*.tqfont text eol=lf
+*.tqmath binary
 *.jar binary
 *.otf binary

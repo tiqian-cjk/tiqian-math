@@ -93,6 +93,32 @@ class ResponsiveDisplayClausePlacementTest {
         assertNear(200f, clause.horizontalOffsetPx + clause.width)
     }
 
+    @Test
+    fun multipleClausesUseFinalOffsetsForPinningAndPreserveRowJot() {
+        fun resolve(first: Float) = resolveResponsiveDisplayBreak(
+            fragments = fragments(first to true, 61.125f to true, 71.75f to false),
+            lineMetrics = lineMetrics,
+            maxWidthPx = 120f,
+            defaultContinuationIndentPx = 0f,
+            displayRowJotPx = 3f,
+            resourceLimits = MathResourceLimits.Default,
+        ).layout
+
+        val centered = resolve(91.25f)
+        assertEquals(listOf(14.375f, 44.5f, 33.875f), centered.lines.map { it.horizontalOffsetPx })
+        assertEquals(105.625f, centered.width)
+        assertEquals(36f, centered.height)
+        assertEquals(listOf(8f, 21f, 34f), centered.lines.map { it.baselineFromTop })
+        assertTrue(centered.lines.none { it.unbreakableOverflow || it.pinned })
+
+        val overflowing = resolve(181.25f)
+        assertEquals(listOf(0f, 58.875f, 48.25f), overflowing.lines.map { it.horizontalOffsetPx })
+        assertEquals(181.25f, overflowing.width)
+        assertEquals(listOf(true, false, false), overflowing.lines.map { it.unbreakableOverflow })
+        assertEquals(listOf(false, true, true), overflowing.lines.map { it.pinned })
+        assertEquals(centered.lines.map { it.fragments }, overflowing.lines.map { it.fragments })
+    }
+
     private fun plain(index: Int, width: Float, atomClass: MathAtomClass) = MathInlineFragment(
         index = index,
         sourceRange = SourceRange(index, index + 1),

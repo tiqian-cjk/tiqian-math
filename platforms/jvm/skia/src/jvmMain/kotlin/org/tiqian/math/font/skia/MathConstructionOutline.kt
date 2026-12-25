@@ -4,11 +4,11 @@ import org.jetbrains.skia.Path
 import org.jetbrains.skia.PathBuilder
 import org.jetbrains.skia.PathOp
 import org.jetbrains.skia.Rect
-import org.tiqian.math.core.MathBox
 import org.tiqian.math.core.MathConstructionOutlinePolicy
 import org.tiqian.math.core.MathConstructionPaintGroup
 import org.tiqian.math.core.MathConstructionPaintKind
 import org.tiqian.math.core.MathConstructionShapeKind
+import org.tiqian.math.layout.MathConstructionPaintIndex
 import java.util.LinkedHashMap
 
 sealed interface MathConstructionOutlineResult {
@@ -61,10 +61,13 @@ internal class MathConstructionOutlineCache(
     private var hits = 0L
 
     @Synchronized
-    fun outline(box: MathBox, group: MathConstructionPaintGroup): MathConstructionOutlineResult {
+    fun outline(
+        index: MathConstructionPaintIndex,
+        group: MathConstructionPaintGroup,
+    ): MathConstructionOutlineResult {
         require(group.outlinePolicy == MathConstructionOutlinePolicy.RequireOutlineUnion)
-        val glyphs = box.glyphs.filter { it.constructionGroupId == group.id }
-        val rules = box.rules.filter { it.constructionGroupId == group.id }
+        val glyphs = index.glyphs(group.id)
+        val rules = index.rules(group.id)
         if (glyphs.isEmpty()) {
             return MathConstructionOutlineResult.Unavailable(
                 group.id,
@@ -128,7 +131,8 @@ internal class MathConstructionOutlineCache(
                 )
             }
         }
-        rules.filter { it.right > it.left && it.bottom > it.top }.forEach { rule ->
+        for (rule in rules) {
+            if (!(rule.right > rule.left && rule.bottom > rule.top)) continue
             val rectangle = Path.Rect(Rect.makeLTRB(rule.left, rule.top, rule.right, rule.bottom))
             if (!merge(rectangle)) {
                 return MathConstructionOutlineResult.Unavailable(

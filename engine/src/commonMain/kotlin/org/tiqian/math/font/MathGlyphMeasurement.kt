@@ -18,6 +18,7 @@ data class MeasuredMathGlyph(
     val glyphId: UShort,
     val x: Float,
     val advance: Float,
+    /** Glyph-local ink before applying the shaping offsets [x] and [baselineOffsetPx]. */
     val inkBounds: MathRect,
     /** UTF-16 cluster offset in the exact backend string passed to the shaper. */
     val textCluster: Int = 0,

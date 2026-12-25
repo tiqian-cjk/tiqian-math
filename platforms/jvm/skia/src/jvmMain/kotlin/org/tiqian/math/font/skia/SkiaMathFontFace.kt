@@ -5,10 +5,8 @@ import org.jetbrains.skia.Font
 import org.jetbrains.skia.FontMgr
 import org.jetbrains.skia.Path
 import org.jetbrains.skia.PathOp
-import org.jetbrains.skia.Point
 import org.jetbrains.skia.Rect
 import org.jetbrains.skia.Typeface
-import org.jetbrains.skia.shaper.RunHandler
 import org.jetbrains.skia.shaper.RunInfo
 import org.jetbrains.skia.shaper.Shaper
 import org.jetbrains.skia.shaper.ShapingOptions
@@ -23,18 +21,13 @@ import org.tiqian.math.font.MathConstructionOutlineUnavailableReason
 import org.tiqian.math.font.MathConstructionTopStroke
 import org.tiqian.math.font.MathFontFace
 import org.tiqian.math.font.MathGlyphBoundsSource
-import org.tiqian.math.font.MathOperatorGlyphRequest
 import org.tiqian.math.font.MathReplayableFontFace
-import org.tiqian.math.font.MathSymbolGlyphRequest
 import org.tiqian.math.font.MeasuredMathGlyph
 import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.MeasuredOutlineConstructionRun
-import org.tiqian.math.font.ResolvedMathOperator
-import org.tiqian.math.font.ResolvedMathSymbol
-import org.tiqian.math.font.ResolvedMathSymbolRun
 import org.tiqian.math.font.opentype.OpenTypeMathFont
-import org.tiqian.math.font.resolveBackendScalar
-import java.util.LinkedHashMap
+import org.tiqian.math.font.openTypeScriptLevel
+import org.tiqian.math.layout.MathConstructionPaintIndex
 import kotlin.math.max
 
 /**
@@ -98,11 +91,15 @@ class SkiaMathFontFace(
     override val requestedWeight: MathFontWeight = resolvedWeight,
 ) : MathReplayableFontFace, SkiaReplayFace, SkiaReplayCatalog, AutoCloseable {
     val typeface: Typeface
+    @Volatile private var closed = false
     private val shaper = Shaper.makeShaperDrivenWrapper()
     private val constructionOutlineCache = MathConstructionOutlineCache(this)
-    private val shapedRunCache = BoundedMeasuredRunCache<ShapeCacheKey>(MAX_SHAPED_RUN_CACHE_ENTRIES)
+    private val shapedRunCache = BoundedMeasurementCache<ShapeCacheKey, MeasuredMathRun>(MAX_SHAPED_RUN_CACHE_ENTRIES)
     private val glyphMeasurementCache =
-        BoundedMeasuredRunCache<GlyphMeasurementCacheKey>(MAX_GLYPH_MEASUREMENT_CACHE_ENTRIES)
+        BoundedMeasurementCache<GlyphMeasurementCacheKey, MeasuredMathRun>(MAX_GLYPH_MEASUREMENT_CACHE_ENTRIES)
+    private val outlineBoundsCache = BoundedMeasurementCache<Short, Rect>(MAX_GLYPH_MEASUREMENT_CACHE_ENTRIES)
+    private val outlineEvidenceCache =
+        BoundedMeasurementCache<OutlineProbeKey, OutlineProbe>(MAX_GLYPH_MEASUREMENT_CACHE_ENTRIES)
 
     init {
         val data = Data.makeFromBytes(mathFont.bytes)
@@ -115,74 +112,14 @@ class SkiaMathFontFace(
         }
     }
 
-    override fun resolveSymbol(
-        request: MathSymbolGlyphRequest,
-        fontSizePx: Float,
-    ): ResolvedMathSymbol {
-        val selection = request.resolveBackendScalar()
-        return ResolvedMathSymbol(
-            run = shape(
-                unicodeScalarString(selection.scalar),
-                fontSizePx,
-                request.style,
-                request.sourceRange,
-            ),
-            backendScalar = selection.scalar,
-            supported = selection.supported,
-        )
-    }
+    // A resolved glyph has one outline in this face. Cache its bounds independently of the
+    // requested pixel size, including the absence of an outline for spaces and bitmap glyphs.
+    private val designFont = Font(typeface, mathFont.unitsPerEm.toFloat())
 
-    override fun resolveOperator(
-        request: MathOperatorGlyphRequest,
-        fontSizePx: Float,
-    ): ResolvedMathOperator {
-        val backendScalar = request.identity.baseScalar
-        val backendText = unicodeScalarString(backendScalar)
-        return ResolvedMathOperator(
-            run = shape(backendText, fontSizePx, request.style, request.sourceRange),
-            backendScalar = backendScalar,
-            constructionBaseGlyphId = shapeConstructionBase(
-                backendText,
-                fontSizePx,
-                request.sourceRange,
-            ).glyphs.singleOrNull()?.glyphId,
-        )
-    }
-
-    override fun resolveSymbols(
-        requests: List<MathSymbolGlyphRequest>,
-        fontSizePx: Float,
-    ): ResolvedMathSymbolRun {
-        require(requests.isNotEmpty()) { "a symbol run must not be empty" }
-        require(requests.all { it.style == requests.first().style }) {
-            "one shaping run cannot mix math styles"
-        }
-        require(requests.all {
-            it.family == requests.first().family && it.alphabet == requests.first().alphabet
-        }) {
-            "one shaping run cannot mix math families or alphabets"
-        }
-        val selections = requests.map { it.resolveBackendScalar() }
-        val spans = buildList {
-            var utf16Offset = 0
-            selections.zip(requests).forEach { (selection, request) ->
-                val backendText = unicodeScalarString(selection.scalar)
-                add(BackendTextSpan(utf16Offset, utf16Offset + backendText.length, request.sourceRange))
-                utf16Offset += backendText.length
-            }
-        }
-        val backendText = selections.joinToString("") { unicodeScalarString(it.scalar) }
-        val run = shape(backendText, fontSizePx, requests.first().style, requests.coveredRange())
-        val sourceRanges = run.glyphs.map { glyph ->
-            spans.firstOrNull { glyph.textCluster in it.startUtf16 until it.endUtf16 }?.sourceRange
-                ?: spans.last().sourceRange
-        }
-        return ResolvedMathSymbolRun(
-            run = run,
-            backendScalars = selections.map { it.scalar },
-            supported = selections.map { it.supported },
-            glyphSourceRanges = sourceRanges,
-        )
+    private fun outlineBoundsEm(glyphId: Short): Rect = outlineBoundsCache.getOrPut(glyphId) {
+        designFont.getPath(glyphId)?.use { path ->
+            if (path.isEmpty) null else path.computeTightBounds().inEm(mathFont.unitsPerEm)
+        } ?: Rect.makeWH(0f, 0f)
     }
 
     override fun shape(
@@ -217,17 +154,15 @@ class SkiaMathFontFace(
         style: MathStyle,
         boundsSource: MathGlyphBoundsSource,
     ): MeasuredMathRun {
+        checkOpen()
         if (text.isEmpty()) return MeasuredMathRun(emptyList(), 0f, 0f, 0f, false)
         val key = ShapeCacheKey(text, fontSizePx.toRawBits(), style.level, boundsSource)
         return shapedRunCache.getOrPut(key) {
             val font = font(fontSizePx)
             try {
-                val collector = GlyphCollector()
-                val features = when (style.level) {
-                    MathStyleLevel.Script -> "ssty=1"
-                    MathStyleLevel.ScriptScript -> "ssty=2"
-                    MathStyleLevel.Display, MathStyleLevel.Text -> null
-                }
+                val collector = SkiaGlyphRunCollector()
+                val scriptLevel = style.openTypeScriptLevel
+                val features = if (scriptLevel == 0) null else "ssty=$scriptLevel"
                 shaper.shape(
                     text,
                     TrivialFontRunIterator(text, font),
@@ -240,9 +175,9 @@ class SkiaMathFontFace(
                 )
                 measuredRun(
                     font,
-                    collector.glyphIds.toShortArray(),
-                    collector.xPositions.toFloatArray(),
-                    collector.clusters.toIntArray(),
+                    collector.glyphIds,
+                    collector.xPositions,
+                    collector.clusters,
                     collector.advance,
                     boundsSource,
                 )
@@ -293,6 +228,7 @@ class SkiaMathFontFace(
         fontSizePx: Float,
         boundsSource: MathGlyphBoundsSource,
     ): MeasuredMathRun {
+        checkOpen()
         val key = GlyphMeasurementCacheKey(glyphId, fontSizePx.toRawBits(), boundsSource)
         return glyphMeasurementCache.getOrPut(key) {
             val font = font(fontSizePx)
@@ -303,8 +239,8 @@ class SkiaMathFontFace(
                     ids,
                     floatArrayOf(0f),
                     intArrayOf(0),
-                    font.getWidths(ids).single(),
-                    boundsSource,
+                    runAdvance = null,
+                    boundsSource = boundsSource,
                 )
             } finally {
                 font.close()
@@ -317,16 +253,19 @@ class SkiaMathFontFace(
      * shaper quantizes [RunInfo.advanceX] to whole device pixels even though the selected glyph's
      * OpenType advance remains fractional, which moves following noads at phase-dependent sizes.
      */
-    override fun font(fontSizePx: Float): Font = Font(typeface, fontSizePx).apply {
-        isSubpixel = true
+    override fun font(fontSizePx: Float): Font {
+        checkOpen()
+        return Font(typeface, fontSizePx).apply { isSubpixel = true }
     }
 
     override fun glyphPath(glyphId: UShort, fontSizePx: Float): Path? = font(fontSizePx).use { font ->
         font.getPath(glyphId.toShort())
     }
 
-    override fun canReplayGlyph(glyphId: UShort): Boolean =
-        glyphId.toInt() != 0 && glyphId.toInt() < typeface.glyphsCount
+    override fun canReplayGlyph(glyphId: UShort): Boolean {
+        checkOpen()
+        return glyphId.toInt() != 0 && glyphId.toInt() < typeface.glyphsCount
+    }
 
     override fun replayFace(faceId: MathFaceId): SkiaReplayFace? = if (faceId == this.faceId) this else null
 
@@ -335,13 +274,22 @@ class SkiaMathFontFace(
     fun constructionOutline(
         box: MathBox,
         group: MathConstructionPaintGroup,
-    ): MathConstructionOutlineResult = constructionOutlineCache.outline(box, group)
+    ): MathConstructionOutlineResult = constructionOutline(MathConstructionPaintIndex(box), group)
+
+    internal fun constructionOutline(
+        index: MathConstructionPaintIndex,
+        group: MathConstructionPaintGroup,
+    ): MathConstructionOutlineResult {
+        checkOpen()
+        return constructionOutlineCache.outline(index, group)
+    }
 
     fun constructionOutlineCacheStats(): MathConstructionOutlineCacheStats = constructionOutlineCache.stats()
 
     internal fun measurementCacheStats(): SkiaMathMeasurementCacheStats = SkiaMathMeasurementCacheStats(
         shapedRuns = shapedRunCache.stats(),
         glyphMeasurements = glyphMeasurementCache.stats(),
+        outlineEvidence = outlineEvidenceCache.stats(),
     )
 
     private fun measuredRun(
@@ -349,36 +297,33 @@ class SkiaMathFontFace(
         glyphIds: ShortArray,
         xPositions: FloatArray,
         clusters: IntArray,
-        runAdvance: Float,
+        runAdvance: Float?,
         boundsSource: MathGlyphBoundsSource,
     ): MeasuredMathRun {
+        val size = font.size
         val widths = font.getWidths(glyphIds)
-        val reportedBounds = font.getBounds(glyphIds)
+        val reportedBounds = if (boundsSource == MathGlyphBoundsSource.FontReported) font.getBounds(glyphIds) else null
+        var fallbackBounds: Array<Rect>? = reportedBounds
         var usedReportedBounds = false
         val glyphs = glyphIds.indices.map { glyphIndex ->
-            val bound = if (boundsSource == MathGlyphBoundsSource.Outline) {
-                font.getPath(glyphIds[glyphIndex])?.let { outline ->
-                    try {
-                        if (outline.isEmpty) {
-                            usedReportedBounds = true
-                            reportedBounds[glyphIndex]
-                        } else {
-                            outline.computeTightBounds()
-                        }
-                    } finally {
-                        outline.close()
-                    }
-                } ?: reportedBounds[glyphIndex].also { usedReportedBounds = true }
-            } else {
-                reportedBounds[glyphIndex]
+            val glyphId = glyphIds[glyphIndex]
+            val outline = outlineBoundsEm(glyphId)
+            val bound = when {
+                outline.isEmpty -> {
+                    usedReportedBounds = true
+                    val reported = (fallbackBounds ?: font.getBounds(glyphIds).also { fallbackBounds = it })[glyphIndex]
+                    MathRect(reported.left, reported.top, reported.right, reported.bottom)
+                }
+                reportedBounds == null -> outline.atSize(size)
+                else -> outline.paintBounds(size, reportedBounds[glyphIndex])
             }
             MeasuredMathGlyph(
-                glyphId = glyphIds[glyphIndex].toUShort(),
-                x = xPositions.getOrElse(glyphIndex) { widths.take(glyphIndex).sum() },
+                glyphId = glyphId.toUShort(),
+                x = xPositions[glyphIndex],
                 baselineOffsetPx = 0f,
                 advance = widths[glyphIndex],
-                inkBounds = MathRect(bound.left, bound.top, bound.right, bound.bottom),
-                textCluster = clusters.getOrElse(glyphIndex) { 0 },
+                inkBounds = bound,
+                textCluster = clusters[glyphIndex],
                 faceId = faceId,
                 fontClass = fontClass,
                 requestedWeight = requestedWeight,
@@ -390,7 +335,7 @@ class SkiaMathFontFace(
         val glyphAdvanceWidth = glyphs.maxOfOrNull { it.x + it.advance } ?: 0f
         return MeasuredMathRun(
             glyphs = glyphs,
-            width = max(runAdvance, glyphAdvanceWidth),
+            width = max(runAdvance ?: widths.single(), glyphAdvanceWidth),
             ascent = ascent,
             descent = descent,
             missingGlyph = glyphIds.any { it.toInt() == 0 },
@@ -417,34 +362,24 @@ class SkiaMathFontFace(
                 ),
             )
         }
-        var replayable = false
-        val evidence = font(fontSizePx).use { skiaFont ->
-            val outline = skiaFont.getPath(glyph.glyphId.toShort())
-            if (outline == null || outline.isEmpty) {
-                outline?.close()
-                MathConstructionOutlineEvidence.Unavailable(
-                    MathConstructionOutlineUnavailableReason.GlyphOutlineUnavailable,
-                )
-            } else {
-                replayable = true
-                try {
-                    outline.topStrokeEvidence(fontSizePx, glyph.x)
-                } finally {
-                    outline.close()
+        // The sampled right edge includes glyph.x. Shaping and direct measurement can
+        // share this evidence while keeping their own advances, clusters and face decisions.
+        val key = OutlineProbeKey(glyph.glyphId, fontSizePx.toRawBits(), glyph.x.toRawBits())
+        val probe = outlineEvidenceCache.getOrPut(key) {
+            font(fontSizePx).use { skiaFont ->
+                skiaFont.getPath(glyph.glyphId.toShort()).use { outline ->
+                    if (outline == null || outline.isEmpty) {
+                        OutlineProbe.Missing
+                    } else {
+                        OutlineProbe(
+                            outline.topStrokeEvidence(fontSizePx, glyph.x),
+                            MathConstructionOutlineCapability.Replayable,
+                        )
+                    }
                 }
             }
         }
-        return MeasuredOutlineConstructionRun(
-            run,
-            evidence,
-            if (replayable) {
-                MathConstructionOutlineCapability.Replayable
-            } else {
-                MathConstructionOutlineCapability.Unavailable(
-                    MathConstructionOutlineUnavailableReason.GlyphOutlineUnavailable,
-                )
-            },
-        )
+        return MeasuredOutlineConstructionRun(run, probe.evidence, probe.capability)
     }
 
     private fun Path.topStrokeEvidence(
@@ -508,65 +443,29 @@ class SkiaMathFontFace(
         }
     }
 
+    private fun checkOpen() {
+        check(!closed) { "Skia math font face is closed" }
+    }
+
+    @Synchronized
     override fun close() {
-        shapedRunCache.clear()
-        glyphMeasurementCache.clear()
+        if (closed) return
+        closed = true
+        shapedRunCache.close()
+        glyphMeasurementCache.close()
+        outlineBoundsCache.close()
+        outlineEvidenceCache.close()
+        designFont.close()
         constructionOutlineCache.close()
         shaper.close()
         typeface.close()
     }
-
-    private class GlyphCollector : RunHandler {
-        val glyphIds = mutableListOf<Short>()
-        val xPositions = mutableListOf<Float>()
-        val clusters = mutableListOf<Int>()
-        var advance: Float = 0f
-            private set
-        private var penX = 0f
-
-        override fun beginLine() = Unit
-        override fun runInfo(info: RunInfo?) = Unit
-        override fun commitRunInfo() = Unit
-        override fun runOffset(info: RunInfo?): Point = Point(penX, 0f)
-
-        override fun commitRun(
-            info: RunInfo?,
-            glyphs: ShortArray?,
-            positions: Array<Point?>?,
-            clusters: IntArray?,
-        ) {
-            if (info == null || glyphs == null || positions == null) return
-            glyphs.forEachIndexed { glyphIndex, glyphId ->
-                glyphIds += glyphId
-                xPositions += (positions.getOrNull(glyphIndex)?.x ?: penX)
-                this.clusters += clusters?.getOrElse(glyphIndex) { 0 } ?: 0
-            }
-            penX += info.advanceX
-            advance = penX
-        }
-
-        override fun commitLine() = Unit
-    }
-
-    private data class BackendTextSpan(
-        val startUtf16: Int,
-        val endUtf16: Int,
-        val sourceRange: SourceRange,
-    )
-
-    private fun List<MathSymbolGlyphRequest>.coveredRange(): SourceRange =
-        SourceRange(first().sourceRange.start, last().sourceRange.endExclusive)
 }
 
 internal data class SkiaMathMeasurementCacheStats(
     val shapedRuns: MathMeasuredRunCacheStats,
     val glyphMeasurements: MathMeasuredRunCacheStats,
-)
-
-internal data class MathMeasuredRunCacheStats(
-    val entries: Int,
-    val hits: Long,
-    val misses: Long,
+    val outlineEvidence: MathMeasuredRunCacheStats,
 )
 
 private data class ShapeCacheKey(
@@ -582,31 +481,21 @@ private data class GlyphMeasurementCacheKey(
     val boundsSource: MathGlyphBoundsSource,
 )
 
-private class BoundedMeasuredRunCache<K>(
-    private val maximumEntries: Int,
+private data class OutlineProbeKey(val glyphId: UShort, val fontSizeBits: Int, val glyphXBits: Int)
+
+/** A path may be replayable even when its top stroke cannot be sampled. */
+private class OutlineProbe(
+    val evidence: MathConstructionOutlineEvidence,
+    val capability: MathConstructionOutlineCapability,
 ) {
-    private val entries = object : LinkedHashMap<K, MeasuredMathRun>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, MeasuredMathRun>?): Boolean =
-            size > maximumEntries
-    }
-    private var hits = 0L
-    private var misses = 0L
-
-    @Synchronized
-    fun getOrPut(key: K, produce: () -> MeasuredMathRun): MeasuredMathRun {
-        entries[key]?.let {
-            hits += 1
-            return it
+    companion object {
+        val Missing = MathConstructionOutlineUnavailableReason.GlyphOutlineUnavailable.let { reason ->
+            OutlineProbe(
+                MathConstructionOutlineEvidence.Unavailable(reason),
+                MathConstructionOutlineCapability.Unavailable(reason),
+            )
         }
-        misses += 1
-        return produce().also { entries[key] = it }
     }
-
-    @Synchronized
-    fun stats(): MathMeasuredRunCacheStats = MathMeasuredRunCacheStats(entries.size, hits, misses)
-
-    @Synchronized
-    fun clear() = entries.clear()
 }
 
 private const val MAX_SHAPED_RUN_CACHE_ENTRIES = 256

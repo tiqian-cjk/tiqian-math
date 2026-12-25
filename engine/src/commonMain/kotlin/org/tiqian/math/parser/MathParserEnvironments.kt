@@ -37,7 +37,7 @@ internal fun ParserState.parseEnvironment(beginCommand: MathToken): MathNode {
     if (environment == null && displayEnvironment == null) {
         diagnostics += MathDiagnostic(
             DiagnosticCode.UnsupportedEnvironment,
-            "Environment ${parsedName.name} is not supported",
+            diagnosticMessage("Environment ", parsedName.name, " is not supported"),
             parsedName.contentRange,
         )
     }
@@ -51,8 +51,8 @@ internal fun ParserState.parseEnvironment(beginCommand: MathToken): MathNode {
     val horizontalRules = mutableListOf<MathTableHorizontalRule>()
     var currentNodes = mutableListOf<MathNode>()
     var currentCells = mutableListOf<MathTableCell>()
-    var currentCellStart = parsedName.totalRange.endExclusive
-    var currentRowStart = currentCellStart
+    val rowTags = mutableListOf<MathEquationTag>()
+    var rowHasBody = false
     var endCommand: MathToken? = null
     var endName: ParsedEnvironmentName? = null
 
@@ -63,13 +63,13 @@ internal fun ParserState.parseEnvironment(beginCommand: MathToken): MathNode {
         } else {
             currentNodes.first().range.cover(currentNodes.last().range)
         }
+        // Hand off the completed list. Subsequent cells always start with a fresh buffer.
         currentCells += MathTableCell(
-            body = MathList(currentNodes.toList(), range),
+            body = MathList(currentNodes, range),
             columnSeparatorRange = separatorRange,
             range = range,
         )
         currentNodes = mutableListOf()
-        currentCellStart = separatorRange?.endExclusive ?: range.endExclusive
     }
 
     fun finishRow(
@@ -78,37 +78,35 @@ internal fun ParserState.parseEnvironment(beginCommand: MathToken): MathNode {
         allowEmpty: Boolean,
     ) {
         finishCell(null)
-        val tags = currentCells.flatMap { it.body.children.filterIsInstance<MathEquationTag>() }
-        tags.drop(1).forEach { duplicate ->
+        // Report duplicates after the row terminator's diagnostics, in source order.
+        for (index in 1 until rowTags.size) {
             diagnostics += MathDiagnostic(
                 DiagnosticCode.MultipleEquationTags,
                 "An alignment row may contain only one equation tag",
-                duplicate.range,
+                rowTags[index].range,
             )
         }
-        val cleanCells = currentCells.map { cell ->
+        val cleanCells = if (rowTags.isEmpty()) currentCells else currentCells.map { cell ->
+            if (cell.body.children.none { it is MathEquationTag }) return@map cell
             val children = cell.body.children.filterNot { it is MathEquationTag }
             val range = children.firstOrNull()?.range?.cover(children.last().range)
                 ?: SourceRange(cell.range.start, cell.range.start)
             cell.copy(body = MathList(children, range), range = range)
         }
-        val hasContent = cleanCells.any { it.body.children.isNotEmpty() }
-        if (hasContent || allowEmpty) {
-            val range = currentCells.firstOrNull()?.range?.cover(currentCells.last().range)
-                ?: SourceRange(currentRowStart, currentRowStart)
+        if (rowHasBody || allowEmpty) {
+            // finishCell always appends a cell. The row range still includes any removed tags.
+            val range = currentCells.first().range.cover(currentCells.last().range)
             rows += MathTableRow(
                 cells = cleanCells,
                 rowSeparatorRange = separatorRange,
                 additionalSpacing = additionalSpacing,
                 range = range,
-                tag = tags.firstOrNull(),
+                tag = rowTags.firstOrNull(),
             )
         }
         currentCells = mutableListOf()
-        currentRowStart = additionalSpacing?.range?.endExclusive
-            ?: separatorRange?.endExclusive
-            ?: currentCellStart
-        currentCellStart = currentRowStart
+        rowTags.clear()
+        rowHasBody = false
     }
 
     structureDepth += 1
@@ -128,17 +126,8 @@ internal fun ParserState.parseEnvironment(beginCommand: MathToken): MathNode {
                 }
                 token.kind == MathTokenKind.ControlWord && token.text == "end" -> {
                     val closingCommand = advance()
-                    val closingName = parseEnvironmentName(closingCommand)
                     endCommand = closingCommand
-                    endName = closingName
-                    if (closingName == null || closingName.name != parsedName.name) {
-                        val range = closingName?.totalRange?.let(closingCommand.range::cover) ?: closingCommand.range
-                        diagnostics += MathDiagnostic(
-                            DiagnosticCode.MismatchedEnvironmentEnd,
-                            "Expected \\end{${parsedName.name}} but found \\end{${closingName?.name.orEmpty()}}",
-                            range,
-                        )
-                    }
+                    endName = parseEnvironmentEnd(closingCommand, parsedName.name)
                     finishRow(null, null, rows.isEmpty())
                     break
                 }
@@ -160,10 +149,7 @@ internal fun ParserState.parseEnvironment(beginCommand: MathToken): MathNode {
                 }
                 token.kind == MathTokenKind.ControlWord && token.text == "hline" -> {
                     val command = advance()
-                    val rowHasContent = currentNodes.isNotEmpty() || currentCells.any {
-                        it.body.children.isNotEmpty()
-                    }
-                    if (rowHasContent) {
+                    if (rowHasBody || rowTags.isNotEmpty()) {
                         diagnostics += MathDiagnostic(
                             DiagnosticCode.MisplacedHorizontalRule,
                             "Command \\hline must occur before the first row or immediately after a row separator",
@@ -173,7 +159,10 @@ internal fun ParserState.parseEnvironment(beginCommand: MathToken): MathNode {
                         horizontalRules += MathTableHorizontalRule(rows.size, command.range)
                     }
                 }
-                else -> parseAtomWithScripts()?.let { currentNodes += it }
+                else -> parseAtomWithScripts()?.let { node ->
+                    currentNodes += node
+                    if (node is MathEquationTag) rowTags += node else rowHasBody = true
+                }
             }
         }
     } finally {
@@ -234,17 +223,8 @@ private fun ParserState.parseSingleEquationEnvironment(
                 }
                 token.kind == MathTokenKind.ControlWord && token.text == "end" -> {
                     val closingCommand = advance()
-                    val closingName = parseEnvironmentName(closingCommand)
                     endCommand = closingCommand
-                    endName = closingName
-                    if (closingName == null || closingName.name != parsedName.name) {
-                        val range = closingName?.totalRange?.let(closingCommand.range::cover) ?: closingCommand.range
-                        diagnostics += MathDiagnostic(
-                            DiagnosticCode.MismatchedEnvironmentEnd,
-                            "Expected \\end{${parsedName.name}} but found \\end{${closingName?.name.orEmpty()}}",
-                            range,
-                        )
-                    }
+                    endName = parseEnvironmentEnd(closingCommand, parsedName.name)
                     break
                 }
                 else -> parseAtomWithScripts()?.let { children += it }
@@ -274,18 +254,25 @@ private fun ParserState.parseSingleEquationEnvironment(
     )
 }
 
+private fun ParserState.parseEnvironmentEnd(command: MathToken, expected: String): ParsedEnvironmentName? {
+    val closing = parseEnvironmentName(command)
+    if (closing?.name != expected) {
+        val range = closing?.totalRange?.let(command.range::cover) ?: command.range
+        diagnostics += MathDiagnostic(
+            DiagnosticCode.MismatchedEnvironmentEnd,
+            diagnosticMessage("Expected \\end{", expected, "} but found \\end{", closing?.name.orEmpty(), "}"),
+            range,
+        )
+    }
+    return closing
+}
+
 internal fun ParserState.parseEquationTag(command: MathToken): MathEquationTag {
     skipIgnored()
     val star = peek().takeIf { it.kind == MathTokenKind.Symbol && it.text == "*" }?.also { advance() }
     skipIgnored()
     val next = peek()
-    if (next.kind in setOf(
-            MathTokenKind.End,
-            MathTokenKind.CloseGroup,
-            MathTokenKind.Superscript,
-            MathTokenKind.Subscript,
-        )
-    ) {
+    if (next.isArgumentBoundary()) {
         diagnostics += MathDiagnostic(
             DiagnosticCode.MissingEquationTagArgument,
             "Command \\tag requires a text token or braced tag",
@@ -315,30 +302,13 @@ internal fun ParserState.parseEquationTag(command: MathToken): MathEquationTag {
 }
 
 internal fun ParserState.parseOptionalRowSpacing(separator: MathToken): MathTeXDimension? {
-    skipIgnored()
-    val opening = peek()
-    if (opening.kind != MathTokenKind.Symbol || opening.text != "[") return null
-    advance()
-    val contentStart = opening.range.endExclusive
-    var closing: MathToken? = null
-    while (peek().kind != MathTokenKind.End) {
-        val token = peek()
-        if (token.kind == MathTokenKind.Symbol && token.text == "]") {
-            closing = advance()
-            break
-        }
-        if (
-            token.kind == MathTokenKind.ControlSymbol && token.text == "\\" ||
+    val argument = readRawBracketArgument { token ->
+        token.kind == MathTokenKind.ControlSymbol && token.text == "\\" ||
             token.kind == MathTokenKind.ControlWord && token.text == "end"
-        ) {
-            break
-        }
-        advance()
-    }
-    val contentEnd = closing?.range?.start ?: peek().range.start
-    val contentRange = SourceRange(contentStart, contentEnd.coerceAtLeast(contentStart))
-    val totalRange = closing?.range?.let(opening.range::cover) ?: opening.range.cover(contentRange)
-    if (closing == null) {
+    } ?: return null
+    val contentRange = argument.content
+    val totalRange = argument.range
+    if (!argument.closed) {
         diagnostics += MathDiagnostic(
             DiagnosticCode.InvalidRowSpacing,
             "Optional row spacing after \\\\ is not closed",

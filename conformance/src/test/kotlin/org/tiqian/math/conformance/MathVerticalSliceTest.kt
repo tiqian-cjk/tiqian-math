@@ -11,6 +11,7 @@ import org.tiqian.math.font.MathFontFace
 import org.tiqian.math.font.MathOperatorGlyphRequest
 import org.tiqian.math.font.MathSymbolGlyphRequest
 import org.tiqian.math.font.MeasuredMathRun
+import org.tiqian.math.font.MeasuredOutlineConstructionRun
 import org.tiqian.math.font.ResolvedMathOperator
 import org.tiqian.math.font.ResolvedMathSymbol
 import org.tiqian.math.font.ResolvedMathSymbolRun
@@ -114,6 +115,47 @@ class MathVerticalSliceTest {
             "$label denominator clearance",
         )
         assertTrue(fraction.box.ascent > 0f && fraction.box.descent > 0f, "$label reports baseline extents")
+    }
+
+    @Test
+    fun repeatedExtendersShareOutlineMeasurementsOnlyWithinOneAssembly() = withRealFaces { label, face ->
+        data class Request(val glyph: UShort, val size: Float, val style: MathStyle, val range: SourceRange)
+
+        val calls = mutableListOf<Request>()
+        val counting = object : MathFontFace by face {
+            override fun measureOutlineConstructionGlyph(
+                glyphId: UShort,
+                fontSizePx: Float,
+                style: MathStyle,
+                sourceRange: SourceRange,
+            ): MeasuredOutlineConstructionRun {
+                calls += Request(glyphId, fontSizePx, style, sourceRange)
+                return face.measureOutlineConstructionGlyph(glyphId, fontSizePx, style, sourceRange)
+            }
+        }
+        // A repeated parameter gives the two radicals identical source ranges, styles and sizes.
+        val parser = MathParser(listOf(MathMacroDefinition("twice", 1, "#1+#1")))
+        val source = """\twice{\sqrt{\rule{1em}{32em}}}+\scriptstyle\left(\rule{1em}{32em}\right)"""
+        val options = MathLayoutOptions(fontSizePx = 32f)
+        val result = MathLayoutEngine(counting, parser).layout(source, options)
+        val groups = result.box.constructionPaintGroups
+        assertEquals(4, groups.size, "$label ${result.diagnostics}")
+        assertEquals(groups[0].sourceRange, groups[1].sourceRange, label)
+        val expected = groups.flatMap { group ->
+            assertEquals(MathConstructionShapeKind.Assembly, group.shapeKind, label)
+            val parts = result.box.glyphs.filter { it.constructionGroupId == group.id }
+            val requests = parts.map { Request(it.glyphId, it.fontSizePx, it.style, it.sourceRange) }.distinct()
+            assertTrue(parts.size > requests.size, "$label must repeat at least one extender")
+            assertEquals(parts.size, parts.map { it.baselineY }.distinct().size, "$label keeps every offset")
+            requests
+        }
+        assertEquals(expected, calls, "$label measures in first-occurrence order for each assembly")
+
+        calls.clear()
+        val limits = MathResourceLimits.Default.copy(maximumExtenderCount = 0)
+        val rejected = MathLayoutEngine(counting, parser, resourceLimits = limits).layout(source, options)
+        assertTrue(rejected.diagnostics.any { it.code == DiagnosticCode.ExtenderCountLimitExceeded }, label)
+        assertTrue(calls.isEmpty(), "$label must reject before measuring parts")
     }
 
     @Test

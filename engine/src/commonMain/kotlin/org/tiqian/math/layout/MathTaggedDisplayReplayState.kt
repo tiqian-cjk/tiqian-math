@@ -23,6 +23,7 @@ internal class MathTaggedDisplayReplayState {
     var completionExpected: Boolean = false
         private set
     private val pendingPinnedClauses = mutableListOf<MathPinnedClauseReplay>()
+    val hasPendingClauses: Boolean get() = pendingPinnedClauses.isNotEmpty()
 
     fun expectCompletion(expected: Boolean) {
         completionExpected = expected
@@ -64,18 +65,31 @@ internal class MathTaggedDisplayReplayState {
         return replaced
     }
 
+    /** A probe may move, drain or replace pending clauses, so their count alone is insufficient. */
     class Mark internal constructor(
         internal val bodyLastBaselineY: Float,
         internal val completed: MathTaggedDisplayReplay?,
-        internal val pendingClauseCount: Int,
+        internal val completionExpected: Boolean,
+        internal val pendingClauses: List<MathPinnedClauseReplay>,
     )
 
-    fun mark(): Mark = Mark(bodyLastBaselineY, completed, pendingPinnedClauses.size)
+    private companion object {
+        val initial = Mark(0f, null, false, emptyList())
+    }
 
-    /** Rolls back a measurement probe. [completionExpected] is deliberately not part of the mark. */
+    fun matches(mark: Mark): Boolean =
+        completed === mark.completed && completionExpected == mark.completionExpected &&
+            bodyLastBaselineY.compareTo(mark.bodyLastBaselineY) == 0 && pendingPinnedClauses == mark.pendingClauses
+
+    fun mark(): Mark = if (matches(initial)) initial else {
+        Mark(bodyLastBaselineY, completed, completionExpected, pendingPinnedClauses.toList())
+    }
+
     fun rollback(mark: Mark) {
         bodyLastBaselineY = mark.bodyLastBaselineY
         completed = mark.completed
-        pendingPinnedClauses.subList(mark.pendingClauseCount, pendingPinnedClauses.size).clear()
+        completionExpected = mark.completionExpected
+        pendingPinnedClauses.clear()
+        if (mark.pendingClauses.isNotEmpty()) pendingPinnedClauses.addAll(mark.pendingClauses)
     }
 }

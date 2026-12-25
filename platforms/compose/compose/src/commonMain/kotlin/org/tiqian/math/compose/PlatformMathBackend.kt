@@ -28,7 +28,7 @@ internal expect fun platformFormulaCapabilityEngine(
 
 internal expect fun DrawScope.drawPlatformMathPlan(
     face: MathReplayableFontFace,
-    textRunProvider: MathTextRunProvider?,
+    textReplay: FormulaTextReplay,
     plan: MathRenderPlan,
     color: Color,
 )

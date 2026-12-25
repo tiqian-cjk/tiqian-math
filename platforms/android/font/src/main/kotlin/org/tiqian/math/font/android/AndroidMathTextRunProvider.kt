@@ -1,9 +1,6 @@
 package org.tiqian.math.font.android
 
-import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RectF
-import android.text.TextPaint
 import org.tiqian.math.core.*
 import org.tiqian.math.font.MathGlyphBoundsSource
 import org.tiqian.math.font.MathTextRunProvider
@@ -26,6 +23,8 @@ class AndroidMathTextRunProvider private constructor(
     override fun constructionFace(faceId: MathFaceId): AndroidMathFontFace? = null
     override fun close() = replay.close()
 
+    internal fun measurementCacheStats(): AndroidMeasuredRunCacheStats = replay.measurements.stats()
+
     companion object {
         fun fromBytes(
             faceId: MathFaceId,
@@ -40,7 +39,7 @@ class AndroidMathTextRunProvider private constructor(
         override val resolvedWeight: MathFontWeight,
     ) : AndroidReplayFace, AutoCloseable {
         private val lock = Any()
-        private val typeface = createReplayTypeface(bytes.copyOf())
+        val measurements = AndroidTextMeasurements(createReplayTypeface(bytes.copyOf()))
         private val paths = NativeGlyphPathCache(512)
         private val textByGlyph = LinkedHashMap<UShort, String>()
         private val glyphByText = LinkedHashMap<String, UShort>()
@@ -51,21 +50,12 @@ class AndroidMathTextRunProvider private constructor(
                 check(nextGlyphId <= 0xFFFF) { "Android standalone text replay registry is full" }
                 nextGlyphId++.toUShort().also { textByGlyph[it] = request.text }
             }
-            val paint = paint(request.fontSizePx)
-            val width = paint.getRunAdvance(
-                request.text, 0, request.text.length, 0, request.text.length, false, request.text.length,
-            )
-            val path = Path()
-            paint.getTextPath(request.text, 0, request.text.length, 0f, 0f, path)
-            val rect = RectF()
-            if (!path.isEmpty) path.computeBounds(rect, true)
-            val bounds = if (path.isEmpty) MathRect(0f, 0f, 0f, 0f)
-            else MathRect(rect.left, rect.top, rect.right, rect.bottom)
+            val geometry = measurements.geometry(glyphId, request.text, request.fontSizePx)
             val glyph = MeasuredMathGlyph(
                 glyphId = glyphId,
                 x = 0f,
-                advance = width,
-                inkBounds = bounds,
+                advance = geometry.width,
+                inkBounds = geometry.bounds,
                 textCluster = 0,
                 faceId = faceId,
                 fontClass = null,
@@ -73,10 +63,7 @@ class AndroidMathTextRunProvider private constructor(
                 resolvedWeight = resolvedWeight,
                 fallbackReason = null,
                 hostTextDecision = MathHostTextFaceDecision(
-                    sourceRange = SourceRange(
-                        request.sourceRange.start,
-                        request.sourceRange.endExclusive,
-                    ),
+                    sourceRange = request.sourceRange,
                     clusterRangeUtf16 = SourceRange(0, request.text.length),
                     hostRole = request.origin.name,
                     faceId = faceId,
@@ -93,48 +80,30 @@ class AndroidMathTextRunProvider private constructor(
             )
             MeasuredMathRun(
                 glyphs = listOf(glyph),
-                width = width,
-                ascent = (-bounds.top).coerceAtLeast(0f),
-                descent = bounds.bottom.coerceAtLeast(0f),
-                missingGlyph = request.text.hasMissingGlyph(paint),
+                width = geometry.width,
+                ascent = (-geometry.bounds.top).coerceAtLeast(0f),
+                descent = geometry.bounds.bottom.coerceAtLeast(0f),
+                missingGlyph = geometry.missingGlyph,
                 boundsSource = MathGlyphBoundsSource.Outline,
             )
         }
 
         override fun glyphPath(glyphId: UShort, fontSizePx: Float): Path? = synchronized(lock) {
-            synchronized(paths) {
-                paths.get(glyphId, fontSizePx)?.let(::Path) ?: run {
-                    val text = textByGlyph[glyphId] ?: return@synchronized null
-                    val path = Path()
-                    paint(fontSizePx).getTextPath(text, 0, text.length, 0f, 0f, path)
-                    paths.put(glyphId, fontSizePx, path)
-                    Path(path)
-                }
+            paths.get(glyphId, fontSizePx)?.let(::Path) ?: run {
+                val text = textByGlyph[glyphId] ?: return@synchronized null
+                val path = measurements.replayPath(text, fontSizePx)
+                paths.put(glyphId, fontSizePx, path)
+                Path(path)
             }
-        }
-
-        private fun paint(fontSizePx: Float) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = this@TextReplayFace.typeface
-            textSize = fontSizePx
-            isSubpixelText = true
         }
 
         override fun close() {
             synchronized(lock) {
                 textByGlyph.clear()
                 glyphByText.clear()
+                measurements.clear()
+                paths.clear()
             }
-            synchronized(paths) { paths.clear() }
         }
     }
-}
-
-private fun String.hasMissingGlyph(paint: TextPaint): Boolean {
-    var offset = 0
-    while (offset < length) {
-        val scalar = Character.codePointAt(this, offset)
-        if (!paint.hasGlyph(String(Character.toChars(scalar)))) return true
-        offset += Character.charCount(scalar)
-    }
-    return false
 }

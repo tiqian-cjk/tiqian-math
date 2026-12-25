@@ -5,6 +5,8 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.text.TextPaint
+import org.tiqian.math.core.MathBox
+import org.tiqian.math.core.MathConstructionPaintGroup
 import org.tiqian.math.core.MathFaceId
 import org.tiqian.math.core.MathFontClass
 import org.tiqian.math.core.MathFontWeight
@@ -13,28 +15,22 @@ import org.tiqian.math.core.MathReplayFaceOwnership
 import org.tiqian.math.core.MathStyle
 import org.tiqian.math.core.MathStyleLevel
 import org.tiqian.math.core.SourceRange
-import org.tiqian.math.core.unicodeScalarString
 import org.tiqian.math.font.MathConstructionOutlineCapability
 import org.tiqian.math.font.MathConstructionOutlineEvidence
 import org.tiqian.math.font.MathConstructionOutlineUnavailableReason
 import org.tiqian.math.font.MathGlyphBoundsSource
-import org.tiqian.math.font.MathOperatorGlyphRequest
 import org.tiqian.math.font.MathReplayableFontFace
-import org.tiqian.math.font.MathSymbolGlyphRequest
 import org.tiqian.math.font.MeasuredMathGlyph
 import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.MeasuredOutlineConstructionRun
-import org.tiqian.math.font.ResolvedMathOperator
-import org.tiqian.math.font.ResolvedMathSymbol
-import org.tiqian.math.font.ResolvedMathSymbolRun
 import org.tiqian.math.font.opentype.OpenTypeGlyphReplayFont
 import org.tiqian.math.font.opentype.OpenTypeMathFont
 import org.tiqian.math.font.opentype.OpenTypeMathReader
 import org.tiqian.math.font.opentype.VerifiedOpenTypeMathSnapshotLoader
 import org.tiqian.math.font.opentype.mathGlyphReplayScalar
-import org.tiqian.math.font.resolveBackendScalar
+import org.tiqian.math.font.openTypeScriptLevel
+import org.tiqian.math.layout.MathConstructionPaintIndex
 import java.io.File
-import java.util.LinkedHashMap
 import kotlin.math.max
 
 /**
@@ -66,78 +62,11 @@ class AndroidMathFontFace private constructor(
     @Volatile private var closed = false
     private val glyphPathCache = NativeGlyphPathCache(maximumEntries = 512)
     private val constructionPathCache = AndroidMathConstructionPathCache(this)
-    private val shapedRunCache = AndroidMeasuredRunCache<ShapeCacheKey>(MAX_SHAPED_RUN_CACHE_ENTRIES)
+    private val shapedRunCache = AndroidMeasurementCache<ShapeCacheKey, MeasuredMathRun>(MAX_SHAPED_RUN_CACHE_ENTRIES)
     private val glyphMeasurementCache =
-        AndroidMeasuredRunCache<GlyphMeasurementCacheKey>(MAX_GLYPH_MEASUREMENT_CACHE_ENTRIES)
-
-    override fun resolveSymbol(
-        request: MathSymbolGlyphRequest,
-        fontSizePx: Float,
-    ): ResolvedMathSymbol {
-        val selection = request.resolveBackendScalar()
-        return ResolvedMathSymbol(
-            run = shape(
-                unicodeScalarString(selection.scalar),
-                fontSizePx,
-                request.style,
-                request.sourceRange,
-            ),
-            backendScalar = selection.scalar,
-            supported = selection.supported,
-        )
-    }
-
-    override fun resolveOperator(
-        request: MathOperatorGlyphRequest,
-        fontSizePx: Float,
-    ): ResolvedMathOperator {
-        val scalar = request.identity.baseScalar
-        val text = unicodeScalarString(scalar)
-        return ResolvedMathOperator(
-            run = shape(text, fontSizePx, request.style, request.sourceRange),
-            backendScalar = scalar,
-            constructionBaseGlyphId = shapeConstructionBase(
-                text,
-                fontSizePx,
-                request.sourceRange,
-            ).glyphs.singleOrNull()?.glyphId,
-        )
-    }
-
-    override fun resolveSymbols(
-        requests: List<MathSymbolGlyphRequest>,
-        fontSizePx: Float,
-    ): ResolvedMathSymbolRun {
-        require(requests.isNotEmpty()) { "a symbol run must not be empty" }
-        require(requests.all { it.style == requests.first().style }) {
-            "one shaping run cannot mix math styles"
-        }
-        require(requests.all {
-            it.family == requests.first().family && it.alphabet == requests.first().alphabet
-        }) {
-            "one shaping run cannot mix math families or alphabets"
-        }
-        val selections = requests.map { it.resolveBackendScalar() }
-        val spans = buildList {
-            var offset = 0
-            selections.zip(requests).forEach { (selection, request) ->
-                val backendText = unicodeScalarString(selection.scalar)
-                add(BackendSpan(offset, offset + backendText.length, request.sourceRange))
-                offset += backendText.length
-            }
-        }
-        val text = selections.joinToString("") { unicodeScalarString(it.scalar) }
-        val run = shape(text, fontSizePx, requests.first().style, requests.coveredRange())
-        return ResolvedMathSymbolRun(
-            run = run,
-            backendScalars = selections.map { it.scalar },
-            supported = selections.map { it.supported },
-            glyphSourceRanges = run.glyphs.map { glyph ->
-                spans.firstOrNull { glyph.textCluster in it.startUtf16 until it.endUtf16 }?.range
-                    ?: spans.last().range
-            },
-        )
-    }
+        AndroidMeasurementCache<GlyphMeasurementCacheKey, MeasuredMathRun>(MAX_GLYPH_MEASUREMENT_CACHE_ENTRIES)
+    private val outlineEvidenceCache =
+        AndroidMeasurementCache<OutlineProbeKey, OutlineProbe>(MAX_GLYPH_MEASUREMENT_CACHE_ENTRIES)
 
     override fun shape(
         text: String,
@@ -149,15 +78,24 @@ class AndroidMathFontFace private constructor(
         if (text.isEmpty()) return MeasuredMathRun(emptyList(), 0f, 0f, 0f, false)
         val key = ShapeCacheKey(text, fontSizePx.toRawBits(), style.level)
         return shapedRunCache.getOrPut(key) {
-            val glyphs = mutableListOf<MeasuredMathGlyph>()
+            // This run has one face and size. Reuse unpositioned metrics only within
+            // the run, including glyph zero, without retaining a native path per glyph.
+            val multiple = text.length > Character.charCount(Character.codePointAt(text, 0))
+            val byGlyph = if (multiple) HashMap<UShort, MeasuredMathGlyph>() else null
+            val paint = replayPaint(fontSizePx)
+            val path = Path()
+            val bounds = RectF()
+            val styleLevel = style.openTypeScriptLevel
+            val glyphs = ArrayList<MeasuredMathGlyph>(text.length)
             var penX = 0f
             var ascent = 0f
             var descent = 0f
             var missing = false
             text.forEachUnicodeScalar { scalar, scalarOffset ->
-                val glyphId = mathFont.glyphForScalar(scalar, style.nativeStyleLevel()) ?: 0.toUShort()
-                val measured = measuredGlyph(glyphId, fontSizePx)
-                glyphs += measured.copy(x = penX, textCluster = scalarOffset)
+                val glyphId = mathFont.glyphForScalar(scalar, styleLevel) ?: 0.toUShort()
+                val measured = byGlyph?.get(glyphId)
+                    ?: measuredGlyph(glyphId, paint, path, bounds).also { byGlyph?.put(glyphId, it) }
+                glyphs += if (scalarOffset == 0) measured else measured.copy(x = penX, textCluster = scalarOffset)
                 penX += measured.advance
                 ascent = max(ascent, -measured.inkBounds.top)
                 descent = max(descent, measured.inkBounds.bottom)
@@ -183,7 +121,7 @@ class AndroidMathFontFace private constructor(
         check(!closed) { "Android math font face is closed" }
         val key = GlyphMeasurementCacheKey(glyphId, fontSizePx.toRawBits())
         return glyphMeasurementCache.getOrPut(key) {
-            val glyph = measuredGlyph(glyphId, fontSizePx)
+            val glyph = measuredGlyph(glyphId, replayPaint(fontSizePx))
             MeasuredMathRun(
                 glyphs = listOf(glyph),
                 width = glyph.advance,
@@ -221,25 +159,43 @@ class AndroidMathFontFace private constructor(
         fontSizePx,
     )
 
-    /** Returns a caller-owned copy; the cached path is never exposed for mutation. */
-    override fun glyphPath(glyphId: UShort, fontSizePx: Float): Path? = synchronized(glyphPathCache) {
-        check(!closed) { "Android math font face is closed" }
-        glyphPathCache.get(glyphId, fontSizePx)?.let(::Path) ?: run {
+    /** Returns a caller-owned copy. A drawing pass may instead reuse its own destination. */
+    override fun glyphPath(glyphId: UShort, fontSizePx: Float): Path? =
+        withGlyphPath(glyphId, fontSizePx) { Path(it) }
+
+    internal fun copyGlyphPath(glyphId: UShort, fontSizePx: Float, destination: Path): Path? =
+        withGlyphPath(glyphId, fontSizePx) {
+            destination.set(it)
+            destination
+        }
+
+    internal fun hasGlyphPath(glyphId: UShort, fontSizePx: Float): Boolean =
+        withGlyphPath(glyphId, fontSizePx) { true } == true
+
+    private inline fun <T> withGlyphPath(glyphId: UShort, fontSizePx: Float, read: (Path) -> T): T? =
+        synchronized(glyphPathCache) {
+            check(!closed) { "Android math font face is closed" }
+            val cached = glyphPathCache.get(glyphId, fontSizePx)
+            if (cached != null) return@synchronized read(cached)
             val text = replayText(glyphId)
             val path = Path()
             replayPaint(fontSizePx).getTextPath(text, 0, text.length, 0f, 0f, path)
             if (path.isEmpty && glyphId != 0.toUShort()) return@synchronized null
             glyphPathCache.put(glyphId, fontSizePx, path)
-            Path(path)
+            read(path)
         }
-    }
 
     fun constructionPath(
-        box: org.tiqian.math.core.MathBox,
-        group: org.tiqian.math.core.MathConstructionPaintGroup,
+        box: MathBox,
+        group: MathConstructionPaintGroup,
+    ): AndroidMathConstructionPathResult = constructionPath(MathConstructionPaintIndex(box), group)
+
+    internal fun constructionPath(
+        index: MathConstructionPaintIndex,
+        group: MathConstructionPaintGroup,
     ): AndroidMathConstructionPathResult {
         check(!closed) { "Android math font face is closed" }
-        return constructionPathCache.path(box, group)
+        return constructionPathCache.path(index, group)
     }
 
     fun constructionPathCacheStats(): AndroidMathConstructionPathCacheStats =
@@ -248,6 +204,7 @@ class AndroidMathFontFace private constructor(
     internal fun measurementCacheStats(): AndroidMathMeasurementCacheStats = AndroidMathMeasurementCacheStats(
         shapedRuns = shapedRunCache.stats(),
         glyphMeasurements = glyphMeasurementCache.stats(),
+        outlineEvidence = outlineEvidenceCache.stats(),
     )
 
     fun nativeVersions(): String = "Android Typeface"
@@ -256,19 +213,23 @@ class AndroidMathFontFace private constructor(
 
     override fun constructionFace(faceId: MathFaceId): AndroidMathFontFace? = if (faceId == this.faceId) this else null
 
-    private fun measuredGlyph(glyphId: UShort, fontSizePx: Float): MeasuredMathGlyph {
+    private fun measuredGlyph(
+        glyphId: UShort,
+        paint: TextPaint,
+        path: Path = Path(),
+        bounds: RectF = RectF(),
+    ): MeasuredMathGlyph {
         val text = replayText(glyphId)
-        val paint = replayPaint(fontSizePx)
         val advance = paint.getRunAdvance(text, 0, text.length, 0, text.length, false, text.length)
-        val path = Path()
+        path.rewind()
         paint.getTextPath(text, 0, text.length, 0f, 0f, path)
-        val bounds = RectF()
-        if (!path.isEmpty) path.computeBounds(bounds, true)
+        val empty = path.isEmpty
+        if (!empty) path.computeBounds(bounds, true)
         return MeasuredMathGlyph(
             glyphId = glyphId,
             x = 0f,
             advance = advance,
-            inkBounds = if (path.isEmpty) MathRect(0f, 0f, 0f, 0f)
+            inkBounds = if (empty) MathRect(0f, 0f, 0f, 0f)
             else MathRect(bounds.left, bounds.top, bounds.right, bounds.bottom),
             faceId = faceId,
             fontClass = fontClass,
@@ -297,39 +258,36 @@ class AndroidMathFontFace private constructor(
                     MathConstructionOutlineUnavailableReason.ExpectedSingleGlyphRun,
                 ),
             )
-        val path = glyphPath(glyph.glyphId, fontSizePx)
-            ?: return MeasuredOutlineConstructionRun(
-                run,
-                MathConstructionOutlineEvidence.Unavailable(
-                    MathConstructionOutlineUnavailableReason.GlyphOutlineUnavailable,
+        // The sampled right edge includes glyph.x. Shaping and direct measurement can
+        // share this evidence while keeping their own advances, clusters and face decisions.
+        val key = OutlineProbeKey(glyph.glyphId, fontSizePx.toRawBits(), glyph.x.toRawBits())
+        val probe = outlineEvidenceCache.getOrPut(key) {
+            val path = glyphPath(glyph.glyphId, fontSizePx) ?: return@getOrPut OutlineProbe.Missing
+            OutlineProbe(
+                path.radicalTopStrokeEvidence(
+                    fontSizePx = fontSizePx,
+                    unitsPerEm = mathFont.unitsPerEm,
+                    ruleThicknessPx = mathFont.scaleDesignUnits(
+                        mathFont.constants.radicalRuleThickness,
+                        fontSizePx,
+                    ),
+                    glyphX = glyph.x,
                 ),
-                MathConstructionOutlineCapability.Unavailable(
-                    MathConstructionOutlineUnavailableReason.GlyphOutlineUnavailable,
-                ),
+                MathConstructionOutlineCapability.Replayable,
             )
-        val evidence = path.radicalTopStrokeEvidence(
-            fontSizePx = fontSizePx,
-            unitsPerEm = mathFont.unitsPerEm,
-            ruleThicknessPx = mathFont.scaleDesignUnits(
-                mathFont.constants.radicalRuleThickness,
-                fontSizePx,
-            ),
-            glyphX = glyph.x,
-        )
-        return MeasuredOutlineConstructionRun(
-            run = run,
-            evidence = evidence,
-            outlineCapability = MathConstructionOutlineCapability.Replayable,
-        )
+        }
+        return MeasuredOutlineConstructionRun(run, probe.evidence, probe.capability)
     }
 
+    @Synchronized
     override fun close() {
         if (closed) return
         closed = true
+        outlineEvidenceCache.close()
         constructionPathCache.clear()
         synchronized(glyphPathCache) { glyphPathCache.clear() }
-        shapedRunCache.clear()
-        glyphMeasurementCache.clear()
+        shapedRunCache.close()
+        glyphMeasurementCache.close()
     }
 
     companion object {
@@ -394,45 +352,10 @@ class AndroidMathFontFace private constructor(
     }
 }
 
-internal fun MathStyle.nativeStyleLevel(): Int = when (level) {
-    MathStyleLevel.Display, MathStyleLevel.Text -> 0
-    MathStyleLevel.Script -> 1
-    MathStyleLevel.ScriptScript -> 2
-}
-
-private fun List<MathSymbolGlyphRequest>.coveredRange(): SourceRange =
-    SourceRange(first().sourceRange.start, last().sourceRange.endExclusive)
-
-private data class BackendSpan(
-    val startUtf16: Int,
-    val endUtf16: Int,
-    val range: SourceRange,
-)
-
-internal class NativeGlyphPathCache(private val maximumEntries: Int) {
-    private val paths = object : LinkedHashMap<GlyphPathKey, Path>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<GlyphPathKey, Path>?): Boolean =
-            size > maximumEntries
-    }
-
-    fun get(glyphId: UShort, fontSizePx: Float): Path? = paths[GlyphPathKey(glyphId, fontSizePx)]
-    fun put(glyphId: UShort, fontSizePx: Float, path: Path) {
-        paths[GlyphPathKey(glyphId, fontSizePx)] = path
-    }
-    fun clear() = paths.clear()
-}
-
-private data class GlyphPathKey(val glyphId: UShort, val fontSizePx: Float)
-
 internal data class AndroidMathMeasurementCacheStats(
     val shapedRuns: AndroidMeasuredRunCacheStats,
     val glyphMeasurements: AndroidMeasuredRunCacheStats,
-)
-
-internal data class AndroidMeasuredRunCacheStats(
-    val entries: Int,
-    val hits: Long,
-    val misses: Long,
+    val outlineEvidence: AndroidMeasuredRunCacheStats,
 )
 
 private data class ShapeCacheKey(
@@ -446,31 +369,21 @@ private data class GlyphMeasurementCacheKey(
     val fontSizeBits: Int,
 )
 
-private class AndroidMeasuredRunCache<K>(
-    private val maximumEntries: Int,
+private data class OutlineProbeKey(val glyphId: UShort, val fontSizeBits: Int, val glyphXBits: Int)
+
+/** A path may be replayable even when its top stroke cannot be sampled. */
+private class OutlineProbe(
+    val evidence: MathConstructionOutlineEvidence,
+    val capability: MathConstructionOutlineCapability,
 ) {
-    private val entries = object : LinkedHashMap<K, MeasuredMathRun>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, MeasuredMathRun>?): Boolean =
-            size > maximumEntries
-    }
-    private var hits = 0L
-    private var misses = 0L
-
-    @Synchronized
-    fun getOrPut(key: K, produce: () -> MeasuredMathRun): MeasuredMathRun {
-        entries[key]?.let {
-            hits += 1
-            return it
+    companion object {
+        val Missing = MathConstructionOutlineUnavailableReason.GlyphOutlineUnavailable.let { reason ->
+            OutlineProbe(
+                MathConstructionOutlineEvidence.Unavailable(reason),
+                MathConstructionOutlineCapability.Unavailable(reason),
+            )
         }
-        misses += 1
-        return produce().also { entries[key] = it }
     }
-
-    @Synchronized
-    fun stats(): AndroidMeasuredRunCacheStats = AndroidMeasuredRunCacheStats(entries.size, hits, misses)
-
-    @Synchronized
-    fun clear() = entries.clear()
 }
 
 private const val MAX_SHAPED_RUN_CACHE_ENTRIES = 256
