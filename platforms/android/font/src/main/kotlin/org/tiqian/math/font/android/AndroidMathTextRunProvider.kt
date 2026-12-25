@@ -26,6 +26,8 @@ class AndroidMathTextRunProvider private constructor(
     override fun constructionFace(faceId: MathFaceId): AndroidMathFontFace? = null
     override fun close() = replay.close()
 
+    internal fun measurementCacheStats(): AndroidMeasuredRunCacheStats = replay.measurements.stats()
+
     companion object {
         fun fromBytes(
             faceId: MathFaceId,
@@ -34,11 +36,15 @@ class AndroidMathTextRunProvider private constructor(
         ): AndroidMathTextRunProvider = AndroidMathTextRunProvider(TextReplayFace(faceId, fontBytes, resolvedWeight))
     }
 
+    private data class TextKey(val glyphId: UShort, val sizeBits: Int)
+    private class TextGeometry(val width: Float, val bounds: MathRect, val missingGlyph: Boolean)
+
     private class TextReplayFace(
         override val faceId: MathFaceId,
         bytes: ByteArray,
         override val resolvedWeight: MathFontWeight,
     ) : AndroidReplayFace, AutoCloseable {
+        val measurements = AndroidMeasurementCache<TextKey, TextGeometry>(maximumEntries = 256)
         private val lock = Any()
         private val typeface = createReplayTypeface(bytes.copyOf())
         private val paths = NativeGlyphPathCache(512)
@@ -51,21 +57,20 @@ class AndroidMathTextRunProvider private constructor(
                 check(nextGlyphId <= 0xFFFF) { "Android standalone text replay registry is full" }
                 nextGlyphId++.toUShort().also { textByGlyph[it] = request.text }
             }
-            val paint = paint(request.fontSizePx)
-            val width = paint.getRunAdvance(
-                request.text, 0, request.text.length, 0, request.text.length, false, request.text.length,
-            )
-            val path = Path()
-            paint.getTextPath(request.text, 0, request.text.length, 0f, 0f, path)
-            val rect = RectF()
-            if (!path.isEmpty) path.computeBounds(rect, true)
-            val bounds = if (path.isEmpty) MathRect(0f, 0f, 0f, 0f)
-            else MathRect(rect.left, rect.top, rect.right, rect.bottom)
+            // The registry gives each distinct UTF-16 string a stable id. This adapter
+            // uses one explicit typeface. Weight requests and origin affect only evidence.
+            val geometry = if (request.text.length <= 128) {
+                measurements.getOrPut(TextKey(glyphId, request.fontSizePx.toRawBits())) {
+                    measure(request.text, request.fontSizePx)
+                }
+            } else {
+                measure(request.text, request.fontSizePx)
+            }
             val glyph = MeasuredMathGlyph(
                 glyphId = glyphId,
                 x = 0f,
-                advance = width,
-                inkBounds = bounds,
+                advance = geometry.width,
+                inkBounds = geometry.bounds,
                 textCluster = 0,
                 faceId = faceId,
                 fontClass = null,
@@ -73,10 +78,7 @@ class AndroidMathTextRunProvider private constructor(
                 resolvedWeight = resolvedWeight,
                 fallbackReason = null,
                 hostTextDecision = MathHostTextFaceDecision(
-                    sourceRange = SourceRange(
-                        request.sourceRange.start,
-                        request.sourceRange.endExclusive,
-                    ),
+                    sourceRange = request.sourceRange,
                     clusterRangeUtf16 = SourceRange(0, request.text.length),
                     hostRole = request.origin.name,
                     faceId = faceId,
@@ -93,23 +95,36 @@ class AndroidMathTextRunProvider private constructor(
             )
             MeasuredMathRun(
                 glyphs = listOf(glyph),
-                width = width,
-                ascent = (-bounds.top).coerceAtLeast(0f),
-                descent = bounds.bottom.coerceAtLeast(0f),
-                missingGlyph = request.text.hasMissingGlyph(paint),
+                width = geometry.width,
+                ascent = (-geometry.bounds.top).coerceAtLeast(0f),
+                descent = geometry.bounds.bottom.coerceAtLeast(0f),
+                missingGlyph = geometry.missingGlyph,
                 boundsSource = MathGlyphBoundsSource.Outline,
             )
         }
 
+        private fun measure(text: String, fontSizePx: Float): TextGeometry {
+            val paint = paint(fontSizePx)
+            val width = paint.getRunAdvance(text, 0, text.length, 0, text.length, false, text.length)
+            val path = Path()
+            paint.getTextPath(text, 0, text.length, 0f, 0f, path)
+            val bounds = if (path.isEmpty) {
+                MathRect(0f, 0f, 0f, 0f)
+            } else {
+                val rect = RectF()
+                path.computeBounds(rect, true)
+                MathRect(rect.left, rect.top, rect.right, rect.bottom)
+            }
+            return TextGeometry(width, bounds, text.hasMissingGlyph(paint))
+        }
+
         override fun glyphPath(glyphId: UShort, fontSizePx: Float): Path? = synchronized(lock) {
-            synchronized(paths) {
-                paths.get(glyphId, fontSizePx)?.let(::Path) ?: run {
-                    val text = textByGlyph[glyphId] ?: return@synchronized null
-                    val path = Path()
-                    paint(fontSizePx).getTextPath(text, 0, text.length, 0f, 0f, path)
-                    paths.put(glyphId, fontSizePx, path)
-                    Path(path)
-                }
+            paths.get(glyphId, fontSizePx)?.let(::Path) ?: run {
+                val text = textByGlyph[glyphId] ?: return@synchronized null
+                val path = Path()
+                paint(fontSizePx).getTextPath(text, 0, text.length, 0f, 0f, path)
+                paths.put(glyphId, fontSizePx, path)
+                Path(path)
             }
         }
 
@@ -123,8 +138,9 @@ class AndroidMathTextRunProvider private constructor(
             synchronized(lock) {
                 textByGlyph.clear()
                 glyphByText.clear()
+                measurements.clear()
+                paths.clear()
             }
-            synchronized(paths) { paths.clear() }
         }
     }
 }
