@@ -10,14 +10,33 @@ import org.tiqian.math.core.SourceRange
 
 /** Renderer-independent exact ownership rule for semantic construction paint groups. */
 fun MathBox.constructionPaintOwnershipDiagnostics(): List<MathDiagnostic> =
-    MathConstructionPaintIndex(this).ownershipDiagnostics()
+    MathConstructionPaintIndex.forInspection(this).ownershipDiagnostics()
 
 /**
  * Groups placements once per box during preflight or replay. Both outline union and path cache
  * identity depend on the original order of each group's glyphs and rules. Index references
  * independently of declarations so even a box with no declared groups can have orphaned ink.
  */
-class MathConstructionPaintIndex(box: MathBox) {
+class MathConstructionPaintIndex private constructor(
+    private val groups: List<MathConstructionPaintGroup>,
+    glyphs: List<MathGlyphPlacement>,
+    rules: List<MathRulePlacement>,
+) {
+    constructor(box: MathBox) : this(box.constructionPaintGroups, box.glyphs, box.rules)
+
+    internal companion object {
+        private val empty = MathConstructionPaintIndex(emptyList(), emptyList(), emptyList())
+
+        /** Only boxes with neither declarations nor references can share an empty index. */
+        fun forInspection(box: MathBox): MathConstructionPaintIndex {
+            if (box.constructionPaintGroups.isNotEmpty() ||
+                box.glyphs.any { it.constructionGroupId != null } ||
+                box.rules.any { it.constructionGroupId != null }
+            ) return MathConstructionPaintIndex(box)
+            return empty
+        }
+    }
+
     private class Placements {
         // A variant or a radical bar is commonly the only item in its list.
         val glyphs = ArrayList<MathGlyphPlacement>(0)
@@ -25,19 +44,18 @@ class MathConstructionPaintIndex(box: MathBox) {
         var declaration: MathConstructionPaintGroup? = null
     }
 
-    private val groups = box.constructionPaintGroups
     private val references: Map<Int, Placements>
     private val exactIds: Boolean
 
     init {
         // Ordinary fragments have no construction ink. Still scan for undeclared references.
         var index: MutableMap<Int, Placements>? = null
-        for (glyph in box.glyphs) {
+        for (glyph in glyphs) {
             val id = glyph.constructionGroupId ?: continue
             if (index == null) index = mutableMapOf()
             index.getOrPut(id) { Placements() }.glyphs += glyph
         }
-        for (rule in box.rules) {
+        for (rule in rules) {
             val id = rule.constructionGroupId ?: continue
             if (index == null) index = mutableMapOf()
             index.getOrPut(id) { Placements() }.rules += rule

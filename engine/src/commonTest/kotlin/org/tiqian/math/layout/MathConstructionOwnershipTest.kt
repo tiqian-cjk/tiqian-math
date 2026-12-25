@@ -15,10 +15,30 @@ import org.tiqian.math.core.SourceRange
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 
 class MathConstructionOwnershipTest {
     private val ink = MathRect(0f, -8f, 10f, 2f)
     private val box = MathBox(10f, 8f, 2f, ink, emptyList(), emptyList(), SourceRange(0, 20))
+
+    @Test
+    fun ordinaryBoxesShareAnIndexButUndeclaredReferencesAreStillInspected() {
+        val empty = MathConstructionPaintIndex.forInspection(box)
+        val ordinary = box.copy(glyphs = listOf(glyph(null, 1)), rules = listOf(rule(null, 2)))
+        assertSame(empty, MathConstructionPaintIndex.forInspection(ordinary))
+        assertEquals(emptyList(), empty.ownershipDiagnostics())
+        val broken = listOf(
+            ordinary.copy(glyphs = ordinary.glyphs + glyph(7, 3)),
+            ordinary.copy(rules = ordinary.rules + rule(8, 4)),
+            ordinary.copy(constructionPaintGroups = listOf(group(9))),
+        )
+        for (invalid in broken) {
+            val expected = MathConstructionPaintIndex(invalid).ownershipDiagnostics()
+            assertEquals(1, expected.size)
+            assertEquals(expected, MathConstructionPaintIndex.forInspection(invalid).ownershipDiagnostics())
+            assertEquals(expected, invalid.constructionPaintOwnershipDiagnostics())
+        }
+    }
 
     @Test
     fun interleavedPlacementsRetainReplayOrderAndRulesCanReferenceAGroupAlone() {

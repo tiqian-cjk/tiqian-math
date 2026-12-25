@@ -26,16 +26,10 @@ fun MathLayoutResult.inspectReplayBoxes(
         missingGlyphFaces: Set<MathFaceId>,
     ) -> List<MathDiagnostic>,
 ): List<MathDiagnostic> {
-    val uniqueFaces = hashSetOf<MathFaceId>()
-    fun ownership(id: MathFaceId): MathReplayFaceOwnership {
-        if (id in uniqueFaces) return MathReplayFaceOwnership.Unique
-        val ownership = faceOwnership(id)
-        if (ownership == MathReplayFaceOwnership.Unique) uniqueFaces += id
-        return ownership
-    }
+    val ownership = ReplayOwnership(faceOwnership)
 
     fun inspect(box: MathBox): List<MathDiagnostic> {
-        val constructions = MathConstructionPaintIndex(box)
+        val constructions = MathConstructionPaintIndex.forInspection(box)
         val invalid = constructions.ownershipDiagnostics()
         if (invalid.isNotEmpty()) return invalid
 
@@ -50,7 +44,7 @@ fun MathLayoutResult.inspectReplayBoxes(
         // A conflict later in this box takes precedence over an earlier missing face.
         var missing: MutableSet<MathFaceId>? = null
         for (glyph in box.glyphs) {
-            when (ownership(glyph.faceId)) {
+            when (ownership.resolve(glyph.faceId)) {
                 MathReplayFaceOwnership.Unique -> Unit
                 MathReplayFaceOwnership.Missing -> {
                     if (missing == null) missing = hashSetOf()
@@ -60,17 +54,42 @@ fun MathLayoutResult.inspectReplayBoxes(
             }
         }
         for (group in box.constructionPaintGroups) {
-            if (ownership(group.faceId) == MathReplayFaceOwnership.Conflict) {
+            if (ownership.resolve(group.faceId) == MathReplayFaceOwnership.Conflict) {
                 return faceConflict(group.faceId, group.sourceRange)
             }
         }
         return inspectContent(box, constructions, missing.orEmpty())
     }
 
-    val diagnostics = linkedSetOf<MathDiagnostic>()
-    diagnostics += inspect(box)
-    for (fragment in fragments) diagnostics += inspect(fragment.box)
-    return diagnostics.sortedWith(replayDiagnosticOrder)
+    var diagnostics: MutableSet<MathDiagnostic>? = null
+    fun collect(issues: List<MathDiagnostic>) {
+        if (issues.isEmpty()) return
+        val result = diagnostics ?: linkedSetOf<MathDiagnostic>().also { diagnostics = it }
+        result.addAll(issues)
+    }
+    collect(inspect(box))
+    for (fragment in fragments) collect(inspect(fragment.box))
+    return diagnostics?.sortedWith(replayDiagnosticOrder).orEmpty()
+}
+
+/** Most formulas use one face. Only successful ownership checks survive across boxes. */
+private class ReplayOwnership(private val lookup: (MathFaceId) -> MathReplayFaceOwnership) {
+    private var primary: MathFaceId? = null
+    private var others: MutableSet<MathFaceId>? = null
+
+    fun resolve(id: MathFaceId): MathReplayFaceOwnership {
+        if (id == primary || others?.contains(id) == true) return MathReplayFaceOwnership.Unique
+        val result = lookup(id)
+        if (result == MathReplayFaceOwnership.Unique) {
+            if (primary == null) {
+                primary = id
+            } else {
+                val faces = others ?: hashSetOf<MathFaceId>().also { others = it }
+                faces.add(id)
+            }
+        }
+        return result
+    }
 }
 
 private fun faceConflict(id: MathFaceId, range: SourceRange) = listOf(MathDiagnostic(
