@@ -73,7 +73,17 @@ internal class MathTaggedDisplayReplayState {
         internal val pendingClauses: List<MathPinnedClauseReplay>,
     )
 
-    fun mark(): Mark = Mark(bodyLastBaselineY, completed, completionExpected, pendingPinnedClauses.toList())
+    private companion object {
+        val initial = Mark(0f, null, false, emptyList())
+    }
+
+    fun matches(mark: Mark): Boolean =
+        completed === mark.completed && completionExpected == mark.completionExpected &&
+            bodyLastBaselineY.compareTo(mark.bodyLastBaselineY) == 0 && pendingPinnedClauses == mark.pendingClauses
+
+    fun mark(): Mark = if (matches(initial)) initial else {
+        Mark(bodyLastBaselineY, completed, completionExpected, pendingPinnedClauses.toList())
+    }
 
     fun rollback(mark: Mark) {
         bodyLastBaselineY = mark.bodyLastBaselineY

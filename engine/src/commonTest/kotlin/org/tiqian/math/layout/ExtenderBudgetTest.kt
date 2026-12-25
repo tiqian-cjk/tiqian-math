@@ -27,6 +27,17 @@ class ExtenderBudgetTest {
     }
 
     @Test
+    fun projectedValuesRetainBothTheOriginalCostAndQuotaObservations() {
+        val budget = ExtenderBudget(MathResourceLimits.Default.copy(maximumExtenderCount = 5), mutableListOf())
+        val observed = budget.measure { budget.limitsForNextConstruction() }.withValue("projection")
+        val consumed = budget.measure { budget.consume(2, range) }.withValue("width")
+        assertNull(budget.reuse(observed))
+        assertEquals("width", budget.reuse(consumed))
+        assertEquals(1, budget.limitsForNextConstruction().maximumExtenderCount)
+        assertNull(budget.reuse(consumed))
+    }
+
+    @Test
     fun nestedCacheHitPropagatesAnObservedQuotaWithoutSpendingIt() {
         val budget = ExtenderBudget(MathResourceLimits.Default.copy(maximumExtenderCount = 4), mutableListOf())
         val inner = budget.measure { budget.limitsForNextConstruction().maximumExtenderCount }

@@ -6,6 +6,7 @@ import org.tiqian.math.core.MathRect
 import org.tiqian.math.core.SourceRange
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class MathTaggedDisplayReplayStateTest {
@@ -18,7 +19,9 @@ class MathTaggedDisplayReplayStateTest {
         state.recordBodyLastBaseline(7f)
         state.pinClause(clause)
         val outer = state.mark()
+        assertTrue(state.matches(outer))
         state.shiftPendingClauses(3f)
+        assertFalse(state.matches(outer))
         val inner = state.mark()
         state.drainPinnedClauses()
         state.rollback(inner)
@@ -26,6 +29,7 @@ class MathTaggedDisplayReplayStateTest {
         assertEquals(listOf(clause.copy(logicalX = 5f)), state.drainPinnedClauses())
         state.recordBodyLastBaseline(42f)
         state.rollback(outer)
+        assertTrue(state.matches(outer))
         assertTrue(state.completionExpected)
         assertEquals(7f, state.bodyLastBaselineY)
         assertEquals(listOf(clause), state.drainPinnedClauses())

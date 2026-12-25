@@ -39,18 +39,11 @@ private fun MathLayoutPass.layoutArrow(
 ): LaidNode {
     val upperStyle = style.superscript()
     val lowerStyle = style.subscript()
-    val upper = layoutNode(node.above, upperStyle, alphabetOverride)
-        .completedTeXMathField()
-    val lower = node.below?.let { below ->
-        layoutNode(below, lowerStyle, alphabetOverride).completedTeXMathField()
-    }
-    // amsmath measures both labels in a fresh scriptstyle box, even when the arrow itself is
-    // nested in Script/ScriptScript. The measurement is not painted and must not leak its
-    // decisions or construction ownership into the production result.
-    val measuredUpper = measurements.measure(this, node.above, alphabetOverride)
-    val measuredLower = node.below?.let { measurements.measure(this, it, alphabetOverride) }
-    for (diagnostic in measuredUpper.diagnostics) if (diagnostic !in diagnostics) diagnostics += diagnostic
-    for (diagnostic in measuredLower?.diagnostics.orEmpty()) if (diagnostic !in diagnostics) diagnostics += diagnostic
+    val labels = measurements.layout(this, node, alphabetOverride, upperStyle, lowerStyle)
+    val upper = labels.upper
+    val lower = labels.lower
+    val measuredUpper = labels.measuredUpper
+    val measuredLower = labels.measuredLower
 
     val arrowStyle = MathStyle.Display
     val arrowSize = fontSize(arrowStyle)

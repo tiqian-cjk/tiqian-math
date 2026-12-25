@@ -3,6 +3,8 @@ package org.tiqian.math.layout
 import org.tiqian.math.core.MathLayoutDecision
 import org.tiqian.math.core.SourceRange
 
+private const val SCRIPT_PLACEMENT = "OpenTypeMathScriptPlacement"
+
 /**
  * Only final layout contributes to the public explanation. A measuring pass may request
  * script evidence for its own label, independently of any enclosing measurement.
@@ -54,6 +56,14 @@ internal class LayoutDecisionLog {
         write: DecisionFields.() -> Unit,
     ): Map<String, String> = buildMap(capacity) { DecisionFields(this, numbers).write() }
 
+    /** Recover the same ordered script evidence that a separate label probe would collect. */
+    fun committedScripts(start: Int, end: Int): List<String> = buildList {
+        for (index in start until end) {
+            val entry = committed[index]
+            if (entry.name == SCRIPT_PLACEMENT) add(entry.details.toString())
+        }
+    }
+
     /** Width-only probes never build the script explanation or evaluate its fields. */
     inline fun scriptPlacement(
         range: SourceRange,
@@ -66,7 +76,7 @@ internal class LayoutDecisionLog {
         if (sink != null) {
             sink.add(details.toString())
         } else {
-            committed.add(MathLayoutDecision("OpenTypeMathScriptPlacement", range, details))
+            committed.add(MathLayoutDecision(SCRIPT_PLACEMENT, range, details))
         }
     }
 }

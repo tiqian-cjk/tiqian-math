@@ -50,7 +50,10 @@ internal class ExtenderBudget(
         val value: T,
         internal val cost: Long,
         internal val requiredRemaining: Long?,
-    )
+    ) {
+        /** Retain only a projection of the measured value, with exactly the same budget dependency. */
+        fun <R : Any> withValue(projected: R) = Measurement(projected, cost, requiredRemaining)
+    }
 
     fun <T : Any> measure(block: () -> T): Measurement<T> {
         val before = remaining
