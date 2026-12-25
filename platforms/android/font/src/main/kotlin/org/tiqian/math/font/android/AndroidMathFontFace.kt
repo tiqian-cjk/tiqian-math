@@ -31,7 +31,6 @@ import org.tiqian.math.font.opentype.mathGlyphReplayScalar
 import org.tiqian.math.font.openTypeScriptLevel
 import org.tiqian.math.layout.MathConstructionPaintIndex
 import java.io.File
-import java.util.LinkedHashMap
 import kotlin.math.max
 
 /**
@@ -160,18 +159,31 @@ class AndroidMathFontFace private constructor(
         fontSizePx,
     )
 
-    /** Returns a caller-owned copy; the cached path is never exposed for mutation. */
-    override fun glyphPath(glyphId: UShort, fontSizePx: Float): Path? = synchronized(glyphPathCache) {
-        check(!closed) { "Android math font face is closed" }
-        glyphPathCache.get(glyphId, fontSizePx)?.let(::Path) ?: run {
+    /** Returns a caller-owned copy. A drawing pass may instead reuse its own destination. */
+    override fun glyphPath(glyphId: UShort, fontSizePx: Float): Path? =
+        withGlyphPath(glyphId, fontSizePx) { Path(it) }
+
+    internal fun copyGlyphPath(glyphId: UShort, fontSizePx: Float, destination: Path): Path? =
+        withGlyphPath(glyphId, fontSizePx) {
+            destination.set(it)
+            destination
+        }
+
+    internal fun hasGlyphPath(glyphId: UShort, fontSizePx: Float): Boolean =
+        withGlyphPath(glyphId, fontSizePx) { true } == true
+
+    private inline fun <T> withGlyphPath(glyphId: UShort, fontSizePx: Float, read: (Path) -> T): T? =
+        synchronized(glyphPathCache) {
+            check(!closed) { "Android math font face is closed" }
+            val cached = glyphPathCache.get(glyphId, fontSizePx)
+            if (cached != null) return@synchronized read(cached)
             val text = replayText(glyphId)
             val path = Path()
             replayPaint(fontSizePx).getTextPath(text, 0, text.length, 0f, 0f, path)
             if (path.isEmpty && glyphId != 0.toUShort()) return@synchronized null
             glyphPathCache.put(glyphId, fontSizePx, path)
-            Path(path)
+            read(path)
         }
-    }
 
     fun constructionPath(
         box: MathBox,
@@ -339,21 +351,6 @@ class AndroidMathFontFace private constructor(
             )
     }
 }
-
-internal class NativeGlyphPathCache(private val maximumEntries: Int) {
-    private val paths = object : LinkedHashMap<GlyphPathKey, Path>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<GlyphPathKey, Path>?): Boolean =
-            size > maximumEntries
-    }
-
-    fun get(glyphId: UShort, fontSizePx: Float): Path? = paths[GlyphPathKey(glyphId, fontSizePx)]
-    fun put(glyphId: UShort, fontSizePx: Float, path: Path) {
-        paths[GlyphPathKey(glyphId, fontSizePx)] = path
-    }
-    fun clear() = paths.clear()
-}
-
-private data class GlyphPathKey(val glyphId: UShort, val fontSizePx: Float)
 
 internal data class AndroidMathMeasurementCacheStats(
     val shapedRuns: AndroidMeasuredRunCacheStats,

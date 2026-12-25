@@ -33,7 +33,11 @@ class AndroidMathFormulaRenderPreflight(
 
         private fun hasPath(glyph: MathGlyphPlacement): Boolean {
             val face = replayFaces.getOrPut(glyph.faceId) { faces.replayFace(glyph.faceId) ?: return false }
-            return face.glyphPath(glyph.glyphId, glyph.fontSizePx) != null
+            return if (face is AndroidMathFontFace) {
+                face.hasGlyphPath(glyph.glyphId, glyph.fontSizePx)
+            } else {
+                face.glyphPath(glyph.glyphId, glyph.fontSizePx) != null
+            }
         }
 
         private fun glyphDiagnostics(box: MathBox, missingGlyphFaces: Set<MathFaceId>): List<MathDiagnostic> {

@@ -2,6 +2,7 @@ package org.tiqian.math.font.android
 
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import org.tiqian.math.core.MathBox
 import org.tiqian.math.core.MathPaintColor
 import org.tiqian.math.core.MathPaintLayer
@@ -22,15 +23,12 @@ class AndroidMathRenderer(
         color: Int,
         drawHostText: ((MathPositionedBox) -> Unit)? = null,
     ) {
-        plan.boxes.forEach { positioned ->
-            drawBox(
-                canvas = canvas,
-                box = positioned.box,
-                originX = positioned.x,
-                baselineFromTop = positioned.baselineFromTop,
-                color = color,
-                drawHostText = drawHostText?.let { callback -> { callback(positioned) } },
-            )
+        if (plan.boxes.isEmpty()) return
+        val painter = BoxPainter(faces, canvas, color)
+        for (positioned in plan.boxes) {
+            painter.draw(positioned.box, positioned.x, positioned.baselineFromTop) {
+                drawHostText?.invoke(positioned)
+            }
         }
     }
 
@@ -42,24 +40,41 @@ class AndroidMathRenderer(
         color: Int,
         drawHostText: (() -> Unit)? = null,
     ) {
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = color
-            style = Paint.Style.FILL
-        }
+        BoxPainter(faces, canvas, color).draw(box, originX, baselineFromTop) { drawHostText?.invoke() }
+    }
+}
 
-        fun drawRect(rule: MathRulePlacement) {
-            paint.color = resolvedMathPaintArgb(rule.paintColor, color)
-            canvas.drawRect(
-                originX + rule.left,
-                baselineFromTop + rule.top,
-                originX + rule.right,
-                baselineFromTop + rule.bottom,
-                paint,
-            )
-        }
+/** One draw owns the paint and destination path, even during a nested host callback. */
+private class BoxPainter(
+    private val faces: AndroidReplayCatalog,
+    private val canvas: Canvas,
+    private val color: Int,
+) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var destination: Path? = null
 
+    inline fun draw(box: MathBox, originX: Float, baselineFromTop: Float, host: () -> Unit) {
+        backgroundAndGlyphs(box, originX, baselineFromTop)
+        host()
+        foreground(box, originX, baselineFromTop)
+    }
+
+    private fun drawRect(rule: MathRulePlacement, originX: Float, baselineFromTop: Float) {
+        paint.color = resolvedMathPaintArgb(rule.paintColor, color)
+        canvas.drawRect(
+            originX + rule.left,
+            baselineFromTop + rule.top,
+            originX + rule.right,
+            baselineFromTop + rule.bottom,
+            paint,
+        )
+    }
+
+    private fun backgroundAndGlyphs(box: MathBox, originX: Float, baselineFromTop: Float) {
         for (rule in box.rules) {
-            if (rule.constructionGroupId == null && rule.paintLayer == MathPaintLayer.Background) drawRect(rule)
+            if (rule.constructionGroupId == null && rule.paintLayer == MathPaintLayer.Background) {
+                drawRect(rule, originX, baselineFromTop)
+            }
         }
 
         for (glyph in box.glyphs) {
@@ -70,16 +85,24 @@ class AndroidMathRenderer(
             val replayFace = checkNotNull(faces.replayFace(glyph.faceId)) {
                 "No Android replay face ${glyph.faceId}"
             }
-            val path = replayFace.glyphPath(glyph.glyphId, glyph.fontSizePx)
-                ?: error("Glyph ${glyph.glyphId} passed Android preflight without a replayable path")
+            val path = if (replayFace is AndroidMathFontFace) {
+                val target = destination ?: Path().also { destination = it }
+                replayFace.copyGlyphPath(glyph.glyphId, glyph.fontSizePx, target)
+            } else {
+                replayFace.glyphPath(glyph.glyphId, glyph.fontSizePx)
+            } ?: error("Glyph ${glyph.glyphId} passed Android preflight without a replayable path")
             path.offset(originX + glyph.x, baselineFromTop + glyph.baselineY)
             paint.color = resolvedMathPaintArgb(glyph.paintColor, color)
             canvas.drawPath(path, paint)
         }
-        drawHostText?.invoke()
+    }
+
+    private fun foreground(box: MathBox, originX: Float, baselineFromTop: Float) {
         for (rule in box.rules) {
             if (rule.constructionGroupId != null || rule.paintLayer != MathPaintLayer.Foreground) continue
-            if (rule.paintRole != MathRulePaintRole.Border && rule.lineSegment == null) drawRect(rule)
+            if (rule.paintRole != MathRulePaintRole.Border && rule.lineSegment == null) {
+                drawRect(rule, originX, baselineFromTop)
+            }
         }
 
         val constructions = MathConstructionPaintIndex(box)
@@ -120,7 +143,7 @@ class AndroidMathRenderer(
         }
         for (rule in box.rules) {
             if (rule.constructionGroupId != null || rule.paintLayer != MathPaintLayer.Foreground) continue
-            if (rule.paintRole == MathRulePaintRole.Border) drawRect(rule)
+            if (rule.paintRole == MathRulePaintRole.Border) drawRect(rule, originX, baselineFromTop)
         }
     }
 }
