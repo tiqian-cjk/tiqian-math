@@ -12,6 +12,79 @@ import kotlin.test.assertTrue
 
 class ResponsiveOverflowBoundTest {
     @Test
+    fun narrowIndentRejectionDoesNotWalkEverySuffixAtTheTwoLosingIndents() {
+        val items = List(650) { fragment(it, 15f) }
+        val counted = object : AbstractList<MathInlineFragment>() {
+            var reads = 0
+            override val size get() = items.size
+            override fun get(index: Int): MathInlineFragment {
+                reads++
+                return items[index]
+            }
+        }
+        val boundaries = responsiveBoundaries(counted)
+        val widths = ResponsiveRangeWidths(counted, boundaries, 20f)
+        assertTrue(widths.everyFirstBreakOverflows(8f))
+        assertTrue(widths.everyFirstBreakOverflows(18f))
+        assertEquals(false, widths.everyFirstBreakOverflows(5f))
+        counted.reads = 0
+        val plan = selectResponsiveLines(counted, boundaries, 20f, 8f, 18f, widths)
+        assertEquals(ResponsiveContinuationIndentTier.MaximumCommonFeasibleIndent, plan.indentTier)
+        assertEquals(5f, plan.resolvedIndentPx)
+        assertEquals(items.size, plan.selection.lineCount)
+        assertTrue(counted.reads < 3 * items.size, "unexpected fragment reads: ${counted.reads}")
+        assertEquals(ResponsiveLineSearch(widths).selectAt(5f).lines(), plan.lines)
+    }
+
+    @Test
+    fun anyFeasibleFirstContinuationKeepsItsFullCostSearch() {
+        val items = List(8) { fragment(it, 15f) }
+        fun forced(source: List<MathInlineFragment>, width: Float, indent: Float): Boolean =
+            ResponsiveRangeWidths(source, responsiveBoundaries(source), width).everyFirstBreakOverflows(indent)
+
+        assertEquals(false, forced(items, 120f, 116f)) // The first line can reach the end.
+        assertEquals(false, forced(items, 14f, 10f)) // The operator is inherently too wide.
+        val alternatives = items.toMutableList()
+        alternatives[2] = fragment(2, 4f)
+        assertEquals(false, forced(alternatives, 31f, 26f)) // Second break allows a short continuation.
+
+        // A blank advance can be cancelled before a later end, even after the pen exceeds the viewport.
+        val empty = MathRect(0f, 0f, 0f, 0f)
+        val signed = items.toMutableList()
+        signed[1] = signed[1].copy(box = signed[1].box.copy(inkBounds = empty))
+        signed[2] = fragment(2, 4f).copy(leadingKernPx = -15f, box = fragment(2, 4f).box.copy(inkBounds = empty))
+        assertEquals(false, forced(signed, 20f, 12f))
+    }
+
+    @Test
+    fun everySkippedIndentWouldHaveFailedTheOrdinarySearch() {
+        val random = kotlin.random.Random(79243)
+        var skipped = 0
+        repeat(300) { trial ->
+            val items = List(random.nextInt(2, 24)) { index ->
+                val width = if (trial % 4 == 0) 10f else 2f + random.nextFloat() * 16f
+                fragment(index, width).copy(
+                    leadingKernPx = if (trial % 3 == 0 && index > 0) -random.nextFloat() else 0f,
+                    atomClass = if (trial % 5 == 0 && index % 3 == 1) MathAtomClass.Ordinary else MathAtomClass.Binary,
+                )
+            }
+            val target = if (trial % 4 == 0) 15f else 10f + random.nextFloat() * 25f
+            val edges = responsiveBoundaries(items)
+            if (edges.size == 2) return@repeat
+            val widths = ResponsiveRangeWidths(items, edges, target)
+            val search = ResponsiveLineSearch(widths)
+            val edge = (target + GEOMETRY_EPSILON_PX - widths.segmentMinimum(1)).coerceAtLeast(1f)
+            for (indent in listOf(target, target / 2f, edge, Float.fromBits(edge.toRawBits() + 1))) {
+                if (widths.everyFirstBreakOverflows(indent)) {
+                    skipped++
+                    assertTrue(search.selectAt(indent).hasIndentInducedOverflow, "trial=$trial indent=$indent")
+                }
+            }
+        }
+        assertTrue(skipped > 100)
+    }
+
+    @Test
     fun longIndivisibleTailOfSmallStepsDoesNotRequireAScanForEachStart() {
         val prefix = 26 * 32
         val tail = 2048

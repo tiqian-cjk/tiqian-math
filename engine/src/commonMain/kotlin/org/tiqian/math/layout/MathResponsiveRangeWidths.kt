@@ -211,6 +211,42 @@ internal class ResponsiveRangeWidths(
         return true
     }
 
+    /**
+     * Without inherently overwide segments a non-fitting end cannot absorb a later overflow.
+     * Skip an indent only if *every* legal first line forces a rejected second line. A free
+     * unbroken end or an unindented clause is enough to require the ordinary cost search.
+     */
+    fun everyFirstBreakOverflows(anchorPx: Float): Boolean {
+        if (lastOverflowEnd != 0) return false
+        var found = false
+        forEachFrom(0, maxWidthPx) { end, minimum, _ ->
+            if (end == 1 || minimum <= maxWidthPx + GEOMETRY_EPSILON_PX) {
+                if (end == boundaries.lastIndex || !forcedIndentOverflow(end, anchorPx)) return false
+                found = true
+            }
+        }
+        return found
+    }
+
+    private fun forcedIndentOverflow(start: Int, anchorPx: Float): Boolean {
+        val boundary = boundaries[start]
+        if (!boundary.usesAnchor) return false
+        val offset = boundary.offsetAt(anchorPx)
+        val available = (maxWidthPx - offset).coerceAtLeast(0f)
+        val minimum = segmentMinimums[start]
+        // Reproduce both comparisons. Subtracting the offset to test a longer line can
+        // round differently from adding it back to classify the selected continuation.
+        val cannotFit = minimum > available + GEOMETRY_EPSILON_PX
+        val exceedsEdge = offset + minimum > maxWidthPx + GEOMETRY_EPSILON_PX
+        if (!cannotFit || !exceedsEdge) return false
+        if (!movesForward) {
+            // A signed kern could pull a longer line back inside the viewport. Only rely
+            // on the first end when the width walk itself stops at that segment's ink.
+            forEachFrom(start, available) { end, _, _ -> if (end != start + 1) return false }
+        }
+        return true
+    }
+
     /** Only the selector knows when a lower bound on overflow already loses to a visited end. */
     inline fun forEachFrom(
         start: Int,

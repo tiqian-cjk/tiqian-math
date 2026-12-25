@@ -81,16 +81,19 @@ internal fun selectResponsiveLines(
     if (requestedAnchorWithinBlock == null) {
         return ResponsiveLinePlan(search.selectAt(0f), ResponsiveContinuationIndentTier.None, 0f, 0f)
     }
-    val semanticSelection = search.selectAt(requestedAnchorWithinBlock)
+    fun tryIndent(indent: Float): ResponsiveLineSelection? =
+        if (indent > maximumIndent && rangeWidths.everyFirstBreakOverflows(indent)) null else search.selectAt(indent)
+
+    val semanticSelection = tryIndent(requestedAnchorWithinBlock)
     // OverflowingContinuationFallsBackToDefaultIndent: when a selected operator continuation
     // cannot fit at any indent, a deep semantic anchor only wastes viewport on a line that is
     // clipped and scrolled anyway — and per-line yielding would break the shared painted-edge
     // alignment of its sibling continuations. The whole block falls back to the 2em default
     // (and reoptimizes there) unless the anchor is already within it.
-    val semanticAnchorUsable = !semanticSelection.hasIndentInducedOverflow &&
+    if (semanticSelection != null && !semanticSelection.hasIndentInducedOverflow &&
         !(semanticSelection.hasInherentOperatorOverflow &&
             requestedAnchorWithinBlock > defaultContinuationIndentPx + GEOMETRY_EPSILON_PX)
-    if (semanticAnchorUsable) {
+    ) {
         return ResponsiveLinePlan(
             semanticSelection, ResponsiveContinuationIndentTier.SemanticOperatorAnchor,
             requestedAnchorWithinBlock, maximumIndent,
@@ -99,9 +102,9 @@ internal fun selectResponsiveLines(
     val defaultSelection = if (defaultContinuationIndentPx == requestedAnchorWithinBlock) {
         semanticSelection
     } else {
-        search.selectAt(defaultContinuationIndentPx)
+        tryIndent(defaultContinuationIndentPx)
     }
-    if (!defaultSelection.hasIndentInducedOverflow) {
+    if (defaultSelection != null && !defaultSelection.hasIndentInducedOverflow) {
         return ResponsiveLinePlan(
             defaultSelection, ResponsiveContinuationIndentTier.DefaultIndent,
             defaultContinuationIndentPx, maximumIndent,
@@ -110,8 +113,8 @@ internal fun selectResponsiveLines(
     val feasibleSelection = when (maximumIndent) {
         requestedAnchorWithinBlock -> semanticSelection
         defaultContinuationIndentPx -> defaultSelection
-        else -> search.selectAt(maximumIndent)
-    }
+        else -> null
+    } ?: search.selectAt(maximumIndent)
     return ResponsiveLinePlan(
         feasibleSelection, ResponsiveContinuationIndentTier.MaximumCommonFeasibleIndent,
         maximumIndent, maximumIndent,
