@@ -36,12 +36,15 @@ class SkiaMathFormulaRenderPreflight(
     private inner class ReplayChecks {
         private val replayFaces = hashMapOf<MathFaceId, SkiaReplayFace>()
         private val verifiedGlyphs = hashSetOf<GlyphKey>()
+        // Reuse only the lookup. Entries kept by the set are independent snapshots.
+        private val lookup = GlyphKey(MathFaceId.LegacySingleFace, 0u, 0)
 
         private fun canReplay(glyph: MathGlyphPlacement): Boolean {
             // Text blobs require a valid glyph id at any size. A path is size-specific.
-            val size = if (glyphMode == SkiaGlyphRenderMode.OutlinePath) glyph.fontSizePx else null
-            val key = GlyphKey(glyph.faceId, glyph.glyphId, size)
-            if (key in verifiedGlyphs) return true
+            lookup.faceId = glyph.faceId
+            lookup.glyphId = glyph.glyphId
+            lookup.sizeBits = if (glyphMode == SkiaGlyphRenderMode.OutlinePath) glyph.fontSizePx.toBits() else 0
+            if (lookup in verifiedGlyphs) return true
             val face = replayFaces.getOrPut(glyph.faceId) { faces.replayFace(glyph.faceId) ?: return false }
             when (glyphMode) {
                 SkiaGlyphRenderMode.TextBlob -> if (!face.canReplayGlyph(glyph.glyphId)) return false
@@ -53,7 +56,7 @@ class SkiaMathFormulaRenderPreflight(
                     }
                 }
             }
-            verifiedGlyphs += key
+            verifiedGlyphs += lookup.copy()
             return true
         }
 
@@ -105,7 +108,7 @@ class SkiaMathFormulaRenderPreflight(
         }
     }
 
-    private data class GlyphKey(val faceId: MathFaceId, val glyphId: UShort, val outlineSizePx: Float?)
+    private data class GlyphKey(var faceId: MathFaceId, var glyphId: UShort, var sizeBits: Int)
 }
 
 fun combineSkiaReplayCatalogs(

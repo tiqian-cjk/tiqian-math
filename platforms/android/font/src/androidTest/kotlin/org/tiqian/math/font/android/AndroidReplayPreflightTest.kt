@@ -18,6 +18,34 @@ import kotlin.test.assertTrue
 @RunWith(AndroidJUnit4::class)
 class AndroidReplayPreflightTest {
     @Test
+    fun interleavedSuccessAndFailureKeysDoNotFollowSubsequentLookups() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        AndroidMathFontFace.loadLete(context).use { face ->
+            val source = MathLayoutEngine(face).layout("abc")
+            val glyphs = source.box.glyphs
+            assertEquals(3, glyphs.map { it.glyphId }.distinct().size)
+            val sizes = listOf(13f, 24f, Float.fromBits(24f.toRawBits() + 1))
+            val first = sizes.flatMap { size -> glyphs.map { it.copy(fontSizePx = size) } }
+                .mapIndexed { i, placement -> placement.copy(sourceRange = SourceRange(i, i + 1)) }
+            val later = first.mapIndexed { i, placement ->
+                placement.copy(sourceRange = SourceRange(first.size + i, first.size + i + 1))
+            }
+            val repeated = source.copy(
+                source = "abc".repeat(2 * sizes.size),
+                box = source.box.copy(glyphs = first + later.reversed()),
+                fragments = emptyList(),
+            )
+            val catalog = CountingFace(face)
+            val preflight = AndroidMathFormulaRenderPreflight(catalog)
+            assertEquals(emptyList(), preflight.inspect(repeated))
+            assertEquals(first.size, catalog.pathChecks)
+            catalog.available = false
+            assertEquals(first.map { it.sourceRange }, preflight.inspect(repeated).map { it.range })
+            assertEquals(first.size * 2, catalog.pathChecks)
+        }
+    }
+
+    @Test
     fun successfulPathsAreSizeSpecificAndFailuresKeepEachBoxFirstPlacement() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         AndroidMathFontFace.loadLete(context).use { face ->

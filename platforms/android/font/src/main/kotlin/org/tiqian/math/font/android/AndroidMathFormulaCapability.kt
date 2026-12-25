@@ -30,6 +30,8 @@ class AndroidMathFormulaRenderPreflight(
     private inner class ReplayChecks {
         private val replayFaces = hashMapOf<MathFaceId, AndroidReplayFace>()
         private val verifiedGlyphs = hashSetOf<GlyphKey>()
+        // Reuse only the lookup. Neither successful checks nor failures retain it.
+        private val lookup = GlyphKey(MathFaceId.LegacySingleFace, 0u, 0)
 
         private fun hasPath(glyph: MathGlyphPlacement): Boolean {
             val face = replayFaces.getOrPut(glyph.faceId) { faces.replayFace(glyph.faceId) ?: return false }
@@ -46,19 +48,23 @@ class AndroidMathFormulaRenderPreflight(
             var failures: LinkedHashMap<GlyphKey, MathDiagnostic>? = null
             for (glyph in box.glyphs) {
                 if (glyph.constructionGroupId != null) continue
-                val key = GlyphKey(glyph.faceId, glyph.glyphId, glyph.fontSizePx)
-                if (key in verifiedGlyphs || failures?.containsKey(key) == true) continue
+                lookup.faceId = glyph.faceId
+                lookup.glyphId = glyph.glyphId
+                lookup.sizeBits = glyph.fontSizePx.toBits()
+                if (lookup in verifiedGlyphs || failures?.containsKey(lookup) == true) continue
                 val message = when {
                     glyph.faceId in missingGlyphFaces ->
                         "Android has no replay owner for ${glyph.faceId} glyph ${glyph.glyphId}"
                     hasPath(glyph) -> {
-                        verifiedGlyphs += key
+                        verifiedGlyphs += lookup.copy()
                         continue
                     }
                     else -> "Android FreeType path replay is unavailable for ${glyph.faceId} glyph ${glyph.glyphId}"
                 }
                 if (failures == null) failures = linkedMapOf()
-                failures[key] = MathDiagnostic(DiagnosticCode.MissingGlyphOutlineEvidence, message, glyph.sourceRange)
+                failures[lookup.copy()] = MathDiagnostic(
+                    DiagnosticCode.MissingGlyphOutlineEvidence, message, glyph.sourceRange,
+                )
             }
             return failures?.values?.toList().orEmpty()
         }
@@ -96,7 +102,7 @@ class AndroidMathFormulaRenderPreflight(
         }
     }
 
-    private data class GlyphKey(val faceId: MathFaceId, val glyphId: UShort, val fontSizePx: Float)
+    private data class GlyphKey(var faceId: MathFaceId, var glyphId: UShort, var sizeBits: Int)
 }
 
 fun combineAndroidReplayCatalogs(

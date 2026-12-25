@@ -18,6 +18,31 @@ import kotlin.test.assertTrue
 
 class SkiaReplayPreflightTest {
     @Test
+    fun changingTheLookupDoesNotInvalidateEarlierGlyphOrSizeChecks() {
+        SkiaMathFontFace(LeteSansMath.load()).use { face ->
+            val source = MathLayoutEngine(face).layout("abc")
+            val originals = source.box.glyphs
+            assertEquals(3, originals.map { it.glyphId }.distinct().size)
+            val sizes = listOf(13f, 24f, Float.fromBits(24f.toRawBits() + 1))
+            val positions = sizes.flatMap { size -> originals.map { it.copy(fontSizePx = size) } }
+            val result = source.copy(
+                box = source.box.copy(glyphs = positions + positions.reversed() + positions),
+                fragments = source.fragments + source.fragments.reversed(),
+            )
+            for (mode in SkiaGlyphRenderMode.entries) {
+                val catalog = CountingFace(face)
+                val preflight = SkiaMathFormulaRenderPreflight(catalog, glyphMode = mode)
+                assertEquals(emptyList(), preflight.inspect(result))
+                val count = if (mode == SkiaGlyphRenderMode.TextBlob) originals.size else positions.size
+                assertEquals(count, catalog.glyphChecks)
+                assertEquals(1, catalog.faceLookups)
+                assertEquals(emptyList(), preflight.inspect(result))
+                assertEquals(2 * count, catalog.glyphChecks)
+            }
+        }
+    }
+
+    @Test
     fun wholeFormulaAndFragmentsShareOnlySuccessfulChecksWithinOneInspection() {
         SkiaMathFontFace(LeteSansMath.load()).use { face ->
             val original = MathLayoutEngine(face).layout("x")
