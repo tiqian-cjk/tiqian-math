@@ -27,50 +27,42 @@ internal fun unwrapWholeFormulaGroups(root: MathList): MathList {
 internal fun MathLayoutPass.inlineFragments(
     horizontal: HorizontalLayout,
 ): List<MathInlineFragment> {
-    val result = ArrayList<MathInlineFragment>(horizontal.items.size)
-    horizontal.items.forEachIndexed { itemIndex, item ->
-        val trailingGlue = horizontal.items.getOrNull(itemIndex + 1)?.glueBefore ?: MathGlueAdjustment.Zero
-        // OperatorTrailingExplicitGlue: a positive TeX space following a break belongs to
-        // that boundary. Preserve its advance unless the break is taken. Signed kerns
-        // remain fixed placements. Fold before assigning the next fragment's final index.
-        val space = item.node as? MathExplicitSpace
-        val previous = result.lastOrNull()
-        if (space != null && space.mu > 0f && previous?.breakAfter != null) {
-            val before = previous.trailingGlue
-            val advance = item.laid.box.width
-            val natural = before.naturalPx + advance + trailingGlue.naturalPx
-            val minimum = before.minimumPx + advance + trailingGlue.minimumPx
-            val maximum = before.maximumPx + advance + trailingGlue.maximumPx
-            val glue = (if (before == MathGlueAdjustment.Zero) trailingGlue else before).copy(
-                naturalPx = natural, minimumPx = minimum, maximumPx = maximum,
-                shrinkPx = natural - minimum, stretchPx = maximum - natural,
-            )
-            val range = previous.sourceRange.cover(space.range)
-            result[result.lastIndex] = previous.copy(
-                sourceRange = range,
-                trailingGlue = glue,
-                breakAfter = previous.breakAfter.copy(
-                    sourceOffset = range.endExclusive, discardedTrailingGlue = glue,
-                ),
-            )
-            decision("OperatorTrailingExplicitGlue", space.range,
-                "ownerSourceStart" to previous.sourceRange.start,
-                "explicitAdvancePx" to advance,
-                "discardedAtBreak" to true,
-            )
-            return@forEachIndexed
-        }
-
+    val items = horizontal.items
+    val result = ArrayList<MathInlineFragment>(items.size)
+    var index = 0
+    while (index < items.size) {
+        val item = items[index++]
         val breakKind = when (item.atomClass) {
             MathAtomClass.Punctuation -> MathBreakKind.PunctuationTrailing
             MathAtomClass.Binary -> MathBreakKind.BinaryOperatorTrailing
             MathAtomClass.Relation -> MathBreakKind.RelationTrailing
             else -> null
         }
+        var range = item.node.range
+        var trailingGlue = items.getOrNull(index)?.glueBefore ?: MathGlueAdjustment.Zero
+        // Positive spaces following a break belong to that boundary. Keep signed kerns
+        // as separate placements and fold the full run before creating the fragment.
+        if (breakKind != null) {
+            while (index < items.size) {
+                val candidate = items[index]
+                val space = candidate.node as? MathExplicitSpace ?: break
+                if (space.mu <= 0f) break
+                index++
+                val advance = candidate.laid.box.width
+                val after = items.getOrNull(index)?.glueBefore ?: MathGlueAdjustment.Zero
+                trailingGlue = trailingGlue.withExplicitSpace(advance, after)
+                decisionLog.record("OperatorTrailingExplicitGlue", space.range, capacity = 3) {
+                    putDetail("ownerSourceStart", range.start)
+                    putDetail("explicitAdvancePx", advance)
+                    putDetail("discardedAtBreak", true)
+                }
+                range = range.cover(space.range)
+            }
+        }
         val opportunity = breakKind?.let {
             MathBreakOpportunity(
                 afterFragmentIndex = result.size,
-                sourceOffset = item.node.range.endExclusive,
+                sourceOffset = range.endExclusive,
                 kind = it,
                 discardedTrailingGlue = trailingGlue,
                 priority = adjustmentPriority(item.atomClass, null),
@@ -78,7 +70,7 @@ internal fun MathLayoutPass.inlineFragments(
         }
         result += MathInlineFragment(
             index = result.size,
-            sourceRange = item.node.range,
+            sourceRange = range,
             atomClass = item.atomClass,
             box = item.laid.box,
             leadingKernPx = item.leadingKernPx,
@@ -88,4 +80,18 @@ internal fun MathLayoutPass.inlineFragments(
         )
     }
     return result
+}
+
+/** Keep the first nonzero glue's kind and priority, adding each advance in source order. */
+private fun MathGlueAdjustment.withExplicitSpace(advance: Float, after: MathGlueAdjustment): MathGlueAdjustment {
+    val natural = naturalPx + advance + after.naturalPx
+    val minimum = minimumPx + advance + after.minimumPx
+    val maximum = maximumPx + advance + after.maximumPx
+    return (if (this == MathGlueAdjustment.Zero) after else this).copy(
+        naturalPx = natural,
+        minimumPx = minimum,
+        maximumPx = maximum,
+        shrinkPx = natural - minimum,
+        stretchPx = maximum - natural,
+    )
 }

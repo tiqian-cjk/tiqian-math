@@ -372,18 +372,16 @@ internal inline fun <T> MathLayoutPass.geometryExtentsPreservingLogicalChildren(
     )
 }
 
-internal fun MathLayoutPass.emptyBox(range: SourceRange): MathBox = MathBox(
-    0f,
-    0f,
-    0f,
-    MathRect(0f, 0f, 0f, 0f),
-    emptyList(),
-    emptyList(),
-    range,
-    texCleanBoxMetrics = MathTeXCleanBoxMetrics(
-        0f,
-        0f,
-        MathTeXCleanBoxPolicy.GlyphOutlineUnion,
-        setOf(MathTeXCleanBoxEvidence.Empty),
-    ),
+private val emptyInk = MathRect(0f, 0f, 0f, 0f)
+private val emptyMetrics = MathTeXCleanBoxPolicy.entries.map { policy ->
+    MathTeXCleanBoxMetrics(0f, 0f, policy, singleEvidence[MathTeXCleanBoxEvidence.Empty.ordinal])
+}
+
+internal fun emptyBox(
+    range: SourceRange,
+    width: Float = 0f,
+    policy: MathTeXCleanBoxPolicy = MathTeXCleanBoxPolicy.GlyphOutlineUnion,
+): MathBox = MathBox(
+    width, 0f, 0f, emptyInk, emptyList(), emptyList(), range,
+    texCleanBoxMetrics = emptyMetrics[policy.ordinal],
 )

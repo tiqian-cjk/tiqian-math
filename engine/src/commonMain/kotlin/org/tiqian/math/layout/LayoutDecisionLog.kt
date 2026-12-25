@@ -51,7 +51,7 @@ internal class LayoutDecisionLog {
         record { MathLayoutDecision(name, range, decisionFields(capacity, write)) }
     }
 
-    private inline fun decisionFields(
+    inline fun decisionFields(
         capacity: Int,
         write: DecisionFields.() -> Unit,
     ): Map<String, String> = buildMap(capacity) { DecisionFields(this, numbers).write() }

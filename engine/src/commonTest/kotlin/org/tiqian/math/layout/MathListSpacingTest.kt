@@ -125,6 +125,37 @@ class MathListSpacingTest {
         ).nodes.size)
     }
 
+    @Test
+    fun explicitSpacesReuseOnlyTheMatchingPayloadAndValidateEveryOccurrence() {
+        val pass = MathLayoutPass(
+            SpacingFace, null, MathResourceLimits.Default.copy(maximumResolvedDimensionPx = 4f),
+        ).apply { baseFontSizePx = 18f }
+        fun space(offset: Int, command: String = "\\,", mu: Float = 3f) =
+            pass.layoutExplicitSpace(MathExplicitSpace(command, mu, SourceRange(offset, offset + 2)), MathStyle.Text)
+
+        val first = space(0)
+        val second = space(2)
+        assertEquals(3f, first.box.width)
+        assertEquals(SourceRange(2, 4), second.box.range)
+        assertSame(first.box.texCleanBoxMetrics, second.box.texCleanBoxMetrics)
+        assertEquals(MathTeXCleanBoxPolicy.CompletedLayoutBox, first.box.texCleanBoxMetrics.policy)
+        assertSame(pass.decisions[0].details, pass.decisions[1].details)
+        assertEquals(3f, space(4, "\\thinspace").box.width)
+        assertEquals("\\thinspace", pass.decisions.last().details["command"])
+        assertEquals(-3f, space(6, "\\!", -3f).horizontalKernPx)
+        pass.withUserSizeScale(2f) {
+            assertEquals(0f, space(8).box.width)
+            assertEquals(0f, space(10).box.width)
+        }
+        assertEquals(listOf(SourceRange(8, 10), SourceRange(10, 12)), pass.diagnostics.map { it.range })
+        assertEquals(6f.toString(), pass.decisions.last().details["advancePx"])
+        assertEquals(0f.toString(), pass.decisions.last().details["acceptedAdvancePx"])
+        assertSame(pass.decisions[4].details, pass.decisions[5].details)
+        assertNotSame(pass.decisions[1].details, pass.decisions[5].details)
+        assertEquals(3f, space(12).box.width)
+        assertSame(pass.decisions[0].details, pass.decisions.last().details)
+    }
+
     private fun newPass() = MathLayoutPass(SpacingFace, null, MathResourceLimits.Default).apply {
         baseFontSizePx = 18f // One mu is one pixel.
     }

@@ -7,49 +7,6 @@ import kotlin.math.max
 
 private const val NOT_ACCENT_SCALAR = 0x0338
 
-internal fun MathLayoutPass.layoutExplicitSpace(node: MathExplicitSpace, style: MathStyle): LaidNode {
-    val unvalidatedAdvance = node.mu * fontSize(style) / 18f
-    val advance = validatedResolvedDimension(
-        sourceText = "${node.mu}mu",
-        resolvedPx = unvalidatedAdvance,
-        range = node.range,
-    ) ?: 0f
-    val width = advance.coerceAtLeast(0f)
-    decisionLog.record("TeXExplicitMathSpace", node.range, capacity = 8) {
-        putDetail("command", node.command)
-        putDetail("mu", node.mu)
-        putDetail("style", style)
-        putDetail("fontSizePx", fontSize(style))
-        putDetail("advancePx", unvalidatedAdvance)
-        putDetail("acceptedAdvancePx", advance)
-        putDetail("boxWidthPx", width)
-        putDetail("policy", if (advance < 0f) "TeXFixedSignedMuKern" else "NamedTeXMuSkip")
-    }
-    return LaidNode(
-        node = node,
-        box = MathBox(
-            width = width,
-            ascent = 0f,
-            descent = 0f,
-            inkBounds = MathRect(0f, 0f, 0f, 0f),
-            glyphs = emptyList(),
-            rules = emptyList(),
-            range = node.range,
-            texCleanBoxMetrics = MathTeXCleanBoxMetrics(
-                ascent = 0f,
-                descent = 0f,
-                policy = MathTeXCleanBoxPolicy.CompletedLayoutBox,
-                evidence = setOf(MathTeXCleanBoxEvidence.Empty),
-            ),
-        ),
-        atomClass = MathAtomClass.Ordinary,
-        italicCorrectionPx = 0f,
-        style = style,
-        scriptBaseKind = ScriptBaseKind.CompoundBox,
-        horizontalKernPx = advance.coerceAtMost(0f),
-    )
-}
-
 internal fun MathLayoutPass.layoutNegation(
     node: MathNegation,
     style: MathStyle,

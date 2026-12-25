@@ -91,7 +91,7 @@ internal class MathLayoutPass(
     internal var nextConstructionPaintGroupId: Int = 1
     private val outlineGlyphMeasurements = GlyphOutlineMeasurements(glyphSource)
     internal val symbolDecisions = SymbolResolutionDecisions()
-    internal val atomSpacings = HashMap<AtomSpacingKey, AtomSpacing>(4)
+    internal val spacing = MathListSpacing(decisionLog)
 
     /**
      * Keep legacy/decorated single-face adapters virtual while allowing a real family to resolve

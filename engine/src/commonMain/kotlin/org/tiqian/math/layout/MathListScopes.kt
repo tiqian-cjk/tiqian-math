@@ -90,11 +90,9 @@ private fun MathLayoutPass.expandDeclarations(
             is MathSizeDeclaration -> {
                 val resolvedFontSizePx = baseFontSizePx * child.scale
                 val accepted = if (
-                    validatedResolvedDimension(
-                        sourceText = "\\${child.sourceName} font size",
-                        resolvedPx = resolvedFontSizePx,
-                        range = child.range,
-                    ) != null
+                    validatedResolvedDimension(resolvedFontSizePx, child.range) {
+                        "\\${child.sourceName} font size"
+                    } != null
                 ) {
                     child.scale
                 } else {

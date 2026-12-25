@@ -349,7 +349,7 @@ internal fun MathLayoutPass.layoutDelimiter(
             putDetail("groupBreakPolicy", groupBreakPolicy)
             extraDecisionDetails?.invoke(this)
         }
-        return emptyBox(spec.range).copy(width = nullSpace)
+        return emptyBox(spec.range, width = nullSpace)
     }
 
     val size = fontSize(style)
