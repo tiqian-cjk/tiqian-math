@@ -13,6 +13,82 @@ import kotlin.test.assertTrue
 
 class ResponsiveAbsorptionTest {
     @Test
+    fun fittingGapsBetweenInevitableOverflowsNeedOnlyALinearScan() {
+        for (length in listOf(891, 892, 894)) {
+            val items = List(length) { index ->
+                fragment(index, if (index % 4 == 1) 30f else 3f)
+            }
+            val counted = CountingFragments(items)
+            val actual = select(counted, 10f)
+            assertTrue(counted.reads < 14 * items.size, "length=$length reads=${counted.reads}")
+            val reference = ResponsiveLineSearch(
+                ResponsiveRangeWidths(items, responsiveBoundaries(items), 10f),
+            ).selectAt(0f).lines()
+            assertEquals(reference, actual)
+        }
+    }
+
+    @Test
+    fun gapBoundIncludesDiscardedGlueAndStopsAtAHiddenLeftOverhang() {
+        val items = listOf(
+            fragment(0, 30f, minimumGlue = 10f),
+            fragment(1, 3f, minimumGlue = 2f),
+            fragment(2, 4f, minimumGlue = 1f),
+            fragment(3, 30f),
+        )
+        fun run(source: List<MathInlineFragment>) =
+            ResponsiveRangeWidths(source, responsiveBoundaries(source), 10f).overflowRun()
+        val measured = checkNotNull(run(items))
+        assertEquals(0, measured.start)
+        assertEquals(80.0, measured.advance)
+        assertEquals(20.0, measured.widestGap)
+        assertTrue(measured.cheaperThanSplitting(10f))
+        val hidden = items.toMutableList()
+        hidden[1] = fragment(1, 3f, ink = MathRect(-11f, -5f, 3f, 2f))
+        assertEquals(null, run(hidden))
+        assertMatchesSearch(hidden, 10f, "intervening left overhang")
+    }
+
+    @Test
+    fun anExpensiveGapStillAllowsTheOptimalSplit() {
+        val items = listOf(fragment(0, 30f, minimumGlue = 1050f), fragment(1, 6f)) +
+            List(65) { fragment(it + 2, 30f) }
+        val run = checkNotNull(ResponsiveRangeWidths(items, responsiveBoundaries(items), 10f).overflowRun())
+        assertEquals(0, run.start)
+        assertEquals(1056.0, run.widestGap)
+        assertEquals(false, run.cheaperThanSplitting(10f))
+        assertMatchesSearch(items, 10f, "large gap before contiguous suffix")
+    }
+
+    @Test
+    fun separatedOverflowsMatchTheUnprunedStartSetNearTiesAndAtLargeMagnitudes() {
+        val random = Random(10149)
+        repeat(320) { trial ->
+            val viewport = listOf(0.125f, 6f, 17.25f, 19f, 65_000f)[trial % 5]
+            val gap = Float.fromBits((viewport * 98.75f).toRawBits() + trial % 5 - 2)
+            val count = random.nextInt(3, 43)
+            val period = random.nextInt(2, 8)
+            val items = List(count) { index ->
+                val wide = index % period == 0
+                val width = when {
+                    trial % 11 == 0 && index == 0 -> 16_777_216f
+                    wide -> viewport * (1.1f + random.nextFloat())
+                    else -> viewport * 0.25f
+                }
+                val glue = when {
+                    trial % 3 == 0 && wide -> gap
+                    trial % 3 == 1 -> viewport * random.nextFloat()
+                    else -> 0f
+                }
+                fragment(index, width, glue).copy(
+                    atomClass = if (index % 2 == 0) MathAtomClass.Relation else MathAtomClass.Binary,
+                )
+            }
+            assertMatchesSearch(items, viewport, "gapped trial=$trial")
+        }
+    }
+
+    @Test
     fun signedRetractionCanLeaveEveryRightInkEdgeOutsideTheViewport() {
         val items = List(900) { index ->
             when {

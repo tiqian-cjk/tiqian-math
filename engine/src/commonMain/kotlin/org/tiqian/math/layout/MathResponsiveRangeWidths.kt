@@ -29,6 +29,7 @@ internal class ResponsiveRangeWidths(
     private val lastOverflowEnd: Int
     private val movesForward: Boolean
     private val overflowRunStart: Int
+    private val hasOverflowGaps: Boolean
     private val overflowAdvance: Float
     private val overflowRightFromViewport: Float
 
@@ -41,6 +42,7 @@ internal class ResponsiveRangeWidths(
         var lastOverflow = 0
         var overflowCount = 0
         var runStart = 0
+        var firstOverflow = segmentMinimums.size
         var smallestAdvance = Float.POSITIVE_INFINITY
         var smallestRight = Float.POSITIVE_INFINITY
         var index = boundaries.first().position
@@ -89,7 +91,12 @@ internal class ResponsiveRangeWidths(
             // right edge. A left overhang, however, can disappear into the prefix.
             if (minimum > maxWidthPx + GEOMETRY_EPSILON_PX) {
                 if (lastOverflow != start) runStart = start
-                if (widthPx(right) <= maxWidthPx + GEOMETRY_EPSILON_PX) runStart = start + 1
+                if (widthPx(right) <= maxWidthPx + GEOMETRY_EPSILON_PX) {
+                    runStart = start + 1
+                    firstOverflow = segmentMinimums.size
+                } else {
+                    firstOverflow = minOf(firstOverflow, start)
+                }
                 overflowCount++
                 lastOverflow = start + 1
                 smallestAdvance = minOf(smallestAdvance, largestStep)
@@ -108,8 +115,12 @@ internal class ResponsiveRangeWidths(
             !nonnegativeStarts -> segmentMinimums.size
             // If all edges move forward, the first segment's ink alone may prove overflow.
             forward && overflowCount == segmentMinimums.size -> 0
+            forward -> firstOverflow
             else -> runStart
         }
+        // With forward steps a line containing any one of these segments must overflow,
+        // even if the line also spans some shorter segments before the next overflow.
+        hasOverflowGaps = forward && overflowCount < segmentMinimums.size && overflowRunStart < runStart
         // Every indivisible overflow contains at least this much advance in one step.
         // Adding an entire segment's width would double-count overhang or change rounding.
         overflowAdvance = if (forward && lastOverflow > 0) smallestAdvance else 0f
@@ -146,11 +157,11 @@ internal class ResponsiveRangeWidths(
     }
 
     /**
-     * Every line touching this run overflows. Its last segment is the final indivisible
-     * overflow in the formula. Measure the candidate from zero to that boundary and
-     * the run's pen in one walk, excluding the glue just before the run.
+     * Measure the line reaching the final indivisible overflow. Splitting inside the
+     * contiguous tail can save glue. A split between separated overflows can also move
+     * every intervening fitting segment onto other lines, so measure those gaps too.
      */
-    fun overflowRun(): OverflowRun? {
+    fun overflowRun(): ResponsiveOverflowRun? {
         if (overflowRunStart + 1 >= lastOverflowEnd) return null
         if (!movesForward && lastOverflowEnd < boundaries.lastIndex && !overflowPersists()) return null
         val first = boundaries[overflowRunStart].position
@@ -158,6 +169,8 @@ internal class ResponsiveRangeWidths(
         var advance = 0f
         var largestGlue = 0f
         var magnitude = 0f
+        val gaps = if (hasOverflowGaps) OverflowGapMeasure(overflowRunStart) else null
+        var lastGlue = 0f
         measureRow(0, lastOverflowEnd, observeStep = { index, fragment, step, pen ->
             if (!movesForward) {
                 // A cancellation can hide a large intermediate pen. Adding magnitudes
@@ -168,12 +181,17 @@ internal class ResponsiveRangeWidths(
             }
             if (index == first - 1) prefix = pen + fragment.trailingGlue.minimumPx
             advance = pen
-            largestGlue = maxOf(largestGlue, fragment.trailingGlue.minimumPx)
+            lastGlue = fragment.trailingGlue.minimumPx
+            largestGlue = maxOf(largestGlue, lastGlue)
         }) { end, minimum, natural, _ ->
+            gaps?.append(
+                end - 1, advance, lastGlue, segmentMinimums[end - 1] > maxWidthPx + GEOMETRY_EPSILON_PX,
+            )
             if (end == lastOverflowEnd && natural.isFinite()) {
                 if (end < boundaries.lastIndex && natural < maxWidthPx) return null
-                return OverflowRun(
-                    overflowRunStart, end, minimum, advance.toDouble() - prefix, largestGlue, boundaries[end].position,
+                return ResponsiveOverflowRun(
+                    overflowRunStart, end, minimum, advance.toDouble() - prefix,
+                    gaps?.widestGap ?: largestGlue.toDouble(), boundaries[end].position,
                     maxOf(minimum, widthPx(magnitude)),
                 )
             }
@@ -192,16 +210,6 @@ internal class ResponsiveRangeWidths(
         }
         return true
     }
-
-    class OverflowRun(
-        val start: Int,
-        val end: Int,
-        val width: Float,
-        val advance: Double,
-        val largestGlue: Float,
-        val fragmentCount: Int,
-        val penBound: Float,
-    )
 
     /** Only the selector knows when a lower bound on overflow already loses to a visited end. */
     inline fun forEachFrom(
