@@ -98,6 +98,33 @@ class MathListSpacingTest {
         assertEquals(listOf("1", "1", "11"), folds.map { it.details.getValue("ownerSourceStart") })
     }
 
+    @Test
+    fun onlyDeclarationsAndAlphabetScopesMaterializeNewLists() {
+        val pass = newPass()
+        val flat = MathParser().parse("x+z").root
+        val unchanged = pass.resolveListScopes(flat, MathStyle.Text, null)
+        assertSame(flat.children, unchanged.nodes)
+        assertSame(unchanged.scopeAt(0), unchanged.scopeAt(2))
+
+        val source = """ab\Large\color{red}\mathrm{c\scriptstyle d\mathbf{e\color{blue}f}g}hi\small"""
+        val scoped = pass.resolveListScopes(MathParser().parse(source).root, MathStyle.Text, null)
+        assertEquals("abcdefghi", scoped.nodes.joinToString("") {
+            source.substring(it.range.start, it.range.endExclusive)
+        })
+        assertSame(scoped.scopeAt(0), scoped.scopeAt(1))
+        assertSame(scoped.scopeAt(3), scoped.scopeAt(6))
+        assertSame(scoped.scopeAt(7), scoped.scopeAt(8))
+        assertEquals(MathStyle.Script, scoped.scopeAt(4).style)
+        assertEquals(MathStyle.Text, scoped.scopeAt(7).style)
+        assertEquals(MathPaintColor(0, 0, 255), scoped.scopeAt(5).paintColor)
+        assertEquals(MathPaintColor(255, 0, 0), scoped.scopeAt(7).paintColor)
+        assertEquals(scoped.scopeAt(2).sizeScale, scoped.scopeAt(8).sizeScale)
+        assertEquals(null, scoped.scopeAt(8).alphabetOverride)
+        assertEquals(0, pass.resolveListScopes(
+            MathParser().parse("""\scriptscriptstyle\small""").root, MathStyle.Text, null,
+        ).nodes.size)
+    }
+
     private fun newPass() = MathLayoutPass(SpacingFace, null, MathResourceLimits.Default).apply {
         baseFontSizePx = 18f // One mu is one pixel.
     }

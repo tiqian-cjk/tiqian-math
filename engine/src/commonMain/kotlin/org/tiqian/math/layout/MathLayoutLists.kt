@@ -14,26 +14,14 @@ internal class HorizontalItem(
 
 internal class HorizontalLayout(val laid: LaidNode, val items: List<HorizontalItem>)
 
-private class PendingHorizontalItem(
-    val node: MathNode,
-    val style: MathStyle,
-    val alphabetOverride: MathAlphabetOverride?,
-    val paintColor: MathPaintColor?,
-    /** Absolute size override from a LaTeX size declaration; null inherits the ambient size. */
-    val sizeScale: Float?,
-)
-
 internal fun MathLayoutPass.layoutList(
     list: MathList,
     style: MathStyle,
     alphabetOverride: MathAlphabetOverride? = null,
 ): HorizontalLayout {
-    val pending = ArrayList<PendingHorizontalItem>(list.children.size)
-    appendPendingChildren(list, style, alphabetOverride, null, null, pending)
+    val pending = resolveListScopes(list, style, alphabetOverride)
     if (decisionLog.recording) recordOrdSequences(pending)
-    val laid = layoutPendingItems(pending)
-    val classes = resolveAtomClasses(pending, laid, list.range)
-    val items = spaceHorizontalItems(pending, laid, classes)
+    val items = layoutHorizontalItems(pending, list.range)
     if (decisionLog.recording) recordItalicCorrections(items)
 
     val single = items.singleOrNull()
@@ -102,62 +90,82 @@ private fun MathLayoutPass.composeHorizontalBox(items: List<HorizontalItem>, ran
     return complete(x, glyphs, rules, hostTextRuns)
 }
 
-/** Explicit glue and kerns never participate in TeX binary cancellation. */
-private fun MathLayoutPass.resolveAtomClasses(
-    pending: List<PendingHorizontalItem>,
-    laid: List<LaidNode>,
-    range: SourceRange,
-): Array<MathAtomClass> {
-    val classes = Array(laid.size) { laid[it].atomClass }
+/**
+ * Visit cancellations in source order after layout and before pair spacing. The only
+ * outstanding binary is the previous non-space atom. A left cancellation immediately
+ * changes its class for the next atom, even across explicit glue and kerns.
+ */
+internal inline fun visitBinaryCancellations(
+    size: Int,
+    classAt: (Int) -> MathAtomClass?,
+    cancel: (Int) -> Unit,
+) {
     var previous = -1
-    for (index in laid.indices) {
-        if (pending[index].node is MathExplicitSpace) continue
-        val current = classes[index]
-        if (previous >= 0 && classes[previous] == MathAtomClass.Binary && current in binaryRightCanceller) {
-            classes[previous] = MathAtomClass.Ordinary
+    var left: MathAtomClass? = null
+    for (index in 0 until size) {
+        val current = classAt(index) ?: continue
+        if (left == MathAtomClass.Binary && current in binaryRightCanceller) {
+            cancel(previous)
+            left = MathAtomClass.Ordinary
         }
-        if (current == MathAtomClass.Binary && (previous < 0 || classes[previous] in binaryLeftCanceller)) {
-            classes[index] = MathAtomClass.Ordinary
-        }
+        left = if (current == MathAtomClass.Binary && (left == null || left in binaryLeftCanceller)) {
+            cancel(index)
+            MathAtomClass.Ordinary
+        } else current
         previous = index
     }
-    if (previous >= 0 && classes[previous] == MathAtomClass.Binary) classes[previous] = MathAtomClass.Ordinary
-    laid.indices.forEach { index ->
-        if (laid[index].atomClass != classes[index]) {
-            decision(
-                "TeXBinaryAtomReclassification",
-                pending[index].node.range,
-                "from" to laid[index].atomClass,
-                "to" to classes[index],
-                "listRange" to "${range.start}..${range.endExclusive}",
-            )
-        }
-    }
-
-    return classes
+    if (left == MathAtomClass.Binary) cancel(previous)
 }
 
-private fun MathLayoutPass.spaceHorizontalItems(
-    pending: List<PendingHorizontalItem>,
-    laid: List<LaidNode>,
-    classes: Array<MathAtomClass>,
+private fun MathLayoutPass.layoutHorizontalItems(
+    pending: ScopedMathList,
+    range: SourceRange,
 ): List<HorizontalItem> {
-    var previous = -1
-    return pending.mapIndexed { index, item ->
+    val nodes = pending.nodes
+    if (nodes.isEmpty()) return emptyList()
+    val laid = Array(nodes.size) { index ->
+        val scope = pending.scopeAt(index)
+        withUserSizeScale(scope.sizeScale) {
+            val result = layoutNode(nodes[index], scope.style, scope.alphabetOverride)
+            val color = scope.paintColor
+            if (color == null) result else result.withBox(result.box.withInheritedPaintColor(color))
+        }
+    }
+    var cancelled: BooleanArray? = null
+    visitBinaryCancellations(
+        nodes.size,
+        classAt = { if (nodes[it] is MathExplicitSpace) null else laid[it].atomClass },
+    ) { index ->
+        val marks = cancelled ?: BooleanArray(nodes.size).also { cancelled = it }
+        marks[index] = true
+        decisionLog.record("TeXBinaryAtomReclassification", nodes[index].range, capacity = 3) {
+            putDetail("from", MathAtomClass.Binary)
+            putDetail("to", MathAtomClass.Ordinary)
+            putDetail("listRange", "${range.start}..${range.endExclusive}")
+        }
+    }
+
+    var previous: HorizontalItem? = null
+    val items = ArrayList<HorizontalItem>(nodes.size)
+    for (index in nodes.indices) {
+        val node = nodes[index]
         val current = laid[index]
-        val rightClass = classes[index]
+        val rightClass = if (cancelled?.get(index) == true) MathAtomClass.Ordinary else current.atomClass
+        val left = previous
         val glue = when {
-            item.node is MathExplicitSpace || previous < 0 -> MathGlueAdjustment.Zero
+            node is MathExplicitSpace || left == null -> MathGlueAdjustment.Zero
             // A fullwidth separator already ends with its blank half.
-            (pending[previous].node as? MathText)?.isCjkClauseSeparator == true -> MathGlueAdjustment.Zero
+            (left.node as? MathText)?.isCjkClauseSeparator == true -> MathGlueAdjustment.Zero
             // Pair glue uses the size context of its right atom.
-            else -> withUserSizeScale(item.sizeScale) {
-                atomGlue(classes[previous], rightClass, current.style, item.node.range)
+            else -> withUserSizeScale(pending.scopeAt(index).sizeScale) {
+                atomGlue(left.atomClass, rightClass, current.style, node.range)
             }
         }
-        if (item.node !is MathExplicitSpace) previous = index
-        HorizontalItem(item.node, current, glue, rightClass)
+        val item = HorizontalItem(node, current, glue, rightClass)
+        if (node !is MathExplicitSpace) previous = item
+        items.add(item)
     }
+    return items
 }
 
 /** Explanations follow all spacing decisions, in source order. The next real noad only moves forward. */
@@ -183,121 +191,12 @@ private fun MathLayoutPass.recordItalicCorrections(items: List<HorizontalItem>) 
     }
 }
 
-/** Each alphabet scope inherits declarations and restores them on return, sharing only the output. */
-private fun MathLayoutPass.appendPendingChildren(
-    list: MathList,
-    initialStyle: MathStyle,
-    alphabetOverride: MathAlphabetOverride?,
-    paintColor: MathPaintColor?,
-    sizeScale: Float?,
-    pending: MutableList<PendingHorizontalItem>,
-) {
-    var currentStyle = initialStyle
-    var currentAlphabetOverride = alphabetOverride
-    var currentPaintColor = paintColor
-    var currentSizeScale = sizeScale
-    for (child in list.children) {
-        when (child) {
-            is MathStyleDeclaration -> {
-                val nextStyle = styleForLevel(child.requestedLevel)
-                decision(
-                    "TeXMathStyleDeclaration",
-                    child.range,
-                    "from" to currentStyle,
-                    "to" to nextStyle,
-                    "listRange" to "${list.range.start}..${list.range.endExclusive}",
-                )
-                currentStyle = nextStyle
-            }
-            is MathAlphabetDeclaration -> {
-                currentAlphabetOverride = MathAlphabetOverride(child.family, child.alphabet)
-                decision(
-                    "TeXMathAlphabetDeclaration",
-                    child.range,
-                    "family" to child.family,
-                    "alphabet" to child.alphabet,
-                    "listRange" to "${list.range.start}..${list.range.endExclusive}",
-                    "policy" to "LegacyTeXListDeclaration",
-                )
-            }
-            is MathVersionDeclaration -> {
-                currentAlphabetOverride = (currentAlphabetOverride ?: MathAlphabetOverride()).copy(
-                    version = child.version,
-                )
-                decision(
-                    "TeXMathVersionDeclaration",
-                    child.range,
-                    "version" to child.version,
-                    "listRange" to "${list.range.start}..${list.range.endExclusive}",
-                    "scopePolicy" to "TeXDeclarationUntilCurrentMathListGroupEnd",
-                    "versionPolicy" to "UnicodeMathBoldVersionCompatibilityForLegacyBf",
-                )
-            }
-            is MathSizeDeclaration -> {
-                val resolvedFontSizePx = baseFontSizePx * child.scale
-                currentSizeScale = if (
-                    validatedResolvedDimension(
-                        sourceText = "\\${child.sourceName} font size",
-                        resolvedPx = resolvedFontSizePx,
-                        range = child.range,
-                    ) != null
-                ) {
-                    child.scale
-                } else {
-                    1f
-                }
-                decision(
-                    "LatexSizeDeclaration",
-                    child.range,
-                    "sourceName" to child.sourceName,
-                    "scale" to child.scale,
-                    "resolvedFontSizePx" to resolvedFontSizePx,
-                    "acceptedScale" to currentSizeScale,
-                    "listRange" to "${list.range.start}..${list.range.endExclusive}",
-                    "scopePolicy" to "TeXDeclarationUntilCurrentMathListGroupEnd",
-                    "scalePolicy" to "AbsoluteLatexTenPointClassRatios",
-                )
-            }
-            is MathColorDeclaration -> {
-                currentPaintColor = child.color
-                decision(
-                    "XColorMathDeclaration",
-                    child.range,
-                    "sourceName" to child.sourceName,
-                    "commandRange" to child.commandRange,
-                    "nameRange" to child.nameRange,
-                    "resolvedArgb" to child.color.argb.toUInt().toString(16).padStart(8, '0'),
-                    "listRange" to "${list.range.start}..${list.range.endExclusive}",
-                    "scopePolicy" to "TeXDeclarationUntilCurrentMathListGroupEnd",
-                    "resolutionPolicy" to "XColorBaseNamesHtmlHexTripletsAndCssSvgKeywords",
-                )
-            }
-            is MathAlphabetScope -> {
-                val override = alphabetOverrideFor(child)
-                val body = child.body
-                val nested = when (body) {
-                    is MathGroup -> body.body
-                    is MathList -> body
-                    else -> null
-                }
-                if (nested != null) {
-                    appendPendingChildren(nested, currentStyle, override, currentPaintColor, currentSizeScale, pending)
-                } else {
-                    pending += PendingHorizontalItem(body, currentStyle, override, currentPaintColor, currentSizeScale)
-                }
-            }
-            else -> pending += PendingHorizontalItem(
-                child, currentStyle, currentAlphabetOverride, currentPaintColor, currentSizeScale,
-            )
-        }
-    }
-}
-
-private fun MathLayoutPass.recordOrdSequences(pending: List<PendingHorizontalItem>) {
+private fun MathLayoutPass.recordOrdSequences(pending: ScopedMathList) {
+    val nodes = pending.nodes
     var index = 0
-    while (index < pending.lastIndex) {
-        val first = pending[index]
-        val firstSymbol = first.node as? MathSymbol
+    while (index < nodes.lastIndex) {
+        val first = pending.scopeAt(index)
+        val firstSymbol = nodes[index] as? MathSymbol
         if (firstSymbol?.atomClass != MathAtomClass.Ordinary) {
             index += 1
             continue
@@ -305,9 +204,9 @@ private fun MathLayoutPass.recordOrdSequences(pending: List<PendingHorizontalIte
         val family = firstSymbol.effectiveFamily(first.alphabetOverride)
         val alphabet = firstSymbol.effectiveAlphabet(first.alphabetOverride)
         var endExclusive = index + 1
-        while (endExclusive < pending.size) {
-            val candidate = pending[endExclusive]
-            val symbol = candidate.node as? MathSymbol ?: break
+        while (endExclusive < nodes.size) {
+            val symbol = nodes[endExclusive] as? MathSymbol ?: break
+            val candidate = pending.scopeAt(endExclusive)
             if (
                 symbol.atomClass != MathAtomClass.Ordinary ||
                 candidate.style != first.style ||
@@ -322,7 +221,7 @@ private fun MathLayoutPass.recordOrdSequences(pending: List<PendingHorizontalIte
         if (endExclusive - index >= 2) {
             decisionLog.record(
                 "XeTeXNativeMathOrdNoadSequence",
-                pending[index].node.range.cover(pending[endExclusive - 1].node.range),
+                nodes[index].range.cover(nodes[endExclusive - 1].range),
                 capacity = 6,
             ) {
                 putDetail("noadCount", endExclusive - index)
@@ -336,15 +235,6 @@ private fun MathLayoutPass.recordOrdSequences(pending: List<PendingHorizontalIte
         index = endExclusive
     }
 }
-
-private fun MathLayoutPass.layoutPendingItems(pending: List<PendingHorizontalItem>): List<LaidNode> =
-    pending.map { item ->
-        withUserSizeScale(item.sizeScale) {
-            val result = layoutNode(item.node, item.style, item.alphabetOverride)
-            val color = item.paintColor
-            if (color == null) result else result.copy(box = result.box.withInheritedPaintColor(color))
-        }
-    }
 
 // Equal styles can have different em sizes under a LaTeX size declaration. Keep the
 // actual mu with the full style, including crampedness recorded in the explanation.
