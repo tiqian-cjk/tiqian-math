@@ -6,7 +6,6 @@ import org.tiqian.math.font.MathTextRunProviderResult
 import org.tiqian.math.font.MathTextRunRequest
 import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.utf16ClusterEnds
-import org.tiqian.math.layout.MathLayoutPass.LaidNode
 import kotlin.math.max
 
 internal fun MathLayoutPass.layoutText(node: MathText, style: MathStyle): LaidNode {

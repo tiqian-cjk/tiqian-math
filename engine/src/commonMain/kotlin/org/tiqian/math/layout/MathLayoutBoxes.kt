@@ -4,10 +4,6 @@ import org.tiqian.math.core.*
 import org.tiqian.math.font.openTypeScriptLevel
 import kotlin.math.floor
 import kotlin.math.max
-import org.tiqian.math.layout.MathLayoutPass.AccentAttachmentEvidence
-import org.tiqian.math.layout.MathLayoutPass.CancelStrokeGeometry
-import org.tiqian.math.layout.MathLayoutPass.LaidNode
-import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
 
 private const val NOT_ACCENT_SCALAR = 0x0338
 
@@ -19,18 +15,16 @@ internal fun MathLayoutPass.layoutExplicitSpace(node: MathExplicitSpace, style: 
         range = node.range,
     ) ?: 0f
     val width = advance.coerceAtLeast(0f)
-    decision(
-        "TeXExplicitMathSpace",
-        node.range,
-        "command" to node.command,
-        "mu" to node.mu,
-        "style" to style,
-        "fontSizePx" to fontSize(style),
-        "advancePx" to unvalidatedAdvance,
-        "acceptedAdvancePx" to advance,
-        "boxWidthPx" to width,
-        "policy" to if (advance < 0f) "TeXFixedSignedMuKern" else "NamedTeXMuSkip",
-    )
+    decisionLog.record("TeXExplicitMathSpace", node.range, capacity = 8) {
+        putDetail("command", node.command)
+        putDetail("mu", node.mu)
+        putDetail("style", style)
+        putDetail("fontSizePx", fontSize(style))
+        putDetail("advancePx", unvalidatedAdvance)
+        putDetail("acceptedAdvancePx", advance)
+        putDetail("boxWidthPx", width)
+        putDetail("policy", if (advance < 0f) "TeXFixedSignedMuKern" else "NamedTeXMuSkip")
+    }
     return LaidNode(
         node = node,
         box = MathBox(
@@ -406,6 +400,18 @@ internal fun MathLayoutPass.layoutCancel(
     )
 }
 
+private class CancelStrokeGeometry(
+    val startX: Float,
+    val startY: Float,
+    val endX: Float,
+    val endY: Float,
+    val slopeX: Int,
+    val slopeY: Int,
+    val shapeClass: String,
+    val classificationWidth: Float,
+    val classificationHeight: Float,
+)
+
 private fun cancelStrokeGeometry(
     width: Float,
     ascent: Float,
@@ -472,15 +478,15 @@ private fun MathLayoutPass.completeGroupLayout(
     style: MathStyle,
     horizontal: HorizontalLayout,
 ): LaidNode {
-    decision(
-        "TeXOrdSubMlist",
-        node.range,
-        "outerClass" to MathAtomClass.Ordinary,
-        "innerClasses" to horizontal.items.joinToString(",") { it.atomClass.name },
-        "innerStyles" to horizontal.items.joinToString(",") { it.laid.style.toString() },
-        "innerBreaksExported" to false,
-        "scriptBaseKind" to ScriptBaseKind.CompoundBox,
-    )
+    decisionLog.record("TeXOrdSubMlist", node.range, capacity = 5) {
+        val items = horizontal.items
+        val single = items.singleOrNull()
+        putDetail("outerClass", MathAtomClass.Ordinary)
+        putDetail("innerClasses", single?.atomClass?.name ?: items.joinToString(",") { it.atomClass.name })
+        putDetail("innerStyles", single?.laid?.style?.toString() ?: items.joinToString(",") { it.laid.style.toString() })
+        putDetail("innerBreaksExported", false)
+        putDetail("scriptBaseKind", ScriptBaseKind.CompoundBox)
+    }
     return horizontal.laid.copy(
         node = node,
         box = horizontal.laid.box.copy(range = node.range),

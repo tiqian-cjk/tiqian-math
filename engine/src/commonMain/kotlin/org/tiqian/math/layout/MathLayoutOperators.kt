@@ -7,8 +7,6 @@ import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.opentype.MathConstructionKind
 import org.tiqian.math.font.opentype.MathVerticalAssemblyPolicy
 import org.tiqian.math.font.opentype.MathVerticalConstruction
-import org.tiqian.math.layout.MathLayoutPass.LaidNode
-import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
 import kotlin.math.max
 
 internal fun MathLayoutPass.layoutOperatorName(

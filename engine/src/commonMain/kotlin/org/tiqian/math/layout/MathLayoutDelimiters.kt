@@ -4,9 +4,27 @@ import org.tiqian.math.core.*
 import org.tiqian.math.font.MathConstructionOutlineCapability
 import org.tiqian.math.font.opentype.MathConstructionKind
 import org.tiqian.math.font.opentype.MathVerticalAssemblyPolicy
-import org.tiqian.math.layout.MathLayoutPass.DelimiterTargetEvidence
-import org.tiqian.math.layout.MathLayoutPass.LaidNode
-import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
+
+internal data class DelimiterTargetEvidence(
+    val innerCleanAscentPx: Float,
+    val innerCleanDescentPx: Float,
+    val axisHeightPx: Float,
+    val maxAxisDistancePx: Float,
+    val factor: Int,
+    val shortfallPx: Float,
+    val factorTargetPx: Float,
+    val shortfallTargetPx: Float,
+    val targetPx: Float,
+    val targetPolicy: String = "XeTeXMakeLeftRightAxisFactorShortfall",
+    val fixedSize: MathFixedDelimiterSize? = null,
+    val amsmathFactor: Float? = null,
+    val mathStrutAscentPx: Float? = null,
+    val mathStrutDescentPx: Float? = null,
+    val bigSizePx: Float? = null,
+    val requestedExtentPx: Float? = null,
+    val vcenterAscentPx: Float? = null,
+    val vcenterDescentPx: Float? = null,
+)
 
 internal fun MathLayoutPass.layoutDelimited(
     node: MathDelimited,

@@ -3,13 +3,18 @@ package org.tiqian.math.layout
 import org.tiqian.math.core.*
 import org.tiqian.math.font.MathConstructionOutlineCapability
 import org.tiqian.math.font.MeasuredMathGlyph
-import org.tiqian.math.layout.MathLayoutPass.AmsmathArrowFaceEvidence
-import org.tiqian.math.layout.MathLayoutPass.LaidNode
-import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
-import org.tiqian.math.layout.MathLayoutPass.OperatorLimitsSemantics
-import org.tiqian.math.layout.MathLayoutPass.StackedLimitsPlacement
+import org.tiqian.math.font.MeasuredOutlineConstructionRun
 import kotlin.math.floor
 import kotlin.math.max
+
+private class OperatorLimitsSemantics(
+    val identity: String,
+    val declaredPolicy: MathLimitsPolicy,
+    val explicit: Boolean,
+    val modifierRange: SourceRange?,
+    val sideScriptHorizontalPolicy: SideScriptHorizontalPolicy,
+    val sideScriptGeometry: String,
+)
 
 internal fun MathLayoutPass.layoutOperatorScripts(
     node: MathScripts,
@@ -169,7 +174,7 @@ private fun MathLayoutPass.layoutStackedOperatorLimits(
     style: MathStyle,
     alphabetOverride: MathAlphabetOverride?,
 ): LaidNode {
-    val base = rawBase.copy(box = rawBase.box.completedTeXBox())
+    val base = rawBase.withBox(rawBase.box.completedTeXBox())
     val upper = node.superscript
         ?.let { layoutNode(it, style.superscript(), alphabetOverride) }
         ?.completedTeXMathField()
@@ -215,7 +220,7 @@ internal fun MathLayoutPass.layoutOverUnder(
     alphabetOverride: MathAlphabetOverride?,
 ): LaidNode {
     val base = layoutNode(node.base, style, alphabetOverride)
-        .let { it.copy(box = it.box.completedTeXBox()) }
+        .let { it.withBox(it.box.completedTeXBox()) }
     val annotationStyle = when (node.kind) {
         MathOverUnderKind.Underset -> style.subscript()
         MathOverUnderKind.Overset, MathOverUnderKind.StackRel -> style.superscript()
@@ -260,6 +265,12 @@ internal fun MathLayoutPass.layoutOverUnder(
         scriptBaseKind = ScriptBaseKind.CompoundBox,
     )
 }
+
+private class AmsmathArrowFaceEvidence(
+    val faceId: MathFaceId,
+    val head: MeasuredOutlineConstructionRun,
+    val relbar: MeasuredOutlineConstructionRun,
+)
 
 internal fun MathLayoutPass.layoutExtensibleArrow(
     node: MathExtensibleArrow,
@@ -534,6 +545,35 @@ private fun MathLayoutPass.layoutArrow(
         style = style,
         scriptBaseKind = ScriptBaseKind.CompoundBox,
     )
+}
+
+private class StackedLimitsPlacement(
+    val box: MathBox,
+    val base: LaidNode,
+    val upper: LaidNode?,
+    val lower: LaidNode?,
+    val upperGapMin: Float,
+    val upperBaselineRiseMin: Float,
+    val lowerGapMin: Float,
+    val lowerBaselineDropMin: Float,
+    val upperOuterPadding: Float,
+    val lowerOuterPadding: Float,
+    val upperShift: Float?,
+    val lowerShift: Float?,
+    val halfItalicCorrection: Float,
+    val logicalWidth: Float,
+    val baseX: Float,
+    val upperX: Float?,
+    val lowerX: Float?,
+) {
+    val actualUpperGap: Float?
+        get() = upper?.let { upperShift!! - base.box.ascent - it.box.descent }
+    val actualUpperRise: Float?
+        get() = upperShift?.minus(base.box.ascent)
+    val actualLowerGap: Float?
+        get() = lower?.let { lowerShift!! - base.box.descent - it.box.ascent }
+    val actualLowerDrop: Float?
+        get() = lowerShift?.minus(base.box.descent)
 }
 
 private fun MathLayoutPass.placeStackedLimits(

@@ -2,14 +2,18 @@ package org.tiqian.math.layout
 
 import org.tiqian.math.core.*
 import org.tiqian.math.font.opentype.MathConstructionKind
+import org.tiqian.math.font.opentype.MathDeviceAdjustment
 import org.tiqian.math.font.opentype.MathGlyphComponent
 import org.tiqian.math.font.opentype.MathHorizontalConstructionRequest
 import org.tiqian.math.font.opentype.MathVerticalConstruction
 import org.tiqian.math.font.opentype.OpenTypeMathException
 import kotlin.math.max
-import org.tiqian.math.layout.MathLayoutPass.AccentAttachmentEvidence
-import org.tiqian.math.layout.MathLayoutPass.LaidNode
-import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
+
+internal data class AccentAttachmentEvidence(
+    val valuePx: Float,
+    val policy: String,
+    val ignoredDeviceAdjustment: MathDeviceAdjustment? = null,
+)
 
 internal fun MathLayoutPass.resolveTopAccentAttachment(
     faceId: MathFaceId,

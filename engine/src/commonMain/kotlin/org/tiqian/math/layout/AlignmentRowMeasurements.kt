@@ -2,7 +2,6 @@ package org.tiqian.math.layout
 
 import org.tiqian.math.core.MathStyle
 import org.tiqian.math.core.MathTable
-import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
 
 /** Only a row encountered during a probe may be measured again by the enclosing layout. */
 internal fun MathLayoutPass.measureAlignmentRow(

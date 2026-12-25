@@ -3,8 +3,6 @@ package org.tiqian.math.layout
 import org.tiqian.math.core.*
 import org.tiqian.math.font.MathSymbolGlyphRequest
 import org.tiqian.math.font.ResolvedMathSymbol
-import org.tiqian.math.layout.MathLayoutPass.LaidNode
-import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
 
 internal fun MathLayoutPass.layoutAlphabetScopeNode(node: MathAlphabetScope, style: MathStyle): LaidNode =
     layoutScopedBody(node, node.body, style, alphabetOverrideFor(node))

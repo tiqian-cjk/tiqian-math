@@ -5,7 +5,6 @@ import org.tiqian.math.font.MathFontFace
 import org.tiqian.math.font.MathTextRunProvider
 import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.MeasuredOutlineConstructionRun
-import org.tiqian.math.font.opentype.MathDeviceAdjustment
 import org.tiqian.math.font.opentype.OpenTypeMathConstants
 import org.tiqian.math.font.opentype.OpenTypeMathFont
 
@@ -317,14 +316,6 @@ internal class MathLayoutPass(
         is MathDisplayRows -> layoutDisplayRows(node, alphabetOverride)
         is MathTaggedEquation -> layoutTaggedEquation(node, alphabetOverride)
         is MathEquationTag -> layoutMisplacedEquationTag(node, style)
-        is MathExplicitRowBreak -> LaidNode(
-            node,
-            emptyBox(node.range),
-            MathAtomClass.Ordinary,
-            0f,
-            style,
-            ScriptBaseKind.CompoundBox,
-        )
         is MathScripts -> when (val base = node.base) {
             is MathOperator -> layoutOperatorScripts(node, base, style, alphabetOverride)
             is MathOperatorName -> layoutOperatorNameScripts(node, base, style, alphabetOverride)
@@ -344,49 +335,15 @@ internal class MathLayoutPass(
             style,
             ScriptBaseKind.CompoundBox,
         )
-        is MathStyleDeclaration -> LaidNode(
-            node,
-            emptyBox(node.range),
-            MathAtomClass.Ordinary,
-            0f,
-            style,
-            ScriptBaseKind.CompoundBox,
-        )
         is MathTexLogo -> layoutTexLogo(node, style, alphabetOverride)
-        is MathSizeDeclaration -> LaidNode(
-            node,
-            emptyBox(node.range),
-            MathAtomClass.Ordinary,
-            0f,
-            style,
-            ScriptBaseKind.CompoundBox,
-        )
-        is MathColorDeclaration -> LaidNode(
-            node,
-            emptyBox(node.range),
-            MathAtomClass.Ordinary,
-            0f,
-            style,
-            ScriptBaseKind.CompoundBox,
-        )
-        is MathAlphabetDeclaration -> LaidNode(
-            node,
-            emptyBox(node.range),
-            MathAtomClass.Ordinary,
-            0f,
-            style,
-            ScriptBaseKind.CompoundBox,
-        )
-        is MathVersionDeclaration -> LaidNode(
-            node,
-            emptyBox(node.range),
-            MathAtomClass.Ordinary,
-            0f,
-            style,
-            ScriptBaseKind.CompoundBox,
-        )
         is MathAlphabetScope -> layoutAlphabetScopeNode(node, style)
         is MathVersionScope -> layoutMathVersionScopeNode(node, style)
+        is MathExplicitRowBreak,
+        is MathStyleDeclaration,
+        is MathSizeDeclaration,
+        is MathColorDeclaration,
+        is MathAlphabetDeclaration,
+        is MathVersionDeclaration,
         is MathErrorNode -> LaidNode(
             node,
             emptyBox(node.range),
@@ -414,38 +371,18 @@ internal class MathLayoutPass(
         range = sourceRange,
     )
 
-
     /**
      * XeTeX native character noads use the glyph's exact bounding box in `make_scripts`.
      * Replace the replayed leaf box itself so the constraint calculation, painted baseline,
      * completed MathBox, and recursive clean-box metric all share one placement. Compound boxes
      * already carry their completed TeX metrics and must not be flattened back to glyph ink.
      */
-    internal fun LaidNode.withNativeOutlineBoxForSideScriptPlacement(): LaidNode {
-        if (scriptBaseKind != ScriptBaseKind.Character || box.glyphs.isEmpty()) {
-            return copy(box = box.completedTeXBox())
+    internal fun LaidNode.withNativeOutlineBoxForSideScriptPlacement(): LaidNode =
+        if (scriptBaseKind == ScriptBaseKind.Character && box.glyphs.isNotEmpty()) {
+            withBox(characterOutlineBox(box))
+        } else {
+            withBox(box.completedTeXBox())
         }
-        return copy(box = characterOutlineBox(box))
-    }
-
-    internal fun MathBox.completedTeXBox(): MathBox = copy(
-        ascent = texCleanBoxMetrics.ascent,
-        descent = texCleanBoxMetrics.descent,
-    )
-
-    /** XeTeX `clean_box` completes a math field with its terminal italic correction. */
-    internal fun LaidNode.completedTeXMathField(): LaidNode = copy(
-        box = box.copy(
-            width = box.width + italicCorrectionPx.coerceAtLeast(0f),
-            ascent = box.texCleanBoxMetrics.ascent,
-            descent = box.texCleanBoxMetrics.descent,
-        ),
-        italicCorrectionPx = 0f,
-    )
-
-    /** XeTeX `clean_box` retains a character field's terminal italic correction. */
-    internal fun LaidNode.completedTeXScriptFieldWidth(): Float =
-        box.width + italicCorrectionPx.coerceAtLeast(0f)
 
     internal fun fontSize(style: MathStyle): Float = userSizeScale * when (style.level) {
         MathStyleLevel.Display, MathStyleLevel.Text -> baseFontSizePx
@@ -466,106 +403,6 @@ internal class MathLayoutPass(
     internal fun decision(name: String, range: SourceRange, vararg details: Pair<String, Any?>) {
         decisionLog.record(name, range, details)
     }
-
-    internal data class LaidNode(
-        val node: MathNode,
-        val box: MathBox,
-        val atomClass: MathAtomClass,
-        val italicCorrectionPx: Float,
-        val style: MathStyle,
-        val scriptBaseKind: ScriptBaseKind,
-        val horizontalKernPx: Float = 0f,
-    )
-
-    internal data class StackedLimitsPlacement(
-        val box: MathBox,
-        val base: LaidNode,
-        val upper: LaidNode?,
-        val lower: LaidNode?,
-        val upperGapMin: Float,
-        val upperBaselineRiseMin: Float,
-        val lowerGapMin: Float,
-        val lowerBaselineDropMin: Float,
-        val upperOuterPadding: Float,
-        val lowerOuterPadding: Float,
-        val upperShift: Float?,
-        val lowerShift: Float?,
-        val halfItalicCorrection: Float,
-        val logicalWidth: Float,
-        val baseX: Float,
-        val upperX: Float?,
-        val lowerX: Float?,
-    ) {
-        val actualUpperGap: Float?
-            get() = upper?.let { upperShift!! - base.box.ascent - it.box.descent }
-        val actualUpperRise: Float?
-            get() = upperShift?.minus(base.box.ascent)
-        val actualLowerGap: Float?
-            get() = lower?.let { lowerShift!! - base.box.descent - it.box.ascent }
-        val actualLowerDrop: Float?
-            get() = lowerShift?.minus(base.box.descent)
-
-    }
-
-    internal data class AccentAttachmentEvidence(
-        val valuePx: Float,
-        val policy: String,
-        val ignoredDeviceAdjustment: MathDeviceAdjustment? = null,
-    )
-
-    internal data class AmsmathArrowFaceEvidence(
-        val faceId: MathFaceId,
-        val head: MeasuredOutlineConstructionRun,
-        val relbar: MeasuredOutlineConstructionRun,
-    )
-
-    internal data class DelimiterTargetEvidence(
-        val innerCleanAscentPx: Float,
-        val innerCleanDescentPx: Float,
-        val axisHeightPx: Float,
-        val maxAxisDistancePx: Float,
-        val factor: Int,
-        val shortfallPx: Float,
-        val factorTargetPx: Float,
-        val shortfallTargetPx: Float,
-        val targetPx: Float,
-        val targetPolicy: String = "XeTeXMakeLeftRightAxisFactorShortfall",
-        val fixedSize: MathFixedDelimiterSize? = null,
-        val amsmathFactor: Float? = null,
-        val mathStrutAscentPx: Float? = null,
-        val mathStrutDescentPx: Float? = null,
-        val bigSizePx: Float? = null,
-        val requestedExtentPx: Float? = null,
-        val vcenterAscentPx: Float? = null,
-        val vcenterDescentPx: Float? = null,
-    )
-
-    internal data class MathAlphabetOverride(
-        val family: MathFamily? = null,
-        val alphabet: MathAlphabet? = null,
-        val version: MathVersion? = null,
-    )
-
-    internal data class CancelStrokeGeometry(
-        val startX: Float,
-        val startY: Float,
-        val endX: Float,
-        val endY: Float,
-        val slopeX: Int,
-        val slopeY: Int,
-        val shapeClass: String,
-        val classificationWidth: Float,
-        val classificationHeight: Float,
-    )
-
-    internal data class OperatorLimitsSemantics(
-        val identity: String,
-        val declaredPolicy: MathLimitsPolicy,
-        val explicit: Boolean,
-        val modifierRange: SourceRange?,
-        val sideScriptHorizontalPolicy: SideScriptHorizontalPolicy,
-        val sideScriptGeometry: String,
-    )
 }
 
 private const val DEFAULT_NULL_DELIMITER_SPACE_EM = 0.12f

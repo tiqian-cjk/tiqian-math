@@ -1,8 +1,6 @@
 package org.tiqian.math.layout
 
 import org.tiqian.math.core.*
-import org.tiqian.math.layout.MathLayoutPass.LaidNode
-import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
 
 internal fun MathLayoutPass.layoutDisplayEnvironment(
     node: MathDisplayEnvironment,

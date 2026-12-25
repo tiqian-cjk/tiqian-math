@@ -2,8 +2,6 @@ package org.tiqian.math.layout
 
 import org.tiqian.math.core.*
 import org.tiqian.math.font.opentype.MathKernCorner
-import org.tiqian.math.layout.MathLayoutPass.LaidNode
-import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
 
 internal fun MathLayoutPass.layoutScripts(node: MathScripts, style: MathStyle, alphabetOverride: MathAlphabetOverride?): LaidNode =
     layoutScriptsWithBase(node, layoutNode(node.base, style, alphabetOverride), style, alphabetOverride)

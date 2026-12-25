@@ -1,7 +1,6 @@
 package org.tiqian.math.layout
 
 import org.tiqian.math.core.*
-import org.tiqian.math.layout.MathLayoutPass.LaidNode
 
 /**
  * The shared explainability surface of one responsive wrap: every wrap decision carries these

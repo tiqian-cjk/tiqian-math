@@ -3,8 +3,6 @@ package org.tiqian.math.layout
 import org.tiqian.math.core.*
 import org.tiqian.math.font.MathConstructionOutlineCapability
 import org.tiqian.math.font.opentype.MathVerticalAssemblyPolicy
-import org.tiqian.math.layout.MathLayoutPass.LaidNode
-import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
 import kotlin.math.max
 
 internal fun MathLayoutPass.layoutFraction(node: MathFraction, style: MathStyle, alphabetOverride: MathAlphabetOverride?): LaidNode {
@@ -80,11 +78,7 @@ private fun MathLayoutPass.applyContinuedFractionNumeratorStrut(
 /** Consumes the child's already completed TeX box; no flattened-ink reconstruction. */
 private fun MathLayoutPass.refineFractionChildBox(box: MathBox, node: MathFraction, role: String): MathBox {
     val clean = box.texCleanBoxMetrics
-    val refined = if (box.ascent.compareTo(clean.ascent) == 0 && box.descent.compareTo(clean.descent) == 0) {
-        box
-    } else {
-        box.copy(ascent = clean.ascent, descent = clean.descent)
-    }
+    val refined = box.completedTeXBox()
     decisionLog.record("TeXFractionChildBoxMetrics", node.range, capacity = 14) {
         putDetail("role", role)
         putDetail("policy", "CompletedChildTeXCleanBoxMetrics")

@@ -3,7 +3,6 @@ package org.tiqian.math.layout
 import org.tiqian.math.core.MathDiagnostic
 import org.tiqian.math.core.MathNode
 import org.tiqian.math.core.MathStyle
-import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
 
 /**
  * Each nested arrow lays out its labels in the current script style and also measures them
@@ -42,7 +41,7 @@ internal class ArrowLabelMeasurements {
             val diagnosticStart = pass.diagnostics.size
             val label = pass.layoutNode(node, MathStyle.Script, alphabet)
             Metrics(
-                width = with(pass) { label.completedTeXScriptFieldWidth() },
+                width = label.completedTeXScriptFieldWidth(),
                 glyphs = label.box.glyphs.joinToString(",") { "${it.glyphId}@${it.fontSizePx}:${it.advance}" },
                 scriptPlacements = scripts,
                 diagnostics = pass.diagnostics.subList(diagnosticStart, pass.diagnostics.size).toList(),

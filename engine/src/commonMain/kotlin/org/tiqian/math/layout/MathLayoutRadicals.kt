@@ -7,8 +7,6 @@ import org.tiqian.math.font.MeasuredMathRun
 import org.tiqian.math.font.opentype.MathConstructionKind
 import org.tiqian.math.font.opentype.MathVerticalAssemblyPolicy
 import org.tiqian.math.font.opentype.OpenTypeMathFont
-import org.tiqian.math.layout.MathLayoutPass.LaidNode
-import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
 import kotlin.math.max
 
 /** Uses the composable TeX box metric produced with the radicand; no content guessing. */
@@ -143,7 +141,7 @@ internal fun MathLayoutPass.layoutRadical(
     // union for its box and the font's own metrics for a single glyph or variant.
     val singleRun = when {
         measuredConstruction == null -> baseRun
-        construction?.kind == MathConstructionKind.Assembly -> null
+        construction.kind == MathConstructionKind.Assembly -> null
         else -> measuredConstruction.components.single().run
     }
     val radicalGlyphAscent = singleRun?.ascent ?: (-rawRadical.inkTop).coerceAtLeast(0f)

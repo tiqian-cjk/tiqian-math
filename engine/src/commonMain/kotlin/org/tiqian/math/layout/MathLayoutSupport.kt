@@ -13,15 +13,8 @@ internal fun unicodeLabel(scalar: Int): String = "U+${scalar.toString(16).upperc
 internal const val RADICAL_SIGN = "\u221A"
 internal const val AMSMATH_RELBAR = "\u2212"
 
-internal enum class ScriptBaseKind {
-    Character,
-    CompoundBox,
-    ExtendedShape,
-}
-
 internal fun MathBox.singleGlyphOrNull(): MathGlyphPlacement? =
     if (rules.isEmpty() && hostTextRuns.isEmpty() && glyphs.size == 1) glyphs.single() else null
-
 
 internal fun MathBox.texCleanSideScriptVerticalMetrics(): SideScriptBoxVerticalMetrics =
     SideScriptBoxVerticalMetrics(

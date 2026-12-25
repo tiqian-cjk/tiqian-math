@@ -1,9 +1,6 @@
 package org.tiqian.math.layout
 
 import org.tiqian.math.core.*
-import org.tiqian.math.layout.MathLayoutPass.DelimiterTargetEvidence
-import org.tiqian.math.layout.MathLayoutPass.LaidNode
-import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
 
 /** Ragged rows omit trailing cells. A preamble can declare columns absent from every row. */
 internal fun tableColumnWidths(rows: List<List<MathBox>>, columnCount: Int): List<Float> {
