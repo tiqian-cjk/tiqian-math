@@ -6,6 +6,46 @@ import org.tiqian.math.core.*
 
 class ResponsiveScanTest {
     @Test
+    fun restartedSegmentsMatchTheFirstCandidateIncludingEmptyInkAndTerminalGlue() {
+        val random = kotlin.random.Random(84749)
+        repeat(90) { trial ->
+            val source = List(70) { index ->
+                val empty = (trial + index) % 4 == 0
+                val width = when ((index + trial) % 6) {
+                    0 -> 0f
+                    1 -> 16_777_216f
+                    else -> random.nextFloat() * 10f
+                }
+                val item = fragment(index, width)
+                val minimumGlue = random.nextFloat() * 3f - 1f
+                val ink = if (empty) MathRect(-2f, 1f, -2f, 1f) else MathRect(-3f, -2f, width + 1f, 0f)
+                item.copy(
+                    atomClass = if (random.nextBoolean()) MathAtomClass.Binary else MathAtomClass.Ordinary,
+                    box = item.box.copy(inkBounds = ink),
+                    leadingKernPx = random.nextFloat() * 7f - 4f,
+                    trailingItalicCorrectionPx = random.nextFloat(),
+                    trailingGlue = MathGlueAdjustment.Zero.copy(
+                        minimumPx = minimumGlue,
+                        naturalPx = 4f,
+                        maximumPx = 6f,
+                        shrinkPx = 4f - minimumGlue,
+                        stretchPx = 2f,
+                    ),
+                )
+            }
+            val edges = responsiveBoundaries(source)
+            val widths = ResponsiveRangeWidths(source, edges, 50f)
+            for (start in 0 until edges.lastIndex) {
+                var first: Float? = null
+                widths.forEachFrom(start, 50f) { end, minimum, _ ->
+                    if (end == start + 1) first = minimum
+                }
+                assertEquals(first, widths.segmentMinimum(start), "trial=$trial start=$start")
+            }
+        }
+    }
+
+    @Test
     fun boundaryDiscoveryVisitsEachFragmentOnceIncludingTheFirst() {
         val source = List(160) { fragment(it, 5f) }
         val order = mutableListOf<Int>()

@@ -13,6 +13,28 @@ import kotlin.test.assertTrue
 
 class ResponsiveAbsorptionTest {
     @Test
+    fun signedRetractionCanLeaveEveryRightInkEdgeOutsideTheViewport() {
+        val items = List(900) { index ->
+            when {
+                index == 0 -> fragment(index, 5f)
+                index % 2 == 1 -> fragment(index, 31f)
+                else -> fragment(index, 0f).copy(leadingKernPx = -4f, atomClass = MathAtomClass.Ordinary)
+            }
+        }
+        val counted = CountingFragments(items)
+        val actual = select(counted, 28f)
+        assertEquals(listOf(0..0, 1..items.lastIndex), actual.map { it.range })
+        assertTrue(counted.reads < 12 * items.size, "unexpected fragment reads: ${counted.reads}")
+        assertMatchesSearch(items, 28f, "right ink after negative kern")
+        val overhangs = List(32) { index ->
+            if (index == 0) fragment(index, 5f)
+            else fragment(index, 27f, ink = MathRect(-5f, -8f, 27f, 2f))
+        }
+        assertEquals(null, ResponsiveRangeWidths(overhangs, responsiveBoundaries(overhangs), 28f).overflowRun())
+        assertMatchesSearch(overhangs, 28f, "left overhang hidden by prefix")
+    }
+
+    @Test
     fun signedKernsInsideAnOverwideSuffixDoNotForceAPairwiseSearch() {
         val items = List(1024) { index ->
             if (index == 0) fragment(0, 5f)

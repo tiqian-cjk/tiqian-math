@@ -41,41 +41,61 @@ internal class ResponsiveRangeWidths(
         var lastOverflow = 0
         var overflowCount = 0
         var runStart = 0
-        var afterLastFittingAdvance = 0
         var smallestAdvance = Float.POSITIVE_INFINITY
         var smallestRight = Float.POSITIVE_INFINITY
+        var index = boundaries.first().position
         for (start in segmentMinimums.indices) {
+            // Only the minimum pen restarts here. The natural anchor follows the whole
+            // formula in replay order, with no local natural widths or candidate ends.
             var segmentAdvance = 0f
+            var inkLeft = 0f
+            var inkRight = 0f
+            var hasInk = false
             var largestStep = 0f
-            // Measure a second pen starting at the viewport edge. For a long unbreakable
-            // segment made of small glyphs this is much tighter than its largest step.
-            // Apply the previous glue first to exclude the segment's terminal glue.
             var shiftedX = maxWidthPx
             var previousGlue = 0f
-            measureRow(start, lastEnd = start + 1, observeStep = { index, fragment, advance, pen ->
-                segmentAdvance = pen
-                anchor.append(index, fragment)
-                if (fragment.leadingKernPx < 0f || fragment.trailingGlue.minimumPx < 0f || advance < 0f) {
-                    forward = false
+            val end = boundaries[start + 1].position
+            while (index < end) {
+                val fragment = fragments[index]
+                anchor.append(index++, fragment)
+                val kern = fragment.leadingKernPx
+                val advance = fragment.box.width + fragment.trailingItalicCorrectionPx
+                // Defer glue until the next fragment so both pens exclude terminal glue.
+                segmentAdvance += previousGlue
+                segmentAdvance += kern
+                val ink = fragment.box.inkBounds
+                if (!hasInk) {
+                    inkLeft = ink.left + segmentAdvance
+                    inkRight = ink.right + segmentAdvance
+                    hasInk = ink.width != 0f || ink.height != 0f
+                } else {
+                    inkLeft = minOf(inkLeft, ink.left + segmentAdvance)
+                    inkRight = maxOf(inkRight, ink.right + segmentAdvance)
                 }
-                largestStep = maxOf(largestStep, advance)
+                segmentAdvance += advance
+                // A second pen starting at the viewport gives a tighter lower bound
+                // than the largest individual step for a long indivisible segment.
                 shiftedX += previousGlue
-                shiftedX += fragment.leadingKernPx
+                shiftedX += kern
                 shiftedX += advance
                 previousGlue = fragment.trailingGlue.minimumPx
-            }) { _, minimum, _ -> segmentMinimums[start] = minimum }
-            // Float addition is monotone even for a negative kern. If each segment leaves
-            // the next pen nonnegative when started at zero, it does so from any earlier
-            // line start. A segment's own logical advance then bounds its end from below.
-            if (segmentAdvance + previousGlue < 0f) nonnegativeStarts = false
-            if (widthPx(segmentAdvance) <= maxWidthPx + GEOMETRY_EPSILON_PX) afterLastFittingAdvance = start + 1
-            if (segmentMinimums[start] > maxWidthPx + GEOMETRY_EPSILON_PX) {
+                if (kern < 0f || previousGlue < 0f || advance < 0f) forward = false
+                largestStep = maxOf(largestStep, advance)
+            }
+            val right = maxOf(segmentAdvance, if (hasInk) inkRight else 0f)
+            val minimum = visualWidth(right, inkLeft, hasInk)
+            segmentMinimums[start] = minimum
+            // Adding the same steps to a nonnegative starting pen cannot reduce the
+            // right edge. A left overhang, however, can disappear into the prefix.
+            if (minimum > maxWidthPx + GEOMETRY_EPSILON_PX) {
+                if (lastOverflow != start) runStart = start
+                if (widthPx(right) <= maxWidthPx + GEOMETRY_EPSILON_PX) runStart = start + 1
                 overflowCount++
                 lastOverflow = start + 1
-                runStart = afterLastFittingAdvance
                 smallestAdvance = minOf(smallestAdvance, largestStep)
                 smallestRight = minOf(smallestRight, shiftedX)
             }
+            if (segmentAdvance + previousGlue < 0f) nonnegativeStarts = false
         }
         naturalAnchor = anchor.request()
         // The anchor pen uses the same grouping of Float additions as final replay.
@@ -149,7 +169,7 @@ internal class ResponsiveRangeWidths(
             if (index == first - 1) prefix = pen + fragment.trailingGlue.minimumPx
             advance = pen
             largestGlue = maxOf(largestGlue, fragment.trailingGlue.minimumPx)
-        }) { end, minimum, natural ->
+        }) { end, minimum, natural, _ ->
             if (end == lastOverflowEnd && natural.isFinite()) {
                 if (end < boundaries.lastIndex && natural < maxWidthPx) return null
                 return OverflowRun(
@@ -162,16 +182,13 @@ internal class ResponsiveRangeWidths(
     }
 
     /**
-     * Restart at the last overflowing segment. This gives a lower bound on the pen at
+     * Restart at the last overflowing segment. This gives a lower bound on the right edge at
      * every later legal end, since all possible starts there are nonnegative. If even one
      * extension could fit, the search must still consider crossing the end of the run.
      */
     private fun overflowPersists(): Boolean {
-        var pen = 0f
-        measureRow(lastOverflowEnd - 1, boundaries.lastIndex, observeStep = { _, _, _, x ->
-            pen = x
-        }) { _, _, _ ->
-            if (widthPx(pen) <= maxWidthPx + GEOMETRY_EPSILON_PX) return false
+        measureRow(lastOverflowEnd - 1, boundaries.lastIndex) { _, _, _, right ->
+            if (widthPx(right) <= maxWidthPx + GEOMETRY_EPSILON_PX) return false
         }
         return true
     }
@@ -194,8 +211,8 @@ internal class ResponsiveRangeWidths(
         visit: (end: Int, minimum: Float, natural: Float) -> Unit,
     ) = measureRow(
         start, boundaries.lastIndex, lastOverflowEnd, availableWidth + GEOMETRY_EPSILON_PX,
-        canSkipOverflow, visit = visit,
-    )
+        canSkipOverflow,
+    ) { end, minimum, natural, _ -> visit(end, minimum, natural) }
 
     private inline fun measureRow(
         startBoundary: Int,
@@ -204,7 +221,7 @@ internal class ResponsiveRangeWidths(
         fitLimit: Float = Float.POSITIVE_INFINITY,
         canSkipOverflow: (Float) -> Boolean = { false },
         observeStep: (Int, MathInlineFragment, Float, Float) -> Unit = { _, _, _, _ -> },
-        visit: (Int, Float, Float) -> Unit,
+        visit: (Int, Float, Float, Float) -> Unit,
     ) {
         var minX = 0f
         var naturalX = 0f
@@ -239,8 +256,10 @@ internal class ResponsiveRangeWidths(
             if (fragmentIndex + 1 == nextPosition) {
                 // The range ending here zeroes this fragment's trailing glue, so record before
                 // adding it; the walk then continues for the longer ranges.
-                val minimum = visualWidth(minX, minInkLeft, minInkRight, hasInk)
-                visit(nextBoundary, minimum, visualWidth(naturalX, naturalInkLeft, naturalInkRight, hasInk))
+                val right = maxOf(minX, if (hasInk) minInkRight else 0f)
+                val minimum = visualWidth(right, minInkLeft, hasInk)
+                val naturalRight = maxOf(naturalX, if (hasInk) naturalInkRight else 0f)
+                visit(nextBoundary, minimum, visualWidth(naturalRight, naturalInkLeft, hasInk), right)
                 if (nextBoundary == lastEnd) return
                 if (minimum > fitLimit) {
                     // A signed step can bring the logical width back inside the viewport.
@@ -273,11 +292,8 @@ internal class ResponsiveRangeWidths(
         error("responsive boundaries must cover non-empty fragment ranges")
     }
 
-    private fun visualWidth(x: Float, inkLeft: Float, inkRight: Float, hasInk: Boolean): Float {
-        val left = if (hasInk) inkLeft else 0f
-        val right = if (hasInk) inkRight else 0f
-        return widthPx(maxOf(x, right) - minOf(0f, left))
-    }
+    private fun visualWidth(right: Float, inkLeft: Float, hasInk: Boolean): Float =
+        widthPx(right - minOf(0f, if (hasInk) inkLeft else 0f))
 
     // Kotlin/JS arithmetic uses doubles. Match the single precision of the DP's FloatArrays
     // at fit, tie and pruning decisions, including the ink lower bound.
