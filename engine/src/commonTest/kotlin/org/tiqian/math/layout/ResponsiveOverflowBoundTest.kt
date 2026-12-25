@@ -108,7 +108,7 @@ class ResponsiveOverflowBoundTest {
         val items = List(8) { fragment(it, 5f) }
         val boundaries = responsiveBoundaries(items)
         val widths = ResponsiveRangeWidths(items, boundaries, maxWidthPx = 20f)
-        val search = ResponsiveLineSearch(items, boundaries, widths, maxWidthPx = 20f)
+        val search = ResponsiveLineSearch(widths)
         val unindented = search.selectAt(0f)
         val deep = search.selectAt(18f)
         assertTrue(deep.hasIndentInducedOverflow)

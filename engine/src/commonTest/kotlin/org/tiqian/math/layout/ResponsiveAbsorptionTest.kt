@@ -160,7 +160,7 @@ class ResponsiveAbsorptionTest {
     private fun assertMatchesSearch(items: List<MathInlineFragment>, viewport: Float, label: String) {
         val boundaries = responsiveBoundaries(items)
         val widths = ResponsiveRangeWidths(items, boundaries, viewport)
-        val reference = ResponsiveLineSearch(items, boundaries, widths, viewport).selectAt(0f).lines()
+        val reference = ResponsiveLineSearch(widths).selectAt(0f).lines()
         assertEquals(reference, select(items, viewport), label)
     }
 

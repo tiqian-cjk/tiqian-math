@@ -71,15 +71,7 @@ internal fun mathBreakpointCount(
     MathLineBreakPolicy.InlineTrailingOperators -> (0 until fragments.lastIndex).count {
         fragments[it].breakAfter != null
     }
-    MathLineBreakPolicy.ResponsiveDisplayLeadingOperators -> {
-        var count = 0
-        var previous: MathInlineFragment? = null
-        for (current in fragments) {
-            if (previous != null && responsiveBreakKind(previous, current) != null) count++
-            previous = current
-        }
-        count
-    }
+    MathLineBreakPolicy.ResponsiveDisplayLeadingOperators -> responsiveBreakCount(fragments)
 }
 
 /** At most one break per adjacent pair. Count exactly only when the limit could be exceeded. */
@@ -92,14 +84,21 @@ internal fun breakpointLimitDiagnostic(
     if (fragments.lastIndex <= limit) return null
     val count = mathBreakpointCount(fragments, policy)
     if (count <= limit) return null
-    return mathResourceLimitDiagnostic(
-        code = DiagnosticCode.BreakpointCountLimitExceeded,
-        resource = "breakpointCount",
-        actual = count,
-        limit = limit,
-        range = range ?: fragments.first().sourceRange.cover(fragments.last().sourceRange),
-    )
+    return exceededBreakpointLimit(fragments, count, limit, range)
 }
+
+internal fun exceededBreakpointLimit(
+    fragments: List<MathInlineFragment>,
+    count: Int,
+    limit: Int,
+    range: SourceRange? = null,
+): MathDiagnostic = mathResourceLimitDiagnostic(
+    code = DiagnosticCode.BreakpointCountLimitExceeded,
+    resource = "breakpointCount",
+    actual = count,
+    limit = limit,
+    range = range ?: fragments.first().sourceRange.cover(fragments.last().sourceRange),
+)
 
 private fun breakMathFragments(
     fragments: List<MathInlineFragment>,

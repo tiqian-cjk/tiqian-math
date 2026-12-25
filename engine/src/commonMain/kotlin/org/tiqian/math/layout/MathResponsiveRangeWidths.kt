@@ -18,8 +18,8 @@ internal fun responsiveRangeWidths(
  */
 internal class ResponsiveRangeWidths(
     private val fragments: List<MathInlineFragment>,
-    private val boundaries: List<ResponsiveBoundary>,
-    private val maxWidthPx: Float,
+    val boundaries: List<ResponsiveBoundary>,
+    val maxWidthPx: Float,
 ) {
     val naturalAnchor: ResponsiveAnchorRequest
     private val segmentMinimums = FloatArray(boundaries.lastIndex)

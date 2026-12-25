@@ -75,18 +75,16 @@ internal fun resolveResponsiveDisplayBreak(
         )
     }
 
-    breakpointLimitDiagnostic(
-        fragments, MathLineBreakPolicy.ResponsiveDisplayLeadingOperators, resourceLimits.maximumBreakpointCount,
-    )?.let { diagnostic ->
+    val limit = resourceLimits.maximumBreakpointCount
+    val boundaries = responsiveBoundaries(fragments, limit) { count ->
         return rejectedResponsiveResolution(
             fragments = fragments,
             lineMetrics = lineMetrics,
             maxWidthPx = maxWidthPx,
             defaultIndentPx = defaultContinuationIndentPx,
-            diagnostic = diagnostic,
+            diagnostic = exceededBreakpointLimit(fragments, count, limit),
         )
     }
-    val boundaries = responsiveBoundaries(fragments)
     val widths = responsiveRangeWidths(fragments, boundaries, maxWidthPx)
     val anchorRequest = widths?.naturalAnchor ?: ResponsiveAnchorRequest.None
     val alignment = anchorRequest.alignment
@@ -109,11 +107,7 @@ internal fun resolveResponsiveDisplayBreak(
     var paintedAnchorWithinBlock = continuationAnchorWithinBlock
     val fitter = LineFitter(fragments)
     val fitted = selected.mapLines { lineIndex, first, last, startingBoundary ->
-        val relativeHorizontalOffset = if (lineIndex == 0 || startingBoundary.startsClause()) {
-            0f
-        } else {
-            responsiveContinuationLineOffset(fragments[first], paintedAnchorWithinBlock)
-        }
+        val relativeHorizontalOffset = startingBoundary?.offsetAt(paintedAnchorWithinBlock) ?: 0f
         val availableWidth = (maxWidthPx - relativeHorizontalOffset).coerceAtLeast(0f)
         val lineGeometry = fitter.fit(
             first, last, availableWidth,

@@ -34,6 +34,68 @@ class ResponsiveScanTest {
     }
 
     @Test
+    fun rejectedInputsCountEveryLegalBreakInOnePassAndAdmissibleTablesRemainComplete() {
+        val source = List(50) { index ->
+            val value = fragment(index, 4f)
+            if (index % 2 == 0) value.copy(atomClass = MathAtomClass.Ordinary) else value
+        }
+        val items = object : AbstractList<MathInlineFragment>() {
+            var reads = 0
+            override val size get() = source.size
+            override fun get(index: Int): MathInlineFragment {
+                reads++
+                return source[index]
+            }
+        }
+        fun discover(limit: Int): Int {
+            val result = responsiveBoundaries(items, limit) { count -> return count }
+            assertEquals(responsiveBoundaries(source), result)
+            return -1
+        }
+        for (limit in listOf(0, 1, 24)) {
+            items.reads = 0
+            assertEquals(25, discover(limit))
+            assertEquals(source.size, items.reads)
+        }
+        for (limit in listOf(25, 26)) assertEquals(-1, discover(limit))
+        items.reads = 0
+        assertEquals(-1, discover(source.lastIndex))
+        assertEquals(source.size, items.reads)
+    }
+
+    @Test
+    fun measuredBearingsAndPenaltiesAreReusedAtEveryIndent() {
+        fun operator(index: Int, left: Float) = fragment(index, 8f).let {
+            it.copy(
+                atomClass = MathAtomClass.Binary,
+                leadingKernPx = -1.5f,
+                box = it.box.copy(inkBounds = MathRect(left, -2f, 8f, 1f)),
+            )
+        }
+        fun comma(index: Int) = fragment(index, 3f).copy(
+            atomClass = MathAtomClass.Punctuation,
+            breakAfter = MathBreakOpportunity(
+                index, index + 1, MathBreakKind.PunctuationTrailing,
+                MathGlueAdjustment.Zero, MathAdjustmentPriority.Punctuation,
+            ),
+        )
+        val items = listOf(
+            fragment(0, 4f).copy(atomClass = MathAtomClass.Opening),
+            operator(1, 4f),
+            comma(2),
+            fragment(3, 2f).copy(atomClass = MathAtomClass.Closing),
+            operator(4, -3f),
+            comma(5),
+            fragment(6, 3f).copy(atomClass = MathAtomClass.Ordinary),
+        )
+        val edges = responsiveBoundaries(items)
+        assertEquals(listOf(0, 1, 3, 4, 6, 7), edges.map { it.position })
+        assertEquals(listOf(0f, 10040f, 10200f, 40f, 20f, 0f), edges.map { it.penalty })
+        assertEquals(listOf(0f, 0f, 1f, 1f, 0f, 0f), edges.map { it.offsetAt(1f) })
+        assertEquals(listOf(0f, 4.5f, 7f, 7f, 0f, 0f), edges.map { it.offsetAt(7f) })
+    }
+
+    @Test
     fun firstRelationAtZeroCannotDisplaceABinaryAnchorAndLaterInkCanMoveTheLeftEdge() {
         val items = listOf(
             fragment(0, 5f),
@@ -60,7 +122,7 @@ class ResponsiveScanTest {
             val items = sizes.mapIndexed { index, width -> fragment(index, width.toFloat()) }
             val boundaries = responsiveBoundaries(items)
             val widths = ResponsiveRangeWidths(items, boundaries, 10f)
-            val search = ResponsiveLineSearch(items, boundaries, widths, 10f)
+            val search = ResponsiveLineSearch(widths)
             for (anchor in listOf(0f, 9f, 3f, 1f, 0f)) {
                 val result = search.selectAt(anchor)
                 val advances = result.lines().drop(1).map { line -> line.range.sumOf { sizes[it] } }
