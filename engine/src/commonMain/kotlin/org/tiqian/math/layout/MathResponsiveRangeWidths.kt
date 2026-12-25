@@ -265,10 +265,11 @@ internal class ResponsiveRangeWidths(
     inline fun forEachFrom(
         start: Int,
         availableWidth: Float,
+        lastEnd: Int = boundaries.lastIndex,
         canSkipOverflow: (lowerBound: Float) -> Boolean = { false },
         visit: (end: Int, minimum: Float, natural: Float) -> Unit,
     ) = measureRow(
-        start, boundaries.lastIndex, lastOverflowEnd, availableWidth + GEOMETRY_EPSILON_PX,
+        start, lastEnd, lastOverflowEnd, availableWidth + GEOMETRY_EPSILON_PX,
         canSkipOverflow,
     ) { end, minimum, natural, _ -> visit(end, minimum, natural) }
 

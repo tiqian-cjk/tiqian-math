@@ -10,6 +10,10 @@ internal class ResponsiveOverflowRun(
     val penBound: Float,
 )
 
+/** A verified overflow absorbs the prefix on the first line with zero raggedness. */
+internal fun ResponsiveOverflowRun.firstLineCost(viewport: Float, penalty: Float, continuationCost: Float): Float =
+    responsiveOverflowCost(width, viewport) + penalty + continuationCost
+
 /**
  * Subtract pen positions from the same unbroken walk, including the glue after the
  * left overflow and excluding the first step of the next one. A signed kern can make
@@ -45,7 +49,7 @@ internal fun ResponsiveOverflowRun.cheaperThanSplitting(
     // Any path must break at 'end': extensions past the final overflow still overflow
     // and cannot end at a fitting segment. Thus the same continuation cost is paid
     // exactly once on both sides. Keep it in 'whole' to bound rounding of suffix costs.
-    val whole = responsiveOverflowCost(width, viewport) + breakPenalty + continuationCost
+    val whole = firstLineCost(viewport, breakPenalty, continuationCost)
     if (!whole.isFinite() || !advance.isFinite() || !penBound.isFinite()) return false
     val weight = RESPONSIVE_OVERFLOW_EXCESS_WEIGHT.toDouble()
     val price = weight / viewport

@@ -13,6 +13,39 @@ import kotlin.test.assertTrue
 
 class ResponsiveAbsorptionTest {
     @Test
+    fun theFirstLineDoesNotScanAnAlreadyPricedOverflowRunAgain() {
+        for (closing in listOf(false, true)) {
+            val items = List(470) { i ->
+                fragment(i, if (i == 0 || (closing && i == 469)) 5f else 17f)
+            }
+            val counted = CountingFragments(items)
+            val widths = ResponsiveRangeWidths(counted, responsiveBoundaries(items), 10f)
+            val run = checkNotNull(widths.overflowRun())
+            assertEquals(1, run.start)
+            assertTrue(run.cheaperThanSplitting(10f))
+            val merged = ResponsiveLineSearch(widths, run)
+            val full = ResponsiveLineSearch(widths)
+            for (indent in listOf(0f, 14f, 4f)) {
+                val reference = full.selectAt(indent)
+                counted.reads = 0
+                val chosen = merged.selectAt(indent)
+                assertEquals(reference.lines(), chosen.lines())
+                assertEquals(reference.hasIndentInducedOverflow, chosen.hasIndentInducedOverflow)
+                assertEquals(reference.hasInherentOperatorOverflow, chosen.hasInherentOperatorOverflow)
+                assertTrue(counted.reads <= items.size, "second pass over the first line: ${counted.reads}")
+            }
+        }
+    }
+
+    @Test
+    fun anEarlierFreeBreakWinsAnExactTieWithTheWholeRun() {
+        val first = fragment(0, 0f, ink = MathRect(0f, -8f, 10f, 2f))
+        val items = listOf(first, fragment(1, 30f), fragment(2, 30f))
+        assertMatchesSearch(items, 10f, "zero advance and full ink")
+        assertEquals(listOf(0..0, 1..2), select(items, 10f).map { it.range })
+    }
+
+    @Test
     fun aCancelledAdvanceDoesNotDisqualifyAnIndependentLaterRun() {
         val empty = MathRect(0f, 0f, 0f, 0f)
         val items = listOf(
@@ -28,7 +61,7 @@ class ResponsiveAbsorptionTest {
     }
 
     @Test
-    fun signedGapsCanBeSkippedOnlyWhenEachOverflowLeavesPermanentInk() {
+    fun signedGapsRequireEachOverflowToPersistUntilTheNextOne() {
         val items = List(631) { index ->
             val wide = index % 3 == 0
             fragment(index, if (wide) 14f else 4f).copy(leadingKernPx = -1f)
@@ -112,7 +145,7 @@ class ResponsiveAbsorptionTest {
             val widths = ResponsiveRangeWidths(items, boundaries, viewport)
             val run = checkNotNull(widths.overflowRun())
             val full = ResponsiveLineSearch(widths)
-            val bounded = ResponsiveLineSearch(widths, interiorRun = run)
+            val bounded = ResponsiveLineSearch(widths, run = run)
             for (indent in listOf(viewport, viewport / 2f, 0f)) {
                 assertEquals(full.selectAt(indent).lines(), bounded.selectAt(indent).lines(), "trial=$trial")
             }

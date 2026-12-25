@@ -3,11 +3,11 @@ package org.tiqian.math.layout
 /** One search per display block. The scratch arrays never escape the current layout call. */
 internal class ResponsiveLineSearch(
     private val rangeWidths: ResponsiveRangeWidths,
-    private val lastStart: Int = rangeWidths.boundaries.lastIndex - 1,
-    private val interiorRun: ResponsiveOverflowRun? = null,
+    private val run: ResponsiveOverflowRun? = null,
 ) {
     private val boundaries = rangeWidths.boundaries
     private val maxWidthPx = rangeWidths.maxWidthPx
+    private val lastStart = if (run != null && run.end == boundaries.lastIndex) run.start else boundaries.lastIndex - 1
     private val costs = FloatArray(boundaries.size)
     // A selected continuation needs only its overflow reason, not a retained width.
     private val overflow = ByteArray(lastStart + 1)
@@ -15,18 +15,21 @@ internal class ResponsiveLineSearch(
     fun selectAt(anchorPx: Float): ResponsiveLineSelection {
         val nextBoundary = IntArray(lastStart + 1)
         val last = boundaries.lastIndex
-        val run = interiorRun
-        if (run == null) {
-            if (lastStart + 1 < last) costs.fill(Float.POSITIVE_INFINITY, lastStart + 1, last)
+        val overflowRun = run
+        if (overflowRun == null) {
             fillCosts(0, lastStart, anchorPx, nextBoundary)
         } else {
-            // No later segment can absorb the overflow. Price the continuation at this
-            // indent before deciding whether a split inside the run could ever win.
-            fillCosts(run.end, lastStart, anchorPx, nextBoundary)
-            val penalty = boundaries[run.end].penalty
-            val skip = run.cheaperThanSplitting(maxWidthPx, penalty, costs[run.end])
-            if (skip) costs.fill(Float.POSITIVE_INFINITY, run.start + 1, run.end)
-            fillCosts(0, if (skip) run.start else run.end - 1, anchorPx, nextBoundary)
+            val end = overflowRun.end
+            if (end < last) fillCosts(end, lastStart, anchorPx, nextBoundary)
+            val penalty = boundaries[end].penalty
+            // Terminal runs were checked before allocating this search. An interior
+            // run can only be checked after pricing its continuation at this indent.
+            if (end == last || overflowRun.cheaperThanSplitting(maxWidthPx, penalty, costs[end])) {
+                val whole = overflowRun.firstLineCost(maxWidthPx, penalty, costs[end])
+                fillMergedPrefix(overflowRun, whole, anchorPx, nextBoundary)
+            } else {
+                fillCosts(0, end - 1, anchorPx, nextBoundary)
+            }
         }
 
         // Check only continuations on the winning path. Rejected indent tiers never
@@ -48,7 +51,33 @@ internal class ResponsiveLineSearch(
         )
     }
 
-    private fun fillCosts(first: Int, lastStart: Int, anchorPx: Float, nextBoundary: IntArray) {
+    /**
+     * No winning path can break inside this run or pass its last overflow. The first
+     * line can end before it or absorb it for the price already measured by the bound.
+     * Price earlier breaks first so an exact tie still picks the earliest end.
+     */
+    private fun fillMergedPrefix(
+        run: ResponsiveOverflowRun,
+        whole: Float,
+        anchorPx: Float,
+        nextBoundary: IntArray,
+    ) {
+        if (run.start > 0) {
+            costs.fill(Float.POSITIVE_INFINITY, run.start + 1, run.end)
+            fillCosts(1, run.start, anchorPx, nextBoundary, lastEnd = run.end)
+            fillCosts(0, 0, anchorPx, nextBoundary, lastEnd = run.start)
+            if (costs[0] <= whole) return
+        }
+        nextBoundary[0] = run.end
+    }
+
+    private fun fillCosts(
+        first: Int,
+        lastStart: Int,
+        anchorPx: Float,
+        nextBoundary: IntArray,
+        lastEnd: Int = boundaries.lastIndex,
+    ) {
         val last = boundaries.lastIndex
         for (from in lastStart downTo first) {
             var bestCost = Float.POSITIVE_INFINITY
@@ -60,6 +89,7 @@ internal class ResponsiveLineSearch(
             rangeWidths.forEachFrom(
                 from,
                 availableWidth,
+                lastEnd = lastEnd,
                 // Once even the cheapest possible overflow cannot improve this start, later
                 // absorption candidates lose too. Equal costs retain the earlier end.
                 canSkipOverflow = { lowerBound ->
