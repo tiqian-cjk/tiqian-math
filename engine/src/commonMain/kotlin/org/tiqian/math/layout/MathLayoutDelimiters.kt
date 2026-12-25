@@ -376,71 +376,40 @@ internal fun MathLayoutPass.layoutDelimiter(
             size = size,
             style = style,
             sourceRange = spec.range,
-            centerComponentsHorizontally = false,
+            role = VerticalConstructionRole.Delimiter,
         )
     }
     val placed = measuredConstruction?.placement
-    val baseBox = measuredRunBox(baseRun, spec.range, style, size)
-    val rawBox = if (placed == null) {
-        baseBox
-    } else {
-        geometryExtents(placed.width, placed.glyphs, emptyList(), spec.range)
-    }
+    val raw = placed?.run ?: baseRun.verticalGlyphs(spec.range, style, size)
     val achievedAdvance = construction?.let {
         constructionMathFont.scaleDesignUnits(it.advanceMeasurement, size)
-    } ?: rawBox.inkBounds.height
+    } ?: raw.boxHeight
     val axisY = -effectiveTarget.axisHeightPx
     val centeringAscent = if (construction?.kind == MathConstructionKind.Assembly) {
         achievedAdvance
     } else {
-        (-rawBox.inkBounds.top).coerceAtLeast(0f)
+        (-raw.boxTop).coerceAtLeast(0f)
     }
     val centeringDescent = if (construction?.kind == MathConstructionKind.Assembly) {
         0f
     } else {
-        rawBox.inkBounds.bottom.coerceAtLeast(0f)
+        raw.boxBottom.coerceAtLeast(0f)
     }
     val centerShift = (centeringAscent - centeringDescent) / 2f - effectiveTarget.axisHeightPx
-    val shiftedGlyphs = rawBox.glyphs.map { glyph ->
-        glyph.copy(
-            baselineY = glyph.baselineY + centerShift,
-            inkBounds = glyph.inkBounds.translated(0f, centerShift),
-        )
-    }
     val outlineMeasurements = measuredConstruction?.components ?: listOf(baseMeasurement)
     val outlineAvailable = outlineMeasurements.isNotEmpty() &&
         outlineMeasurements.all { it.outlineCapability == MathConstructionOutlineCapability.Replayable }
-    if (!outlineAvailable && shiftedGlyphs.isNotEmpty()) {
+    if (!outlineAvailable && raw.glyphs.isNotEmpty()) {
         diagnostics += MathDiagnostic(
             DiagnosticCode.MissingConstructionOutlineEvidence,
             "The math font adapter cannot provide replayable outline evidence for ${identity.debugName}",
             spec.range,
         )
     }
-    val paintGroup = shiftedGlyphs.takeIf { it.isNotEmpty() }?.let {
-        MathConstructionPaintGroup(
-            id = nextConstructionPaintGroupId++,
-            kind = MathConstructionPaintKind.Delimiter,
-            shapeKind = when (construction?.kind) {
-                MathConstructionKind.Assembly -> MathConstructionShapeKind.Assembly
-                MathConstructionKind.Variant -> MathConstructionShapeKind.Variant
-                MathConstructionKind.BaseGlyph, null -> MathConstructionShapeKind.BaseGlyph
-            },
-            sourceRange = spec.range,
-            outlinePolicy = MathConstructionOutlinePolicy.RequireOutlineUnion,
-            faceId = constructionFaceId,
-        )
-    }
-    val groupedGlyphs = shiftedGlyphs.map { glyph ->
-        glyph.copy(constructionGroupId = paintGroup?.id)
-    }
-    val visual = geometryExtents(
-        width = rawBox.width,
-        glyphs = groupedGlyphs,
-        rules = emptyList(),
-        range = spec.range,
-        constructionPaintGroups = listOfNotNull(paintGroup),
+    val paintGroup = if (raw.glyphs.isEmpty()) null else verticalPaintGroup(
+        MathConstructionPaintKind.Delimiter, construction?.kind, spec.range, constructionFaceId,
     )
+    val visual = centeredGlyphBox(raw, centerShift, spec.range, paintGroup)
     val logicalAscent = if (construction?.kind == MathConstructionKind.Assembly) {
         (achievedAdvance - centerShift).coerceAtLeast(0f)
     } else {
@@ -497,11 +466,11 @@ internal fun MathLayoutPass.layoutDelimiter(
         putDetail("fallbackReason", baseRun.glyphs.firstOrNull()?.fallbackReason)
         putDetail("construction", construction?.kind ?: "NormalGlyphFallback")
         putDetail("constructionPolicy", construction?.constructionPolicy)
-        putDetail("glyphIds", groupedGlyphs.joinToString(",") { it.glyphId.toString() })
+        putDetail("glyphIds", visual.glyphs.joinToString(",") { it.glyphId.toString() })
         putDetail("componentOffsetsDesignUnits", construction?.components?.joinToString(",") { it.offset.toString() })
-        putDetail("componentBaselineOriginsPx", placed?.componentBaselineOriginsPx?.joinToString(","))
+        putDetail("componentBaselineOriginsPx", placed?.baselineOrigins())
         putDetail("componentBottomOriginsPx", placed?.componentBottomOriginsPx?.joinToString(","))
-        putDetail("componentHorizontalOriginsPx", placed?.componentHorizontalOriginsPx?.joinToString(","))
+        putDetail("componentHorizontalOriginsPx", placed?.horizontalOrigins())
         putDetail("connectorOverlapsDesignUnits", construction?.connectorOverlaps)
         putDetail("extenderRepetitions", construction?.extenderRepetitions)
         putDetail("achievedAdvancePx", achievedAdvance)

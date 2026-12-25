@@ -47,7 +47,7 @@ private class RadicalTarget(
     val ruleThickness: Float,
     val extraAscender: Float,
     val targetHeight: Float,
-    val baseBox: MathBox,
+    val base: VerticalGlyphRun,
 )
 
 internal fun MathLayoutPass.layoutRadical(
@@ -80,7 +80,7 @@ internal fun MathLayoutPass.layoutRadical(
             ruleThickness = rule,
             extraAscender = mathFont.scaleDesignUnits(constants.radicalExtraAscender, size),
             targetHeight = radicand.height + gap + rule,
-            baseBox = measuredRunBox(run, node.commandRange, style, size),
+            base = run.verticalGlyphs(node.commandRange, style, size),
         )
     }
     val selectedFace = selectVerticalCandidate<RadicalTarget>(
@@ -109,8 +109,8 @@ internal fun MathLayoutPass.layoutRadical(
     val ruleThickness = target.ruleThickness
     val extraAscender = target.extraAscender
     val targetHeight = target.targetHeight
-    val baseRadical = target.baseBox
-    val baseGlyphHeight = baseRadical.inkBounds.height
+    val baseRadical = target.base
+    val baseGlyphHeight = baseRadical.boxHeight
     val construction = selectedFace?.construction ?: baseGlyphId?.let {
         selectVerticalConstruction(it, baseRun, targetHeight, size, style, node.commandRange,
             MathVerticalAssemblyPolicy.TectonicXeTeXStretchGlue)
@@ -123,7 +123,7 @@ internal fun MathLayoutPass.layoutRadical(
             size = size,
             style = style,
             sourceRange = node.commandRange,
-            centerComponentsHorizontally = false,
+            role = VerticalConstructionRole.Radical,
         )
     }
     val placedConstruction = measuredConstruction?.placement
@@ -138,37 +138,30 @@ internal fun MathLayoutPass.layoutRadical(
     } ?: baseGlyphHeight
     val constructionExcess = (achievedAdvance - targetHeight).coerceAtLeast(0f)
     val actualClearance = gapMin + constructionExcess / 2f
-    val rawRadical = if (placedConstruction == null) {
-        baseRadical
-    } else {
-        geometryExtents(
-            placedConstruction.width,
-            placedConstruction.glyphs,
-            emptyList(),
-            node.commandRange,
-        )
+    val rawRadical = placedConstruction?.run ?: baseRadical
+    // A GlyphAssembly's advance is its selection extent. Use the placed outline
+    // union for its box and the font's own metrics for a single glyph or variant.
+    val singleRun = when {
+        measuredConstruction == null -> baseRun
+        construction?.kind == MathConstructionKind.Assembly -> null
+        else -> measuredConstruction.components.single().run
     }
-    val radicalGlyphAscent = when (construction?.kind) {
-        // GlyphAssembly advance is the nominal stretch/selection extent. Its actual box
-        // ascent comes from the union of the same outlines that the renderer paints and can
-        // protrude beyond that nominal extent. Selection advance and paint bounds stay
-        // separate; the latter anchors the radical's top stroke to the rule top.
-        MathConstructionKind.Assembly -> placedConstruction!!.boxAscentPx
-        MathConstructionKind.BaseGlyph,
-        MathConstructionKind.Variant -> constructionMeasurements!!.single().run.ascent
-        null -> baseRun.ascent
-    }
-    val radicalGlyphDescent = when (construction?.kind) {
-        MathConstructionKind.Assembly -> placedConstruction!!.boxDescentPx
-        MathConstructionKind.BaseGlyph,
-        MathConstructionKind.Variant -> constructionMeasurements!!.single().run.descent
-        null -> baseRun.descent
-    }
+    val radicalGlyphAscent = singleRun?.ascent ?: (-rawRadical.inkTop).coerceAtLeast(0f)
+    val radicalGlyphDescent = singleRun?.descent ?: rawRadical.inkBottom.coerceAtLeast(0f)
     val radicalGlyphBlockSize = radicalGlyphAscent + radicalGlyphDescent
-    val componentBoundsSources = constructionMeasurements?.map { it.run.boundsSource }?.distinct()
-    val radicalBoundsSources = componentBoundsSources ?: listOf(baseRun.boundsSource)
-    val allRadicalBoundsAreOutline = radicalBoundsSources.isNotEmpty() &&
-        radicalBoundsSources.all { it == MathGlyphBoundsSource.Outline }
+    val componentBoundsSources = if (decisionLog.recording && constructionMeasurements != null) {
+        buildList<MathGlyphBoundsSource> {
+            for (component in constructionMeasurements) {
+                val source = component.run.boundsSource
+                if (source !in this) add(source)
+            }
+        }
+    } else null
+    val allRadicalBoundsAreOutline = if (measuredConstruction == null) {
+        baseRun.boundsSource == MathGlyphBoundsSource.Outline
+    } else {
+        measuredConstruction.components.isNotEmpty() && measuredConstruction.placement.hasOutlineBounds
+    }
     val radicalLogicalAdvancePolicy = if (construction?.kind == MathConstructionKind.Assembly) {
         "MathAssemblyOrthogonalAdvanceAllPartRecords"
     } else {
@@ -225,7 +218,7 @@ internal fun MathLayoutPass.layoutRadical(
     val radicalTopStrokeBottomPx = topStroke?.bottomPx ?: (-radicalGlyphAscent + ruleThickness)
     val radicalTopStrokeRightPx = topStroke?.rightPx ?: rawRadical.width
     val radicalBaselineInB = ruleTopInB - radicalTopStrokeTopPx
-    val radicalInkTopInB = radicalBaselineInB + rawRadical.inkBounds.top
+    val radicalInkTopInB = radicalBaselineInB + rawRadical.boxTop
     // Tectonic 0.17.0/XeTeX rewrites the OpenType delimiter box to height=rule and
     // depth=nominalAdvance-rule, shifts it by ruleBottom, and builds overbar as
     // kern(rule), rule(rule), kern(clearance), cleanBox. This is the TeX logical box;
@@ -241,17 +234,8 @@ internal fun MathLayoutPass.layoutRadical(
     val unindexedDescent = max(radicand.descent, texDelimiterDescentInB).coerceAtLeast(0f)
     val actualGap = -radicand.ascent - ruleBottomInB
     val radicandXInB = rawRadical.width
-    val constructionPaintGroup = MathConstructionPaintGroup(
-        id = nextConstructionPaintGroupId++,
-        kind = MathConstructionPaintKind.Radical,
-        shapeKind = when (construction?.kind) {
-            MathConstructionKind.Assembly -> MathConstructionShapeKind.Assembly
-            MathConstructionKind.Variant -> MathConstructionShapeKind.Variant
-            MathConstructionKind.BaseGlyph, null -> MathConstructionShapeKind.BaseGlyph
-        },
-        sourceRange = node.commandRange,
-        outlinePolicy = MathConstructionOutlinePolicy.RequireOutlineUnion,
-        faceId = constructionFaceId,
+    val constructionPaintGroup = verticalPaintGroup(
+        MathConstructionPaintKind.Radical, construction?.kind, node.commandRange, constructionFaceId,
     )
     // unicode-math's XeTeX root wrapper supplies signed MATH kerns and raises the degree by
     // (height(B) - depth(B)) * RadicalDegreeBottomRaisePercent. Horizontal TeX clamping is
@@ -272,7 +256,7 @@ internal fun MathLayoutPass.layoutRadical(
     }
     val degreeHorizontalPlacement = index?.horizontal
     val unindexedX = degreeHorizontalPlacement?.radicalX ?: 0f
-    val radicalInkBottom = rawRadical.inkBounds.bottom + radicalBaselineInB + 0f
+    val radicalInkBottom = rawRadical.boxBottom + radicalBaselineInB + 0f
     val radicandInkBottom = radicand.inkBounds.bottom + 0f
     val coversRadicandBottom = radicalInkBottom + GEOMETRY_EPSILON_PX >= radicandInkBottom
     if (!coversRadicandBottom) {
@@ -379,8 +363,8 @@ internal fun MathLayoutPass.layoutRadical(
             if (allRadicalBoundsAreOutline) "ShapedOutlineBounds" else "ShapedReportedBoundsFallback"
         })
         putDetail("componentBottomOriginsPx", placedConstruction?.componentBottomOriginsPx?.joinToString(","))
-        putDetail("componentBaselineOriginsPx", placedConstruction?.componentBaselineOriginsPx?.joinToString(","))
-        putDetail("componentHorizontalOriginsPx", placedConstruction?.componentHorizontalOriginsPx?.joinToString(","))
+        putDetail("componentBaselineOriginsPx", placedConstruction?.baselineOrigins())
+        putDetail("componentHorizontalOriginsPx", placedConstruction?.horizontalOrigins())
         putDetail("placementOrigin", (placedConstruction?.placementOrigin ?: "normal-glyph-baseline"))
         putDetail("placementPolicy", (placedConstruction?.placementPolicy ?: "NormalGlyphShaping"))
     }
@@ -454,7 +438,7 @@ internal fun MathLayoutPass.layoutRadical(
                 "ShapedConstructionReportedBoundsFallback"
             }
         })
-        putDetail("radicalGlyphBoundsSources", radicalBoundsSources)
+        putDetail("radicalGlyphBoundsSources", componentBoundsSources ?: listOf(baseRun.boundsSource))
         putDetail("radicalBoxAdvancePx", rawRadical.width)
         putDetail("radicalLogicalAdvancePolicy", radicalLogicalAdvancePolicy)
         putDetail("radicalPaintOriginY", radicalBaselineInB)

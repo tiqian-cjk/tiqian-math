@@ -2,7 +2,6 @@ package org.tiqian.math.layout
 
 import org.tiqian.math.core.*
 import org.tiqian.math.font.MathConstructionOutlineCapability
-import org.tiqian.math.font.opentype.MathConstructionKind
 import org.tiqian.math.font.opentype.MathVerticalAssemblyPolicy
 import org.tiqian.math.layout.MathLayoutPass.LaidNode
 import org.tiqian.math.layout.MathLayoutPass.MathAlphabetOverride
@@ -340,54 +339,29 @@ private fun MathLayoutPass.addFractionParentheses(
                 size = delimiterFontSize,
                 style = delimiterStyle,
                 sourceRange = delimiterSourceRange,
-                centerComponentsHorizontally = true,
+                role = VerticalConstructionRole.FractionParenthesis,
             )
         }
         val placedConstruction = measuredConstruction?.placement
-        val rawPlacements = placedConstruction?.glyphs
-            ?: baseRun.glyphs.map { it.place(delimiterSourceRange, delimiterStyle, delimiterFontSize) }
-        val inkTop = rawPlacements.minOfOrNull { it.inkBounds.top } ?: 0f
-        val inkBottom = rawPlacements.maxOfOrNull { it.inkBounds.bottom } ?: 0f
-        val centerShift = axisY - (inkTop + inkBottom) / 2f
+        val raw = placedConstruction?.run
+            ?: baseRun.verticalGlyphs(delimiterSourceRange, delimiterStyle, delimiterFontSize)
+        val centerShift = axisY - (raw.inkTop + raw.inkBottom) / 2f
         val outlineMeasurements = measuredConstruction?.components ?: listOf(baseMeasurement)
         val outlineAvailable = outlineMeasurements.isNotEmpty() &&
             outlineMeasurements.all { it.outlineCapability == MathConstructionOutlineCapability.Replayable }
-        if (generalizedChoose && !outlineAvailable && rawPlacements.isNotEmpty()) {
+        if (generalizedChoose && !outlineAvailable && raw.glyphs.isNotEmpty()) {
             diagnostics += MathDiagnostic(
                 DiagnosticCode.MissingConstructionOutlineEvidence,
                 "The math font adapter cannot replay the $side parenthesis construction",
                 delimiterSourceRange,
             )
         }
-        val paintGroup = rawPlacements.takeIf { generalizedChoose && it.isNotEmpty() }?.let {
-            MathConstructionPaintGroup(
-                id = nextConstructionPaintGroupId++,
-                kind = MathConstructionPaintKind.Delimiter,
-                shapeKind = when (construction?.kind) {
-                    MathConstructionKind.Assembly -> MathConstructionShapeKind.Assembly
-                    MathConstructionKind.Variant -> MathConstructionShapeKind.Variant
-                    MathConstructionKind.BaseGlyph, null -> MathConstructionShapeKind.BaseGlyph
-                },
-                sourceRange = delimiterSourceRange,
-                outlinePolicy = MathConstructionOutlinePolicy.RequireOutlineUnion,
-                faceId = delimiterFaceId,
+        val paintGroup = if (generalizedChoose && raw.glyphs.isNotEmpty()) {
+            verticalPaintGroup(
+                MathConstructionPaintKind.Delimiter, construction?.kind, delimiterSourceRange, delimiterFaceId,
             )
-        }
-        val placements = rawPlacements.map { placement ->
-            placement.copy(
-                baselineY = placement.baselineY + centerShift,
-                inkBounds = placement.inkBounds.translated(0f, centerShift),
-                constructionGroupId = paintGroup?.id,
-            )
-        }
-        val advance = placedConstruction?.width ?: baseRun.width
-        val box = geometryExtents(
-            advance,
-            placements,
-            emptyList(),
-            delimiterSourceRange,
-            constructionPaintGroups = listOfNotNull(paintGroup),
-        )
+        } else null
+        val box = centeredGlyphBox(raw, centerShift, delimiterSourceRange, paintGroup)
         val achievedAdvance = construction?.let {
             delimiterMathFont.scaleDesignUnits(it.advanceMeasurement, delimiterFontSize)
         } ?: baseRun.ascent + baseRun.descent

@@ -21,7 +21,7 @@ internal class RadicalDegreePlacement(
  * needs the height and depth of B, but never a second copy of its placements.
  */
 internal fun MathLayoutPass.placeRadical(
-    sign: MathBox,
+    sign: VerticalGlyphRun,
     signBaseline: Float,
     radicand: MathBox,
     bar: MathRulePlacement,

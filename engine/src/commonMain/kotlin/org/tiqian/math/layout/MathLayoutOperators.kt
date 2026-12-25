@@ -18,17 +18,15 @@ internal fun MathLayoutPass.layoutOperatorName(
 ): LaidNode {
     if (node.origin == MathOperatorNameOrigin.OperatorNameCommand) {
         val textBox = layoutTextSegments(node.nameSegments.orEmpty(), style, node.range)
-        decision(
-            "TeXDeclaredOperatorName",
-            node.range,
-            "name" to node.name,
-            "origin" to node.origin,
-            "nameRange" to node.nameRange,
-            "atomClass" to MathAtomClass.Operator,
-            "limitsPolicy" to node.limitsPolicy,
-            "limitsPolicyExplicit" to node.hasExplicitLimitsPolicy,
-            "shaping" to "SingleUprightTextRunPerSourceSegment",
-        )
+        decisionLog.record("TeXDeclaredOperatorName", node.range, capacity = 7) {
+            putDetail("name", node.name)
+            putDetail("origin", node.origin)
+            putDetail("nameRange", node.nameRange)
+            putDetail("atomClass", MathAtomClass.Operator)
+            putDetail("limitsPolicy", node.limitsPolicy)
+            putDetail("limitsPolicyExplicit", node.hasExplicitLimitsPolicy)
+            putDetail("shaping", "SingleUprightTextRunPerSourceSegment")
+        }
         return LaidNode(
             node = node,
             box = textBox,
@@ -39,16 +37,14 @@ internal fun MathLayoutPass.layoutOperatorName(
         )
     }
     val box = layoutBuiltInOperatorWord(node.name, node.commandRange, style, alphabetOverride)
-    decision(
-        "TeXMathOperatorName",
-        node.range,
-        "name" to node.name,
-        "limitsPolicy" to node.limitsPolicy,
-        "limitsPolicyExplicit" to node.hasExplicitLimitsPolicy,
-        "commandRange" to node.commandRange,
-        "modifierRange" to node.limitsModifierRange,
-        "atomClass" to MathAtomClass.Operator,
-    )
+    decisionLog.record("TeXMathOperatorName", node.range, capacity = 6) {
+        putDetail("name", node.name)
+        putDetail("limitsPolicy", node.limitsPolicy)
+        putDetail("limitsPolicyExplicit", node.hasExplicitLimitsPolicy)
+        putDetail("commandRange", node.commandRange)
+        putDetail("modifierRange", node.limitsModifierRange)
+        putDetail("atomClass", MathAtomClass.Operator)
+    }
     return LaidNode(
         node = node,
         box = box.copy(range = node.range),
@@ -86,18 +82,16 @@ internal fun MathLayoutPass.layoutOperatorNoad(
     alphabetOverride: MathAlphabetOverride?,
 ): LaidNode {
     val nucleus = layoutNode(node.nucleus, style, alphabetOverride).completedTeXMathField()
-    decision(
-        "TeXMathOperatorNoad",
-        node.range,
-        "commandRange" to node.commandRange,
-        "nucleusRange" to node.nucleus.range,
-        "limitsPolicy" to node.limitsPolicy,
-        "limitsPolicyExplicit" to node.hasExplicitLimitsPolicy,
-        "modifierRange" to node.limitsModifierRange,
-        "atomClass" to MathAtomClass.Operator,
-        "nucleusPolicy" to "XeTeXCleanBoxSubMlistCurrentStyle",
-        "italicCorrectionPx" to 0f,
-    )
+    decisionLog.record("TeXMathOperatorNoad", node.range, capacity = 8) {
+        putDetail("commandRange", node.commandRange)
+        putDetail("nucleusRange", node.nucleus.range)
+        putDetail("limitsPolicy", node.limitsPolicy)
+        putDetail("limitsPolicyExplicit", node.hasExplicitLimitsPolicy)
+        putDetail("modifierRange", node.limitsModifierRange)
+        putDetail("atomClass", MathAtomClass.Operator)
+        putDetail("nucleusPolicy", "XeTeXCleanBoxSubMlistCurrentStyle")
+        putDetail("italicCorrectionPx", 0f)
+    }
     return LaidNode(
         node = node,
         box = nucleus.box.copy(range = node.range),
@@ -188,26 +182,24 @@ internal fun MathLayoutPass.layoutModulo(
         boxOf = { it.first },
         baselineOf = { 0f },
     )
-    decision(
-        "AmsmathModulo",
-        node.range,
-        "kind" to node.kind,
-        "style" to style,
-        "tightSpacingTable" to tight,
-        "muPx" to mu,
-        "leadingMu" to leadingMu,
-        "trailingMu" to trailingMu,
-        "nameFamily" to MathFamily.Operators,
-        "nameAlphabet" to MathAlphabet.Roman,
-        "nameFaceIds" to name.glyphs.joinToString(",") { it.faceId.toString() },
-        "argumentRange" to node.argument?.range,
-        "atomClass" to node.atomClass,
-        "spacingPolicy" to when (node.kind) {
+    decisionLog.record("AmsmathModulo", node.range, capacity = 12) {
+        putDetail("kind", node.kind)
+        putDetail("style", style)
+        putDetail("tightSpacingTable", tight)
+        putDetail("muPx", mu)
+        putDetail("leadingMu", leadingMu)
+        putDetail("trailingMu", trailingMu)
+        putDetail("nameFamily", MathFamily.Operators)
+        putDetail("nameAlphabet", MathAlphabet.Roman)
+        putDetail("nameFaceIds", name.glyphs.joinToString(",") { it.faceId.toString() })
+        putDetail("argumentRange", node.argument?.range)
+        putDetail("atomClass", node.atomClass)
+        putDetail("spacingPolicy", when (node.kind) {
             MathModuloKind.Binary -> "PlainTeXBmodFiveMuAfterMedmuskipCancellation"
             MathModuloKind.Plain -> "AmsmathModDisplay18MuText12MuThenSixMu"
             MathModuloKind.Parenthesized -> "AmsmathPmodDisplay18MuText8MuThenSixMuInsideParentheses"
-        },
-    )
+        })
+    }
     return LaidNode(
         node = node,
         box = box,
@@ -239,19 +231,17 @@ internal fun MathLayoutPass.layoutBraceNoad(
         style,
         alphabetOverride,
     )
-    decision(
-        "TeXBraceOperatorNoad",
-        node.range,
-        "kind" to node.kind,
-        "commandRange" to node.commandRange,
-        "baseRange" to node.base.range,
-        "limitsPolicy" to node.limitsPolicy,
-        "limitsPolicyExplicit" to node.hasExplicitLimitsPolicy,
-        "modifierRange" to node.limitsModifierRange,
-        "accentIdentity" to identity,
-        "atomClass" to MathAtomClass.Operator,
-        "constructionPolicy" to "XeTeXGrowingTopOrBottomMathAccentWrappedInLimitsOpNoad",
-    )
+    decisionLog.record("TeXBraceOperatorNoad", node.range, capacity = 9) {
+        putDetail("kind", node.kind)
+        putDetail("commandRange", node.commandRange)
+        putDetail("baseRange", node.base.range)
+        putDetail("limitsPolicy", node.limitsPolicy)
+        putDetail("limitsPolicyExplicit", node.hasExplicitLimitsPolicy)
+        putDetail("modifierRange", node.limitsModifierRange)
+        putDetail("accentIdentity", identity)
+        putDetail("atomClass", MathAtomClass.Operator)
+        putDetail("constructionPolicy", "XeTeXGrowingTopOrBottomMathAccentWrappedInLimitsOpNoad")
+    }
     return accent.copy(
         node = node,
         box = accent.box.copy(range = node.range),
@@ -272,14 +262,12 @@ internal fun MathLayoutPass.layoutOperator(
             "The selected formula-wide math face has no $version LargeSymbols math version for ${node.identity.debugName}",
             node.commandRange,
         )
-        decision(
-            "TeXMathVersionCapability",
-            node.commandRange,
-            "version" to version,
-            "identity" to node.identity.debugName,
-            "family" to MathFamily.LargeSymbols,
-            "capability" to "UnsupportedNoFormulaWideBoldLargeSymbolsFace",
-        )
+        decisionLog.record("TeXMathVersionCapability", node.commandRange, capacity = 4) {
+            putDetail("version", version)
+            putDetail("identity", node.identity.debugName)
+            putDetail("family", MathFamily.LargeSymbols)
+            putDetail("capability", "UnsupportedNoFormulaWideBoldLargeSymbolsFace")
+        }
     }
     val size = fontSize(style)
     val resolved = glyphSource.resolveOperator(
@@ -331,46 +319,31 @@ internal fun MathLayoutPass.layoutOperator(
     }
     val assemblyValidation = construction?.assemblyValidation
         ?: resolved.constructionBaseGlyphId?.let(operatorMathFont::verticalAssemblyValidation)
-    val rawBox = if (construction != null) {
-        operatorConstructionBox(construction, node, style, size, operatorFaceId)
-    } else {
-        measuredRunBox(resolved.run, node.commandRange, style, size)
-    }
+    val placed = construction?.let { operatorConstructionRun(it, node, style, size, operatorFaceId) }
+    val raw = placed?.run ?: resolved.run.verticalGlyphs(node.commandRange, style, size)
     val axisY = -operatorMathFont.scaleDesignUnits(operatorMathFont.constants.axisHeight, size)
-    val inkCenterBefore = (rawBox.inkBounds.top + rawBox.inkBounds.bottom) / 2f
+    val inkCenterBefore = (raw.boxTop + raw.boxBottom) / 2f
     // Use signed glyph bounds: MathBox extents include the baseline even for a glyph wholly
     // above it. Construction placements already carry outline bounds and their part offsets.
     val geometryTop = if (construction != null) {
-        rawBox.glyphs.minOfOrNull { it.inkBounds.top } ?: 0f
+        raw.inkTop
     } else {
         normalGeometryRun.glyphs.minOfOrNull { it.inkBounds.top + it.baselineOffsetPx } ?: 0f
     }
     val geometryBottom = if (construction != null) {
-        rawBox.glyphs.maxOfOrNull { it.inkBounds.bottom } ?: 0f
+        raw.inkBottom
     } else {
         normalGeometryRun.glyphs.maxOfOrNull { it.inkBounds.bottom + it.baselineOffsetPx } ?: 0f
     }
-    val hasOutlineGeometry = if (construction != null) {
-        construction.components.all { component ->
-            measureGlyphOutlineForFace(operatorFaceId, component.glyphId, size, style, node.commandRange)
-                .boundsSource == MathGlyphBoundsSource.Outline
-        }
-    } else {
-        normalGeometryRun.boundsSource == MathGlyphBoundsSource.Outline
-    }
+    val hasOutlineGeometry = placed?.hasOutlineBounds
+        ?: (normalGeometryRun.boundsSource == MathGlyphBoundsSource.Outline)
     // Backends without outlines retain their existing box-based fallback.
     val outlineCenterBefore = if (hasOutlineGeometry) (geometryTop + geometryBottom) / 2f else inkCenterBefore
     val centerShift = axisY - outlineCenterBefore
-    val centeredPlacements = rawBox.glyphs.map { placement ->
-        placement.copy(
-            baselineY = placement.baselineY + centerShift,
-            inkBounds = placement.inkBounds.translated(0f, centerShift),
-        )
-    }
-    val box = geometryExtents(rawBox.width, centeredPlacements, rawBox.rules, node.range)
+    val box = centeredGlyphBox(raw, centerShift, node.range)
     val achievedAdvance = construction?.let {
         operatorMathFont.scaleDesignUnits(it.advanceMeasurement, size)
-    } ?: if (hasOutlineGeometry) geometryBottom - geometryTop else rawBox.inkBounds.height
+    } ?: if (hasOutlineGeometry) geometryBottom - geometryTop else raw.boxHeight
     // XeTeX exhausts the variant ladder and keeps the last available glyph when the
     // suggested target is not reached. Unlike radicals and delimiters, this is a complete
     // operator selection, not a missing rendering capability.
@@ -398,59 +371,62 @@ internal fun MathLayoutPass.layoutOperator(
     } ?: finalGlyphId?.let {
         operatorMathFont.italicCorrection(it, size)
     } ?: 0f
-    decision(
-        "TeXOperatorNoad",
-        node.range,
-        "sourceText" to node.sourceText,
-        "commandRange" to node.commandRange,
-        "identity" to node.identity.debugName,
-        "growsInDisplayStyle" to node.identity.growsInDisplayStyle,
-        "atomClass" to node.atomClass,
-        "family" to node.family,
-        "baseScalar" to unicodeLabel(node.identity.baseScalar),
-        "backendScalar" to unicodeLabel(resolved.backendScalar),
-        "style" to style,
-        "fontSizePx" to size,
-        "constructionBaseGlyphId" to resolved.constructionBaseGlyphId,
-        "glyphIds" to box.glyphs.joinToString(",") { it.glyphId.toString() },
-        "construction" to (construction?.kind ?: "BaseGlyph"),
-        "constructionPolicy" to when {
+    decisionLog.record("TeXOperatorNoad", node.range, capacity = 43) {
+        putDetail("sourceText", node.sourceText)
+        putDetail("commandRange", node.commandRange)
+        putDetail("identity", node.identity.debugName)
+        putDetail("growsInDisplayStyle", node.identity.growsInDisplayStyle)
+        putDetail("atomClass", node.atomClass)
+        putDetail("family", node.family)
+        putDetail("baseScalar", unicodeLabel(node.identity.baseScalar))
+        putDetail("backendScalar", unicodeLabel(resolved.backendScalar))
+        putDetail("style", style)
+        putDetail("fontSizePx", size)
+        putDetail("constructionBaseGlyphId", resolved.constructionBaseGlyphId)
+        putDetail("glyphIds", box.glyphs.joinToString(",") { it.glyphId.toString() })
+        putDetail("construction", construction?.kind ?: "BaseGlyph")
+        putDetail("constructionPolicy", when {
             exhaustedVariantLadder && construction != null ->
                 "XeTeXMakeOpLargestAvailableBelowSuggestedTarget"
             exhaustedVariantLadder -> "XeTeXMakeOpNormalGlyphAfterExhaustedVariantLadder"
             else -> construction?.constructionPolicy
-        },
-        "assemblyValid" to assemblyValidation?.valid,
-        "assemblyInvalidReasons" to assemblyValidation?.invalidReasons,
-        "assemblyValidationPolicy" to assemblyValidation?.validationPolicy,
-        "assemblySpecificationDivergence" to assemblyValidation?.specificationDivergence,
-        "assemblyCheckedConnectionCount" to assemblyValidation?.checkedConnectionCount,
-        "displayOperatorMinHeightPx" to displayOperatorMinHeight,
-        "normalGlyphExtentPx" to normalGlyphExtent,
-        "normalGlyphFiveQuartersPx" to normalGlyphFiveQuarters,
-        "variantSelectionTargetPx" to targetHeight,
-        "variantSelectionTargetPolicy" to "XeTeXMakeOpMaxDisplayOperatorMinHeightAndFiveQuartersNormalGlyph",
-        "achievedAdvancePx" to achievedAdvance,
-        "reachesTarget" to suggestedTargetReached,
-        "suggestedTargetReached" to suggestedTargetReached,
-        "selectionComplete" to true,
-        "exhaustedVariantLadder" to exhaustedVariantLadder,
-        "axisY" to axisY,
-        "inkCenterBefore" to inkCenterBefore,
-        "outlineCenterBefore" to outlineCenterBefore,
-        "outlineCenterAfter" to (outlineCenterBefore + centerShift),
-        "normalGlyphBoundsSource" to normalGeometryRun.boundsSource,
-        "operatorCenterBoundsSource" to if (hasOutlineGeometry) MathGlyphBoundsSource.Outline else MathGlyphBoundsSource.FontReported,
-        "centerShiftPx" to centerShift,
-        "inkCenterAfter" to (box.inkBounds.top + box.inkBounds.bottom) / 2f,
-        "italicCorrectionPx" to italicCorrection,
-        "italicCorrectionSource" to italicCorrectionSource,
-        "italicCorrectionIgnoredDeviceAdjustment" to
+        })
+        putDetail("assemblyValid", assemblyValidation?.valid)
+        putDetail("assemblyInvalidReasons", assemblyValidation?.invalidReasons)
+        putDetail("assemblyValidationPolicy", assemblyValidation?.validationPolicy)
+        putDetail("assemblySpecificationDivergence", assemblyValidation?.specificationDivergence)
+        putDetail("assemblyCheckedConnectionCount", assemblyValidation?.checkedConnectionCount)
+        putDetail("displayOperatorMinHeightPx", displayOperatorMinHeight)
+        putDetail("normalGlyphExtentPx", normalGlyphExtent)
+        putDetail("normalGlyphFiveQuartersPx", normalGlyphFiveQuarters)
+        putDetail("variantSelectionTargetPx", targetHeight)
+        putDetail("variantSelectionTargetPolicy", "XeTeXMakeOpMaxDisplayOperatorMinHeightAndFiveQuartersNormalGlyph")
+        putDetail("achievedAdvancePx", achievedAdvance)
+        putDetail("reachesTarget", suggestedTargetReached)
+        putDetail("suggestedTargetReached", suggestedTargetReached)
+        putDetail("selectionComplete", true)
+        putDetail("exhaustedVariantLadder", exhaustedVariantLadder)
+        putDetail("axisY", axisY)
+        putDetail("inkCenterBefore", inkCenterBefore)
+        putDetail("outlineCenterBefore", outlineCenterBefore)
+        putDetail("outlineCenterAfter", outlineCenterBefore + centerShift)
+        putDetail("normalGlyphBoundsSource", normalGeometryRun.boundsSource)
+        putDetail(
+            "operatorCenterBoundsSource",
+            if (hasOutlineGeometry) MathGlyphBoundsSource.Outline else MathGlyphBoundsSource.FontReported,
+        )
+        putDetail("centerShiftPx", centerShift)
+        putDetail("inkCenterAfter", (box.inkBounds.top + box.inkBounds.bottom) / 2f)
+        putDetail("italicCorrectionPx", italicCorrection)
+        putDetail("italicCorrectionSource", italicCorrectionSource)
+        putDetail(
+            "italicCorrectionIgnoredDeviceAdjustment",
             finalGlyphId?.let(operatorMathFont.italicCorrectionDeviceAdjustments::get),
-        "limitsPolicy" to node.limitsPolicy,
-        "limitsPolicyExplicit" to node.hasExplicitLimitsPolicy,
-        "limitsModifierRange" to node.limitsModifierRange,
-    )
+        )
+        putDetail("limitsPolicy", node.limitsPolicy)
+        putDetail("limitsPolicyExplicit", node.hasExplicitLimitsPolicy)
+        putDetail("limitsModifierRange", node.limitsModifierRange)
+    }
     return LaidNode(
         node = node,
         box = box,
@@ -496,36 +472,34 @@ private fun MathLayoutPass.operatorOutlineRun(
     )
 }
 
-private fun MathLayoutPass.operatorConstructionBox(
+private fun MathLayoutPass.operatorConstructionRun(
     construction: MathVerticalConstruction,
     node: MathOperator,
     style: MathStyle,
     size: Float,
     faceId: MathFaceId,
-): MathBox {
+): PlacedVerticalConstruction {
     val placed = placeOperatorConstruction(construction, faceId, size, style, node.commandRange)
-    decision(
-        "OpenTypeOperatorConstruction",
-        node.range,
-        "kind" to construction.kind,
-        "componentGlyphIds" to construction.components.joinToString(",") { it.glyphId.toString() },
-        "componentOffsetsDesignUnits" to construction.components.joinToString(",") { it.offset.toString() },
-        "advanceMeasurementDesignUnits" to construction.advanceMeasurement,
-        "extenderRepetitions" to construction.extenderRepetitions,
-        "connectorOverlapsDesignUnits" to construction.connectorOverlaps,
-        "assemblyItalicCorrectionDesignUnits" to construction.assemblyItalicCorrection,
-        "constructionPolicy" to construction.constructionPolicy,
-        "assemblyValid" to construction.assemblyValidation?.valid,
-        "assemblyInvalidReasons" to construction.assemblyValidation?.invalidReasons,
-        "assemblyValidationPolicy" to construction.assemblyValidation?.validationPolicy,
-        "assemblySpecificationDivergence" to construction.assemblyValidation?.specificationDivergence,
-        "assemblyCheckedConnectionCount" to construction.assemblyValidation?.checkedConnectionCount,
-        "uniformConnectorOverlapDesignUnits" to construction.uniformConnectorOverlap,
-        "componentHorizontalOriginsPx" to placed.componentHorizontalOriginsPx.joinToString(","),
-        "componentBottomOriginsPx" to placed.componentBottomOriginsPx.joinToString(","),
-        "componentBaselineOriginsPx" to placed.componentBaselineOriginsPx.joinToString(","),
-        "placementOrigin" to placed.placementOrigin,
-        "placementPolicy" to placed.placementPolicy,
-    )
-    return geometryExtents(placed.width, placed.glyphs, emptyList(), node.range)
+    decisionLog.record("OpenTypeOperatorConstruction", node.range, capacity = 19) {
+        putDetail("kind", construction.kind)
+        putDetail("componentGlyphIds", construction.components.joinToString(",") { it.glyphId.toString() })
+        putDetail("componentOffsetsDesignUnits", construction.components.joinToString(",") { it.offset.toString() })
+        putDetail("advanceMeasurementDesignUnits", construction.advanceMeasurement)
+        putDetail("extenderRepetitions", construction.extenderRepetitions)
+        putDetail("connectorOverlapsDesignUnits", construction.connectorOverlaps)
+        putDetail("assemblyItalicCorrectionDesignUnits", construction.assemblyItalicCorrection)
+        putDetail("constructionPolicy", construction.constructionPolicy)
+        putDetail("assemblyValid", construction.assemblyValidation?.valid)
+        putDetail("assemblyInvalidReasons", construction.assemblyValidation?.invalidReasons)
+        putDetail("assemblyValidationPolicy", construction.assemblyValidation?.validationPolicy)
+        putDetail("assemblySpecificationDivergence", construction.assemblyValidation?.specificationDivergence)
+        putDetail("assemblyCheckedConnectionCount", construction.assemblyValidation?.checkedConnectionCount)
+        putDetail("uniformConnectorOverlapDesignUnits", construction.uniformConnectorOverlap)
+        putDetail("componentHorizontalOriginsPx", placed.horizontalOrigins())
+        putDetail("componentBottomOriginsPx", placed.componentBottomOriginsPx.joinToString(","))
+        putDetail("componentBaselineOriginsPx", placed.baselineOrigins())
+        putDetail("placementOrigin", placed.placementOrigin)
+        putDetail("placementPolicy", placed.placementPolicy)
+    }
+    return placed
 }
