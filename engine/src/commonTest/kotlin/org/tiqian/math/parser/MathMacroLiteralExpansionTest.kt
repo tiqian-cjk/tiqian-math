@@ -85,4 +85,26 @@ class MathMacroLiteralExpansionTest {
         assertEquals(List(2) { DiagnosticCode.MacroExpansionDepthExceeded }, limited.diagnostics.map { it.code })
         assertEquals(input.dropLast(1).map { it.range }, limited.diagnostics.map { it.range })
     }
+
+    @Test
+    fun equalDepthAndOutermostNameDoNotImplyEqualCallPaths() {
+        val expander = MathMacroExpander(
+            listOf(
+                MathMacroDefinition("outer", 1, "#1"),
+                MathMacroDefinition("safe", 1, "#1"),
+                MathMacroDefinition("id", 1, "#1"),
+                MathMacroDefinition("ok", 0, "\\id{x}"),
+            ),
+        )
+        val first = "\\outer{\\safe{\\ok}}"
+        val second = "\\outer{\\id{\\ok}}"
+        val source = first + second + first
+        val result = expander.expand(tokenizer.tokenize(source).tokens)
+        assertEquals(listOf("x", "id", "{", "x", "}", "x", ""), result.tokens.map { it.text })
+        val fault = source.indexOf("\\ok", first.length)
+        assertEquals(SourceRange(fault, fault + 3), result.diagnostics.single().range)
+        assertEquals("Recursive macro expansion: outer -> id -> ok -> id", result.diagnostics.single().message)
+        val last = source.lastIndexOf("\\ok")
+        assertEquals(SourceRange(last, last + 3), result.tokens[5].range)
+    }
 }

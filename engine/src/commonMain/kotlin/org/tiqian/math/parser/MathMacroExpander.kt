@@ -214,7 +214,7 @@ class MathMacroExpander(
             val replacementRange = if (body.hasParameters) null else range
             if (state.depth == state.maximumDepth || body.isTerminal) {
                 state.emitReplacement(tokens, replacementRange)
-            } else if (replacementRange != null && state.depth == 0) {
+            } else if (replacementRange != null && literalRange == null) {
                 state.expandLiteral(macro, replacementRange) { expandTokens(tokens, state, replacementRange) }
             } else {
                 state.withMacro(macro) { expandTokens(tokens, state, replacementRange) }
@@ -330,9 +330,12 @@ class MathMacroExpander(
 
         fun isActive(macro: HostMacro): Boolean = macro === outermost || nested?.active?.get(macro.slot) == true
 
-        fun snapshotPath(): List<String> = buildList(depth) {
-            add(checkNotNull(outermost).name)
-            nested?.path?.mapTo(this) { it.name }
+        fun snapshotPath(): List<String> {
+            val first = outermost ?: return emptyList()
+            return buildList(depth) {
+                add(first.name)
+                nested?.path?.mapTo(this) { it.name }
+            }
         }
 
         inline fun withMacro(macro: HostMacro, expand: () -> Unit) {
@@ -356,18 +359,35 @@ class MathMacroExpander(
             }
         }
 
-        private class ExpandedLiteral(val start: Int, val end: Int, val nestedWork: Long)
+        private class ExpandedLiteral(
+            val callers: List<String>,
+            val start: Int,
+            val end: Int,
+            val nestedWork: Long,
+        )
+
+        private fun samePath(callers: List<String>): Boolean {
+            if (callers.size != depth) return false
+            if (callers.isEmpty()) return true
+            if (callers[0] != outermost?.name) return false
+            val path = nested?.path ?: return true
+            for (i in path.indices) if (callers[i + 1] != path[i].name) return false
+            return true
+        }
+
         private var literals: HashMap<HostMacro, ExpandedLiteral>? = null
 
         /**
-         * Only a top-level template without parameter markers has an empty call path and
-         * a single source range. Reuse a successful expansion by indexing the append-only
-         * output. The caller already charged the literal tokens. If either remaining budget
-         * is tight, walk the nested calls normally to preserve partial output and error order.
+         * Literal templates reached from source or substituted arguments have a single
+         * invocation range. Their child calls are already covered by the outer replay.
+         * Reuse output only on the same active path, preserving recursion and depth checks.
+         * The caller has charged the template itself. If a nested charge cannot fit,
+         * walk the calls normally to preserve partial output and diagnostic order.
          */
         inline fun expandLiteral(macro: HostMacro, range: SourceRange, expand: () -> Unit) {
             val prior = literals?.get(macro)
-            if (prior != null && prior.nestedWork <= maximumIntermediateWork - intermediateWork &&
+            if (prior != null && samePath(prior.callers) &&
+                prior.nestedWork <= maximumIntermediateWork - intermediateWork &&
                 prior.end - prior.start <= maximumOutputTokens - output.size
             ) {
                 intermediateWork += prior.nestedWork
@@ -381,7 +401,7 @@ class MathMacroExpander(
             if (exhausted || diagnostics.size != errors || prior != null) return
             val entries = literals ?: HashMap<HostMacro, ExpandedLiteral>().also { literals = it }
             if (entries.size < MAX_CACHED_TEMPLATES) {
-                entries[macro] = ExpandedLiteral(start, output.size, intermediateWork - work)
+                entries[macro] = ExpandedLiteral(snapshotPath(), start, output.size, intermediateWork - work)
             }
         }
 
